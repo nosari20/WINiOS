@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="IosDevSetup.Dialogs.SignInDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Sign in with your Apple ID"
+    CloseButtonText="Cancel"
+    DefaultButton="Primary"
+    PrimaryButtonText="Sign in"
+    Style="{StaticResource DefaultContentDialogStyle}">
+
+    <StackPanel Width="420" Spacing="12">
+        <InfoBar
+            x:Name="ErrorBar"
+            Title="Sign-in failed"
+            IsClosable="False"
+            IsOpen="False"
+            Severity="Error" />
+
+        <!--  Step 1: Apple ID and password  -->
+        <StackPanel x:Name="CredentialsPanel" Spacing="12">
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="xtool signs your apps with this Apple ID. A free Apple ID works; apps signed with it expire after 7 days. Your password goes to Apple through xtool and is not stored."
+                TextWrapping="Wrap" />
+            <TextBox
+                x:Name="AppleIdBox"
+                AutomationProperties.Name="Apple ID"
+                Header="Apple ID"
+                InputScope="EmailSmtpAddress"
+                IsSpellCheckEnabled="False"
+                KeyDown="Box_KeyDown"
+                PlaceholderText="name@example.com" />
+            <PasswordBox
+                x:Name="PasswordInput"
+                AutomationProperties.Name="Password"
+                Header="Password"
+                KeyDown="Box_KeyDown" />
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="xtool signs in the way a Mac does (a private Apple API) and gets its device identity from a third-party Anisette service. xtool suggests a separate Apple ID for development."
+                TextWrapping="Wrap" />
+            <HyperlinkButton
+                Padding="0"
+                Click="KeyLink_Click"
+                Content="Use an App Store Connect API key instead" />
+        </StackPanel>
+
+        <!--  Waiting  -->
+        <StackPanel
+            x:Name="WorkingPanel"
+            Padding="0,8"
+            Orientation="Horizontal"
+            Spacing="12"
+            Visibility="Collapsed">
+            <ProgressRing
+                Width="24"
+                Height="24"
+                IsActive="True" />
+            <TextBlock x:Name="WorkingText" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!--  Step 2: two-factor code  -->
+        <StackPanel
+            x:Name="CodePanel"
+            Spacing="12"
+            Visibility="Collapsed">
+            <TextBlock Text="Enter the 6-digit verification code Apple sent to your trusted devices." TextWrapping="Wrap" />
+            <InfoBar
+                x:Name="CodeWarning"
+                Title="Apple didn't send a code"
+                IsClosable="False"
+                IsOpen="False"
+                Severity="Warning" />
+            <TextBlock Margin="0,0,0,-8" Text="Verification code" />
+            <TextBox
+                x:Name="CodeBox"
+                AutomationProperties.Name="Verification code"
+                CharacterSpacing="300"
+                FontSize="22"
+                InputScope="Number"
+                KeyDown="Box_KeyDown"
+                MaxLength="7"
+                PlaceholderText="000000" />
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                TextWrapping="Wrap">
+                <Run Text="No code? On an iPhone or iPad signed in with this Apple ID, open Settings &gt; your name &gt; Sign-In &amp; Security &gt; Two-Factor Authentication &gt; Get Verification Code." />
+                <Run Text="On a Mac: System Settings &gt; your name &gt; Sign-In &amp; Security." />
+            </TextBlock>
+        </StackPanel>
+
+        <!--  Step 3: team  -->
+        <StackPanel
+            x:Name="TeamPanel"
+            Spacing="12"
+            Visibility="Collapsed">
+            <TextBlock Text="This Apple ID belongs to several development teams. Which one should sign your apps?" TextWrapping="Wrap" />
+            <RadioButtons x:Name="TeamList" />
+        </StackPanel>
+    </StackPanel>
+</ContentDialog>

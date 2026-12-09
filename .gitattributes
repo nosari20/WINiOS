@@ -1,0 +1,8 @@
+* text=auto
+
+# Run inside WSL: must keep LF line endings.
+*.sh text eol=lf
+*.py text eol=lf
+
+*.ico binary
+*.png binary

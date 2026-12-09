@@ -1,0 +1,19 @@
+# .NET / Visual Studio
+bin/
+obj/
+out/
+.vs/
+*.user
+*.suo
+TestResults/
+
+# Swift / xtool (ios/)
+.build/
+.swiftpm/
+xtool/
+*.ipa
+Package.resolved
+
+# OS
+Thumbs.db
+.DS_Store

@@ -1,0 +1,170 @@
+using IosDevSetup.Models;
+
+namespace IosDevSetup.Services;
+
+/// <summary>The operations behind the buttons. Each writes progress to <c>log</c> (any thread)
+/// and returns true on success. Confirmation dialogs are the caller's job.</summary>
+public static class Actions
+{
+    public const string XcodeDownloadUrl = "https://developer.apple.com/download/all/?q=Xcode";
+
+    private static AppSettings Settings => AppState.Current.Settings;
+    private static string Distro => Settings.Distro;
+
+    // ------------------------------------------------------------------ setup
+    public static void InstallWsl(Action<string> log)
+    {
+        log("> wsl --install -d " + Distro + "   (new window; restart Windows if asked)");
+        var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe",
+            $"/c wsl --install -d {Distro} & echo. & pause") { UseShellExecute = true };
+        System.Diagnostics.Process.Start(psi);
+    }
+
+    public static async Task<bool> InstallToolchainAsync(Action<string> log, CancellationToken ct = default)
+    {
+        var script = Scripts.ExtractForWsl(Scripts.Install);
+        log("> System packages and xtool (as root)");
+        var code = await Wsl.RunAsync(Distro, $"bash {Wsl.Quote(script)} root", log, user: "root", cancellationToken: ct);
+        if (code != 0) { log($"Failed (exit code {code})."); return false; }
+        log("> Swift toolchain (as the default user)");
+        code = await Wsl.RunAsync(Distro, $"bash {Wsl.Quote(script)} user", log, cancellationToken: ct);
+        log(code == 0 ? "Build tools installed." : $"Failed (exit code {code}).");
+        return code == 0;
+    }
+
+    /// <summary>Apple Devices (Microsoft Store) brings Apple Mobile Device Support, the Windows
+    /// service that owns the iPad or iPhone.</summary>
+    public static void GetAppleDevices(Action<string> log)
+    {
+        log("Opening Apple Devices in the Microsoft Store. Install it, then click Check again.");
+        Ui.Open("ms-windows-store://pdp/?ProductId=9NP83LWLPZ9K");
+    }
+
+    public static Task<bool> StartAppleServiceAsync(Action<string> log)
+    {
+        log($"> Start {StatusService.AppleServiceName} (administrator)");
+        var name = Elevation.PsQuote(StatusService.AppleServiceName);
+        return Elevation.RunPowerShellAsync(
+            $"Set-Service -Name {name} -StartupType Automatic; Start-Service -Name {name}", log);
+    }
+
+    public static async Task<bool> InstallSdkAsync(string xipPath, Action<string> log, CancellationToken ct = default)
+    {
+        var path = Wsl.ToWslPath(xipPath);
+        log($"> xtool sdk install {path}   (takes several minutes)");
+        var code = await Wsl.RunAsync(Distro, $"xtool sdk install {Wsl.Quote(path)}", log, cancellationToken: ct);
+        log(code == 0 ? "iOS SDK installed." : $"Failed (exit code {code}). If the .xip is incomplete, download it again.");
+        return code == 0;
+    }
+
+    public static void SignIn(Action<string> log, string? mode = null)
+    {
+        log("> xtool auth login   (in a new window: answer the questions there)");
+        Wsl.OpenTerminal(Distro, mode == null ? "xtool auth login" : $"xtool auth login --mode {mode}");
+    }
+
+    public static async Task<bool> SignOutAsync(Action<string> log)
+    {
+        log("> xtool auth logout");
+        return await Wsl.RunAsync(Distro, "xtool auth logout", log) == 0;
+    }
+
+    // ------------------------------------------------------------------ device
+    // Windows keeps the device (Apple Mobile Device Service); WSL reaches it through UsbmuxBridge.
+    // The old route, usbipd passing the device into WSL, stalls app installs (xtool issue #19).
+
+    /// <summary>Takes the device back from WSL (old usbipd route) so Apple's service sees it.</summary>
+    public static async Task<bool> ReleaseFromWslAsync(EnvStatus status, Action<string> log)
+    {
+        if (status.BusId != null && status.Link == DeviceLink.Attached)
+        {
+            log($"> usbipd detach --busid {status.BusId}");
+            await ProcessRunner.RunAsync(StatusService.UsbipdExe, ["detach", "--busid", status.BusId], log);
+        }
+        RestartBridge(log);
+        log("The device is back on Windows. Apple's service handles it now.");
+        return true;
+    }
+
+    public static void RestartBridge(Action<string> log)
+    {
+        log("> Restarting the link from Ubuntu to Apple's service");
+        UsbmuxBridge.Restart(Distro);
+    }
+
+    public static async Task<bool> PairAsync(Action<string> log)
+    {
+        log("> idevicepair pair   (unlock the device and tap Trust)");
+        var code = await Wsl.RunAsync(Distro, "idevicepair pair", log);
+        return code == 0;
+    }
+
+    public static Task<bool> RestoreAppleDriverAsync(EnvStatus status, Action<string> log)
+    {
+        if (status.WindowsInstanceId == null || !status.WindowsDevicePresent)
+        {
+            log("Windows can't see the device right now (attached to WSL or unplugged).");
+            return Task.FromResult(false);
+        }
+        var cmd = $"pnputil /remove-device {Elevation.PsQuote(status.WindowsInstanceId)}";
+        if (status.WindowsInf?.StartsWith("oem", StringComparison.OrdinalIgnoreCase) == true)
+            cmd += $"; pnputil /delete-driver {status.WindowsInf} /uninstall /force";
+        cmd += "; pnputil /scan-devices";
+        if (status.AppleServiceInstalled)
+            cmd += $"; Start-Sleep -Seconds 3; Start-Service -Name {Elevation.PsQuote(StatusService.AppleServiceName)}";
+        log("> Restore Apple driver (administrator)");
+        return Elevation.RunPowerShellAsync(cmd, log);
+    }
+
+    // ------------------------------------------------------------------ build
+    /// <summary>Makes sure WSL can reach a trusted device, fixing what can be fixed on the way.</summary>
+    public static async Task<bool> EnsureDeviceAsync(Action<string> log)
+    {
+        await AppState.Current.RefreshNowAsync();
+        var s = AppState.Current.Status;
+        if (s == null) return false;
+        if (!s.AppleServiceInstalled)
+        {
+            log("Apple Mobile Device Support is missing: install Apple Devices from the Setup page.");
+            return false;
+        }
+        var changed = false;
+        if (s.Link == DeviceLink.Attached)
+        {
+            await ReleaseFromWslAsync(s, log);
+            changed = true;
+        }
+        if (s.WrongDriver)
+        {
+            log("The device uses a leftover generic driver: use Restore Apple driver on the Device page.");
+            return false;
+        }
+        if (!s.AppleServiceRunning)
+        {
+            if (!await StartAppleServiceAsync(log)) return false;
+            changed = true;
+        }
+        if (!changed && !s.BridgeRunning)
+        {
+            RestartBridge(log);
+            changed = true;
+        }
+        if (changed)
+        {
+            await Task.Delay(3000);
+            await AppState.Current.RefreshNowAsync();
+            s = AppState.Current.Status!;
+        }
+        if (s.DeviceReady) return true;
+        log(s.DeviceUdid == null
+            ? "No device found. Plug it in with a cable and unlock it."
+            : "The device doesn't trust this computer yet: unlock it, then Pair. " + s.DeviceError);
+        return false;
+    }
+
+    public static Task<int> RunXtoolAsync(string arguments, Action<string> log, CancellationToken ct)
+    {
+        log($"> xtool {arguments}");
+        return Wsl.RunAsync(Distro, "exec xtool " + arguments, log, Settings.ProjectPath, cancellationToken: ct);
+    }
+}

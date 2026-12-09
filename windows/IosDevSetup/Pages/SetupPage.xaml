@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="IosDevSetup.Pages.SetupPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:IosDevSetup.Controls"
+    xmlns:models="using:IosDevSetup.Models">
+
+    <Grid Padding="32,20,32,24" RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!--  Header  -->
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Setup" />
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="One-time setup of this PC for building iOS apps. Work down the list: steps with a button need you."
+                    TextWrapping="Wrap" />
+                <StackPanel
+                    Margin="0,8,0,0"
+                    Orientation="Horizontal"
+                    Spacing="12">
+                    <ProgressBar
+                        x:Name="Progress"
+                        Width="280"
+                        VerticalAlignment="Center"
+                        Maximum="12" />
+                    <TextBlock
+                        x:Name="SummaryText"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource BodyStrongTextBlockStyle}" />
+                </StackPanel>
+            </StackPanel>
+            <StackPanel
+                Grid.Column="1"
+                VerticalAlignment="Top"
+                Orientation="Horizontal"
+                Spacing="10">
+                <ProgressRing
+                    x:Name="RefreshRing"
+                    Width="18"
+                    Height="18" />
+                <TextBlock
+                    x:Name="CheckedText"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}" />
+                <Button
+                AutomationProperties.Name="Check again" Click="Refresh_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                        <TextBlock Text="Check again" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!--  Steps  -->
+        <ScrollViewer Grid.Row="1" Padding="0,0,12,0">
+            <ItemsControl ItemsSource="{x:Bind Steps}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="6" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:SetupStep">
+                        <Border
+                            Padding="16,12"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon
+                                    VerticalAlignment="Center"
+                                    FontSize="22"
+                                    Foreground="{x:Bind IconBrush, Mode=OneWay}"
+                                    Glyph="{x:Bind Glyph, Mode=OneWay}" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind Title}" />
+                                    <TextBlock
+                                        IsTextSelectionEnabled="True"
+                                        Text="{x:Bind Detail, Mode=OneWay}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Text="{x:Bind Description}"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+                                    <ProgressRing
+                                        Width="18"
+                                        Height="18"
+                                        IsActive="{x:Bind IsBusy, Mode=OneWay}" />
+                                    <Button
+                                        Click="StepSecondary_Click"
+                                        Content="{x:Bind SecondaryText, Mode=OneWay}"
+                                        IsEnabled="{x:Bind IsIdle, Mode=OneWay}"
+                                        Tag="{x:Bind Key}"
+                                        Visibility="{x:Bind SecondaryVisibility, Mode=OneWay}" />
+                                    <Button
+                                        MinWidth="120"
+                                        Click="StepAction_Click"
+                                        Content="{x:Bind ActionText, Mode=OneWay}"
+                                        IsEnabled="{x:Bind IsIdle, Mode=OneWay}"
+                                        Style="{x:Bind ActionStyle, Mode=OneWay}"
+                                        Tag="{x:Bind Key}"
+                                        Visibility="{x:Bind ActionVisibility, Mode=OneWay}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!--  Output  -->
+        <Expander
+            x:Name="OutputExpander"
+            Grid.Row="2"
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Stretch"
+            Header="Output">
+            <controls:ConsoleView x:Name="OutputConsole" Height="220" />
+        </Expander>
+    </Grid>
+</Page>
