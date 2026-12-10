@@ -12,10 +12,7 @@ public sealed record ProcessResult(int ExitCode, string Output)
 /// <summary>Starts console programs without a window and streams or captures their output.</summary>
 public static partial class ProcessRunner
 {
-    [GeneratedRegex(@"\x1B\[[0-9;?]*[ -/]*[@-~]|\x1B[()][A-Z0-9]")]
-    private static partial Regex AnsiRegex();
-
-    public static string StripAnsi(string text) => AnsiRegex().Replace(text, string.Empty).Replace("\0", string.Empty);
+    public static string StripAnsi(string text) => Ansi.Strip(text);
 
     public static ProcessStartInfo CreateStartInfo(string file, IEnumerable<string> args)
     {
