@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/windows/">
     <Project Path="windows/IosDevSetup/IosDevSetup.csproj" />
+    <Project Path="windows/IosDevSetup.Tests/IosDevSetup.Tests.csproj" />
   </Folder>
 </Solution>

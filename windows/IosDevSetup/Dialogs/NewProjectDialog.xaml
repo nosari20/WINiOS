@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="IosDevSetup.Dialogs.NewProjectDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="New project"
+    CloseButtonText="Cancel"
+    DefaultButton="Primary"
+    IsPrimaryButtonEnabled="False"
+    PrimaryButtonText="Create">
+
+    <StackPanel Width="460" Spacing="12">
+        <TextBlock
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Text="Creates a SwiftUI app with xtool (Package.swift, xtool.yml and two Swift files) and opens it."
+            TextWrapping="Wrap" />
+        <TextBox
+            x:Name="NameBox"
+            Header="Name"
+            PlaceholderText="MyApp"
+            TextChanged="Field_Changed" />
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox
+                x:Name="LocationBox"
+                Header="Location"
+                TextChanged="Field_Changed" />
+            <Button
+                Grid.Column="1"
+                VerticalAlignment="Bottom"
+                Click="Browse_Click"
+                Content="Browse..." />
+        </Grid>
+        <TextBox
+            x:Name="BundleBox"
+            Header="Bundle ID"
+            PlaceholderText="com.yourname.myapp"
+            TextChanged="Bundle_Changed" />
+        <TextBlock
+            x:Name="ProblemText"
+            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+            TextWrapping="Wrap" />
+    </StackPanel>
+</ContentDialog>

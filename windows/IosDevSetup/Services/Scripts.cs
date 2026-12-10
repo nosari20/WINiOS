@@ -7,6 +7,7 @@ public static class Scripts
     public const string Install = "wsl-install.sh";
     public const string Bridge = "usbmux-bridge.py";
     public const string Launch = "launch-app.sh";
+    public const string DeviceTools = "device-tools.sh";
 
     private static readonly string Dir = Path.Combine(AppSettings.DataDir, "scripts");
 

@@ -196,17 +196,10 @@ public static partial class StatusService
         if (string.IsNullOrWhiteSpace(project) || !Directory.Exists(project)) return;
         var package = Path.Combine(project, "Package.swift");
         s.ProjectValid = File.Exists(package);
-        if (s.ProjectValid)
-        {
-            var match = PackageNameRegex().Match(File.ReadAllText(package));
-            if (match.Success) s.ProductName = match.Groups[1].Value;
-        }
+        if (s.ProjectValid) s.ProductName = ProjectFiles.ReadProductName(project);
         s.BundleId = ProjectFiles.ReadBundleId(project);
     }
 
     [GeneratedRegex(@"(?i)^(xcode.*\.(crdownload|part|download)|unconfirmed.*\.crdownload)$")]
     private static partial Regex PartialDownloadRegex();
-
-    [GeneratedRegex(@"name:\s*""([^""]+)""")]
-    private static partial Regex PackageNameRegex();
 }

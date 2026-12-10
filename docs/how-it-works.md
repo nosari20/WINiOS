@@ -79,6 +79,42 @@ mode.
 
 Opening takes about 4 seconds, plus about 6 seconds the first time after a device restart (mount).
 
+## Device tools
+
+`Scripts/device-tools.sh` wraps more of pymobiledevice3 for the Device view, through the same
+bridge: `apps` (the apps you installed, as `bundle ID<TAB>name<TAB>version` lines), `uninstall`,
+`crashes` (copies crash reports into a Windows folder, optionally only those whose name matches
+the project's process) and `screenshot` (needs the developer disk image, like opening an app).
+
+The Device log follows one app with `pymobiledevice3 syslog live --process-name <product>`, or the
+whole device with `idevicesyslog`. iOS sends `os_log`, `Logger` and `NSLog` messages there; an
+app's standard output (`print`) goes nowhere unless a debugger is attached.
+
+## The IDE shell
+
+Every command (Run, Build, Clean, Open folder, Show issues...) has an id in `MainWindow.xaml.cs` and
+runs through one method, whether it comes from a menu, a toolbar button, a keyboard shortcut or
+the command palette.
+
+- `Services/BuildService.cs` runs one project command at a time (build, run, export, clean, open
+  or close the app) in this order for Run: Apple ID check, `EnsureDeviceAsync`, `launch-app.sh
+  stop`, `xtool dev run`, `launch-app.sh launch`, and one retry after signing in again if xtool
+  says the session expired. Its output goes to the Build channel of the Output panel.
+- `Services/IssueParser.cs` reads that output line by line. Swift prints diagnostics as
+  `/mnt/c/.../File.swift:6:9: error: message` (with a source excerpt below, which is skipped);
+  xtool and the linker print `error: ...` without a location. Summaries of errors already listed
+  (`... failed with a nonzero exit code`, `Build failed`) are left out, duplicates are dropped and
+  `note:` lines are attached to the issue above. `Services/PathMap.cs` turns `/mnt/c/...` into
+  `C:\...` and other Linux paths into `\\wsl.localhost\<distro>\...`.
+- `Services/EditorLauncher.cs` opens a file at a line: VS Code (`--goto file:line:col`), found in
+  its usual install folders or through `code.cmd` on PATH, or the program chosen in Settings. It
+  starts the program with an argument list, never through a shell; without an editor a file opens
+  in Notepad, because the path comes from build output and could name a program.
+- `Services/Workspace.cs` keeps the open project and the recent list (in `settings.json`).
+- The explorer (`Controls/ProjectExplorer`) reads folders when they are expanded and follows the
+  disk with a `FileSystemWatcher`, ignoring build output (`.build`, `xtool`) so a build doesn't
+  refresh it.
+
 ## Screen
 
 The **Screen** page shows frames from [ScreenCast](../ios/ScreenCast), an iOS app with a ReplayKit

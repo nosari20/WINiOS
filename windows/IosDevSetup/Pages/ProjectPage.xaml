@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="IosDevSetup.Pages.ProjectPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Page.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Padding" Value="16" />
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </Page.Resources>
+
+    <Grid>
+        <!--  Start page: no project open  -->
+        <ScrollViewer x:Name="WelcomeView" Visibility="Collapsed">
+            <StackPanel
+                MaxWidth="720"
+                Padding="40,40,40,24"
+                HorizontalAlignment="Left"
+                Spacing="18">
+                <StackPanel Spacing="6">
+                    <TextBlock Style="{StaticResource TitleLargeTextBlockStyle}" Text="iOS Dev Setup" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="Build and run iOS apps on your iPhone or iPad from Windows. Write the code in your editor (VS Code or another); build, install, read the device log and see the screen here."
+                        TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Click="New_Click" Style="{StaticResource AccentButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE710;" />
+                            <TextBlock Text="New project..." />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="Open_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE838;" />
+                            <TextBlock Text="Open folder..." />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <InfoBar
+                    x:Name="WelcomeHint"
+                    IsClosable="False"
+                    IsOpen="False" />
+                <StackPanel x:Name="RecentSection" Spacing="4">
+                    <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Recent" />
+                    <StackPanel x:Name="RecentList" Spacing="2" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                    <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Shortcuts" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="F5 build and run · Ctrl+B build · Shift+F5 stop · Ctrl+O open folder · Ctrl+Shift+N new project · Ctrl+Shift+P all commands · Ctrl+J show or hide the panel"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!--  Project overview  -->
+        <ScrollViewer x:Name="ProjectView" Visibility="Collapsed">
+            <StackPanel
+                MaxWidth="900"
+                Padding="32,20,32,24"
+                HorizontalAlignment="Left"
+                Spacing="12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock
+                            x:Name="NameText"
+                            Style="{StaticResource TitleTextBlockStyle}"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            x:Name="PathText"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            IsTextSelectionEnabled="True"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel
+                        Grid.Column="1"
+                        VerticalAlignment="Top"
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Button x:Name="EditorButton" Click="Editor_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="14" Glyph="&#xE943;" />
+                                <TextBlock x:Name="EditorText" Text="Open in VS Code" />
+                            </StackPanel>
+                        </Button>
+                        <Button
+                            AutomationProperties.Name="Reveal in File Explorer"
+                            Click="Reveal_Click"
+                            ToolTipService.ToolTip="Reveal in File Explorer">
+                            <FontIcon FontSize="14" Glyph="&#xE838;" />
+                        </Button>
+                        <Button
+                            AutomationProperties.Name="Open an Ubuntu terminal here"
+                            Click="Terminal_Click"
+                            ToolTipService.ToolTip="Open an Ubuntu terminal here">
+                            <FontIcon FontSize="14" Glyph="&#xE756;" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <InfoBar x:Name="ResultBar" IsOpen="False" />
+                <InfoBar
+                    x:Name="ReadyBar"
+                    IsClosable="False"
+                    IsOpen="False"
+                    Severity="Warning"
+                    Title="Not ready yet" />
+
+                <!--  Commands  -->
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button
+                        x:Name="RunButton"
+                        Click="Run_Click"
+                        Style="{StaticResource AccentButtonStyle}"
+                        ToolTipService.ToolTip="Build, install on the device and open (F5)">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE768;" />
+                            <TextBlock Text="Build and run" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="BuildButton"
+                        Click="Build_Click"
+                        ToolTipService.ToolTip="Build only (Ctrl+B)">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE90F;" />
+                            <TextBlock Text="Build" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="IpaButton"
+                        Click="Ipa_Click"
+                        ToolTipService.ToolTip="Build a signed .ipa into the project's xtool folder">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE7B8;" />
+                            <TextBlock Text="Export .ipa" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="CleanButton"
+                        Click="Clean_Click"
+                        ToolTipService.ToolTip="Delete the build output (.build and xtool) (Ctrl+Shift+K)">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE74D;" />
+                            <TextBlock Text="Clean" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <!--  General  -->
+                <Border Style="{StaticResource Card}">
+                    <Grid ColumnSpacing="12" RowSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock
+                            Grid.ColumnSpan="3"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="App" />
+                        <TextBlock
+                            Grid.Row="1"
+                            Style="{StaticResource Label}"
+                            Text="Bundle ID" />
+                        <TextBox
+                            x:Name="BundleBox"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            AutomationProperties.Name="Bundle ID"
+                            PlaceholderText="com.yourname.appname"
+                            TextChanged="BundleBox_TextChanged" />
+                        <Button
+                            x:Name="SaveBundleButton"
+                            Grid.Row="1"
+                            Grid.Column="2"
+                            AutomationProperties.Name="Save bundle ID"
+                            Click="SaveBundle_Click"
+                            Content="Save"
+                            IsEnabled="False" />
+                        <TextBlock
+                            Grid.Row="2"
+                            Style="{StaticResource Label}"
+                            Text="Product" />
+                        <TextBlock
+                            x:Name="ProductText"
+                            Grid.Row="2"
+                            Grid.Column="1"
+                            Grid.ColumnSpan="2"
+                            IsTextSelectionEnabled="True"
+                            TextWrapping="Wrap" />
+                    </Grid>
+                </Border>
+
+                <!--  Signing  -->
+                <Border Style="{StaticResource Card}">
+                    <Grid ColumnSpacing="12" RowSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Signing" />
+                        <TextBlock
+                            Grid.Row="1"
+                            Style="{StaticResource Label}"
+                            Text="Apple ID" />
+                        <TextBlock
+                            x:Name="AppleIdText"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            IsTextSelectionEnabled="True"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            Grid.Row="2"
+                            Style="{StaticResource Label}"
+                            Text="Team" />
+                        <TextBlock
+                            x:Name="TeamText"
+                            Grid.Row="2"
+                            Grid.Column="1"
+                            IsTextSelectionEnabled="True" />
+                        <TextBlock
+                            Grid.Row="3"
+                            Grid.ColumnSpan="2"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="With a free Apple ID, an installed app opens for 7 days: run it again from here to renew it. The app's ID gets an XTL- prefix on the device."
+                            TextWrapping="Wrap" />
+                    </Grid>
+                </Border>
+
+                <!--  On the device  -->
+                <Border Style="{StaticResource Card}">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="On the device" />
+                            <TextBlock
+                                x:Name="AppStateText"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="8">
+                            <Button
+                                x:Name="OpenAppButton"
+                                Click="OpenApp_Click"
+                                Content="Open app" />
+                            <Button
+                                x:Name="CloseAppButton"
+                                Click="CloseApp_Click"
+                                Content="Close app" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

@@ -6,16 +6,41 @@
     xmlns:controls="using:IosDevSetup.Controls"
     Title="iOS Dev Setup">
 
-    <Grid>
+    <Grid x:Name="Root">
+        <Grid.Resources>
+            <Style x:Key="StatusButton" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="8,0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="ToolButton" TargetType="Button">
+                <Setter Property="Padding" Value="10,5" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="DockButton" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="6" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+        </Grid.Resources>
         <Grid.RowDefinitions>
-            <RowDefinition Height="44" />
+            <RowDefinition Height="40" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!--  Title bar with the menus  -->
         <Grid
             x:Name="AppTitleBar"
-            Padding="16,0,0,0"
-            ColumnSpacing="10">
+            Padding="12,0,0,0"
+            ColumnSpacing="4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -26,34 +51,465 @@
                 FontSize="16"
                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                 Glyph="&#xE70A;" />
+            <MenuBar x:Name="Menus" Grid.Column="1">
+                <MenuBarItem Title="File">
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+Shift+N"
+                        Tag="new-project"
+                        Text="New project...">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE710;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+O"
+                        Tag="open-folder"
+                        Text="Open folder...">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE838;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutSubItem x:Name="RecentMenu" Text="Open recent" />
+                    <MenuFlyoutItem
+                        x:Name="CloseProjectItem"
+                        Click="Command_Click"
+                        Tag="close-project"
+                        Text="Close project" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem
+                        x:Name="EditorMenuItem"
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+Shift+O"
+                        Tag="editor"
+                        Text="Open in editor">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE943;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="reveal"
+                        Text="Reveal in File Explorer" />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="terminal"
+                        Text="Open Ubuntu terminal here">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE756;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+,"
+                        Tag="view:settings"
+                        Text="Settings">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE713;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Alt+F4"
+                        Tag="exit"
+                        Text="Exit" />
+                </MenuBarItem>
+                <MenuBarItem Title="Product">
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="F5"
+                        Tag="run"
+                        Text="Run">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE768;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+B"
+                        Tag="build"
+                        Text="Build">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE90F;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Shift+F5"
+                        Tag="stop"
+                        Text="Stop">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE71A;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="ipa"
+                        Text="Export signed .ipa">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE7B8;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+Shift+K"
+                        Tag="clean"
+                        Text="Clean build folder...">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE74D;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="open-app"
+                        Text="Open app on the device" />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="close-app"
+                        Text="Close app on the device" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="F8"
+                        Tag="next-issue"
+                        Text="Go to next issue" />
+                </MenuBarItem>
+                <MenuBarItem Title="Device">
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="view:device"
+                        Text="Device details and apps">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE946;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="view:screen"
+                        Text="Screen">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE7F4;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="screenshot"
+                        Text="Take a screenshot">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE722;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="crashes"
+                        Text="Get crash reports" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="restart-connection"
+                        Text="Restart connection">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE72C;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="pair"
+                        Text="Pair (Trust this computer)">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE71B;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                </MenuBarItem>
+                <MenuBarItem Title="View">
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="view:project"
+                        Text="Project" />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="view:environment"
+                        Text="Environment" />
+                    <MenuFlyoutSeparator />
+                    <ToggleMenuFlyoutItem
+                        x:Name="ExplorerMenuItem"
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+Shift+E"
+                        Tag="toggle-explorer"
+                        Text="Explorer" />
+                    <ToggleMenuFlyoutItem
+                        x:Name="PanelMenuItem"
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+J"
+                        Tag="toggle-panel"
+                        Text="Panel" />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+Shift+U"
+                        Tag="show-output"
+                        Text="Output" />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+Shift+M"
+                        Tag="show-issues"
+                        Text="Issues" />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+Shift+Y"
+                        Tag="show-log"
+                        Text="Device log" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        KeyboardAcceleratorTextOverride="Ctrl+Shift+P"
+                        Tag="palette"
+                        Text="All commands...">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE721;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                </MenuBarItem>
+                <MenuBarItem Title="Help">
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="shortcuts"
+                        Text="Keyboard shortcuts">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE765;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="data-folder"
+                        Text="Open the data folder (settings, logs)" />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="view:settings"
+                        Text="About" />
+                </MenuBarItem>
+            </MenuBar>
             <TextBlock
-                Grid.Column="1"
-                VerticalAlignment="Center"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                Text="iOS Dev Setup" />
-            <TextBlock
-                x:Name="TitleStatus"
+                x:Name="WindowTitle"
                 Grid.Column="2"
-                Margin="12,0,0,0"
+                Margin="12,0,150,0"
+                HorizontalAlignment="Center"
                 VerticalAlignment="Center"
-                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                Style="{StaticResource CaptionTextBlockStyle}" />
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="iOS Dev Setup"
+                TextTrimming="CharacterEllipsis" />
         </Grid>
 
+        <!--  Toolbar  -->
+        <Grid
+            x:Name="Toolbar"
+            Grid.Row="1"
+            Padding="10,0,10,8"
+            ColumnSpacing="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Button
+                x:Name="RunButton"
+                AutomationProperties.Name="Run"
+                Click="Command_Click"
+                Style="{StaticResource AccentButtonStyle}"
+                Tag="run"
+                ToolTipService.ToolTip="Build, install on the device and open the app (F5)">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontSize="14" Glyph="&#xE768;" />
+                    <TextBlock Text="Run" />
+                </StackPanel>
+            </Button>
+            <Button
+                x:Name="StopButton"
+                Grid.Column="1"
+                AutomationProperties.Name="Stop"
+                Click="Command_Click"
+                IsEnabled="False"
+                Style="{StaticResource ToolButton}"
+                Tag="stop"
+                ToolTipService.ToolTip="Stop (Shift+F5)">
+                <FontIcon FontSize="14" Glyph="&#xE71A;" />
+            </Button>
+            <Button
+                x:Name="BuildButton"
+                Grid.Column="2"
+                AutomationProperties.Name="Build"
+                Click="Command_Click"
+                Style="{StaticResource ToolButton}"
+                Tag="build"
+                ToolTipService.ToolTip="Build only (Ctrl+B)">
+                <FontIcon FontSize="14" Glyph="&#xE90F;" />
+            </Button>
+            <Border
+                Grid.Column="3"
+                Width="1"
+                Height="22"
+                Margin="4,0"
+                Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+            <DropDownButton
+                x:Name="ProjectButton"
+                Grid.Column="4"
+                Padding="10,4"
+                AutomationProperties.Name="Project">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontSize="14" Glyph="&#xE8B7;" />
+                    <TextBlock
+                        x:Name="ProjectText"
+                        MaxWidth="220"
+                        VerticalAlignment="Center"
+                        Text="No project"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <DropDownButton.Flyout>
+                    <MenuFlyout
+                        x:Name="ProjectMenu"
+                        Opening="ProjectMenu_Opening"
+                        Placement="BottomEdgeAlignedLeft" />
+                </DropDownButton.Flyout>
+            </DropDownButton>
+            <ComboBox
+                x:Name="ConfigBox"
+                Grid.Column="5"
+                Width="112"
+                VerticalAlignment="Center"
+                AutomationProperties.Name="Build configuration"
+                SelectionChanged="ConfigBox_SelectionChanged"
+                ToolTipService.ToolTip="Build configuration">
+                <ComboBoxItem Content="Debug" Tag="debug" />
+                <ComboBoxItem Content="Release" Tag="release" />
+            </ComboBox>
+            <FontIcon
+                Grid.Column="6"
+                FontSize="12"
+                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                Glyph="&#xE76C;" />
+            <controls:DeviceMenu x:Name="DeviceMenu" Grid.Column="7" />
+
+            <!--  Activity, like Xcode's: what runs now or how the last command ended  -->
+            <Border
+                Grid.Column="8"
+                MinWidth="220"
+                MaxWidth="520"
+                Margin="12,0"
+                Padding="12,0"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="{ThemeResource ControlFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+                <Button
+                    x:Name="ActivityButton"
+                    Height="30"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    AutomationProperties.Name="Activity"
+                    Click="Activity_Click"
+                    Style="{StaticResource StatusButton}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ProgressRing
+                            x:Name="ActivityRing"
+                            Width="14"
+                            Height="14"
+                            IsActive="False" />
+                        <FontIcon
+                            x:Name="ActivityIcon"
+                            FontSize="13"
+                            Visibility="Collapsed" />
+                        <TextBlock
+                            x:Name="ActivityText"
+                            VerticalAlignment="Center"
+                            Text="Ready"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Button>
+            </Border>
+
+            <Button
+                x:Name="PaletteButton"
+                Grid.Column="9"
+                AutomationProperties.Name="All commands"
+                Style="{StaticResource ToolButton}"
+                ToolTipService.ToolTip="All commands (Ctrl+Shift+P)">
+                <FontIcon FontSize="14" Glyph="&#xE721;" />
+                <Button.Flyout>
+                    <Flyout
+                        x:Name="PaletteFlyout"
+                        Opened="PaletteFlyout_Opened"
+                        Placement="Bottom">
+                        <AutoSuggestBox
+                            x:Name="PaletteBox"
+                            Width="460"
+                            AutomationProperties.Name="Command"
+                            PlaceholderText="Type a command (Run, Build, Clean, Open...)"
+                            QueryIcon="Find"
+                            QuerySubmitted="PaletteBox_QuerySubmitted"
+                            TextChanged="PaletteBox_TextChanged" />
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+            <controls:AccountMenu x:Name="AccountMenu" Grid.Column="10" />
+        </Grid>
+
+        <!--  Views on the left rail; explorer, view and panel  -->
         <NavigationView
             x:Name="Nav"
-            Grid.Row="1"
+            Grid.Row="2"
+            CompactPaneLength="48"
             IsBackButtonVisible="Collapsed"
-            IsPaneToggleButtonVisible="True"
+            IsPaneToggleButtonVisible="False"
             IsSettingsVisible="True"
-            OpenPaneLength="210"
-            PaneDisplayMode="Left"
+            IsTitleBarAutoPaddingEnabled="False"
+            PaneDisplayMode="LeftCompact"
             SelectionChanged="Nav_SelectionChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem
-                    x:Name="SetupItem"
-                    Content="Setup"
-                    Tag="setup">
+                    x:Name="ProjectItem"
+                    Content="Project"
+                    Tag="project"
+                    ToolTipService.ToolTip="Project">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7C3;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
+                    Content="Screen"
+                    Tag="screen"
+                    ToolTipService.ToolTip="Screen">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7F4;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
+                    Content="Device"
+                    Tag="device"
+                    ToolTipService.ToolTip="Device">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE70A;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
+                    x:Name="EnvironmentItem"
+                    Content="Environment"
+                    Tag="environment"
+                    ToolTipService.ToolTip="Environment (setup checklist)">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE9D5;" />
                     </NavigationViewItem.Icon>
@@ -61,41 +517,255 @@
                         <InfoBadge x:Name="SetupBadge" Visibility="Collapsed" />
                     </NavigationViewItem.InfoBadge>
                 </NavigationViewItem>
-                <NavigationViewItem Content="Device" Tag="device">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE70A;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="Build &amp; Run" Tag="build">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE768;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="Screen" Tag="screen">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE7F4;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="Device log" Tag="log">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE9D9;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
             </NavigationView.MenuItems>
 
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <!--  Device and Apple ID status, on every page  -->
-                <controls:StatusHeader x:Name="Header" Margin="32,16,32,0" />
-                <ContentControl
-                    x:Name="PageHost"
-                    Grid.Row="1"
-                    HorizontalContentAlignment="Stretch"
-                    VerticalContentAlignment="Stretch" />
+            <Grid x:Name="Body">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="ExplorerColumn" Width="260" />
+                    <ColumnDefinition x:Name="ExplorerSplitterColumn" Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <controls:ProjectExplorer
+                    x:Name="Explorer"
+                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                    BorderThickness="0,0,1,0" />
+                <controls:Splitter
+                    x:Name="ExplorerSplitter"
+                    Grid.Column="1"
+                    Width="5"
+                    Margin="-3,0,-2,0"
+                    Orientation="Vertical" />
+
+                <Grid x:Name="Main" Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition x:Name="DockRow" Height="250" />
+                    </Grid.RowDefinitions>
+
+                    <InfoBar
+                        x:Name="NoticeBar"
+                        Margin="16,8,16,0"
+                        IsOpen="False" />
+                    <ContentControl
+                        x:Name="PageHost"
+                        Grid.Row="1"
+                        HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Stretch" />
+                    <controls:Splitter
+                        x:Name="DockSplitter"
+                        Grid.Row="2"
+                        Height="5"
+                        Margin="0,-2,0,-3"
+                        Orientation="Horizontal" />
+
+                    <!--  Panel: Output, Issues, Device log  -->
+                    <Grid
+                        x:Name="Dock"
+                        Grid.Row="3"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="0,1,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Padding="6,0,6,0" ColumnSpacing="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <SelectorBar x:Name="DockTabs" SelectionChanged="DockTabs_SelectionChanged">
+                                <SelectorBarItem
+                                    x:Name="OutputTab"
+                                    IsSelected="True"
+                                    Tag="output"
+                                    Text="Output" />
+                                <SelectorBarItem
+                                    x:Name="IssuesTab"
+                                    Tag="issues"
+                                    Text="Issues" />
+                                <SelectorBarItem
+                                    x:Name="LogTab"
+                                    Tag="log"
+                                    Text="Device log" />
+                            </SelectorBar>
+                            <ComboBox
+                                x:Name="ChannelBox"
+                                Grid.Column="1"
+                                MinWidth="190"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="Show output from"
+                                SelectionChanged="ChannelBox_SelectionChanged"
+                                ToolTipService.ToolTip="Show output from" />
+                            <Button
+                                Grid.Column="2"
+                                AutomationProperties.Name="Clear"
+                                Click="ClearDock_Click"
+                                Style="{StaticResource DockButton}"
+                                ToolTipService.ToolTip="Clear">
+                                <FontIcon FontSize="13" Glyph="&#xE894;" />
+                            </Button>
+                            <Button
+                                Grid.Column="3"
+                                AutomationProperties.Name="Hide the panel"
+                                Click="Command_Click"
+                                Style="{StaticResource DockButton}"
+                                Tag="toggle-panel"
+                                ToolTipService.ToolTip="Hide the panel (Ctrl+J)">
+                                <FontIcon FontSize="13" Glyph="&#xE70D;" />
+                            </Button>
+                        </Grid>
+                        <Grid Grid.Row="1">
+                            <ContentControl
+                                x:Name="OutputHost"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch" />
+                            <controls:IssuesView x:Name="IssuesPanel" Visibility="Collapsed" />
+                            <controls:DeviceLogView x:Name="DeviceLog" Visibility="Collapsed" />
+                        </Grid>
+                    </Grid>
+                </Grid>
             </Grid>
         </NavigationView>
+
+        <!--  Status bar  -->
+        <Grid
+            Grid.Row="3"
+            Height="28"
+            Padding="4,0"
+            Background="{ThemeResource LayerOnMicaBaseAltFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            ColumnSpacing="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button
+                x:Name="StatusIssues"
+                AutomationProperties.Name="Issues"
+                Click="Command_Click"
+                Style="{StaticResource StatusButton}"
+                Tag="show-issues"
+                ToolTipService.ToolTip="Errors and warnings (Ctrl+Shift+M)">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                    <FontIcon
+                        FontSize="12"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Glyph="&#xEA39;" />
+                    <TextBlock x:Name="ErrorsText" Text="0" />
+                    <FontIcon
+                        Margin="4,0,0,0"
+                        FontSize="12"
+                        Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                        Glyph="&#xE7BA;" />
+                    <TextBlock x:Name="WarningsText" Text="0" />
+                </StackPanel>
+            </Button>
+            <Button
+                x:Name="StatusEnvironment"
+                Grid.Column="1"
+                Click="Command_Click"
+                Style="{StaticResource StatusButton}"
+                Tag="view:environment"
+                ToolTipService.ToolTip="Open the setup checklist"
+                Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon
+                        FontSize="12"
+                        Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                        Glyph="&#xE9D5;" />
+                    <TextBlock x:Name="EnvironmentText" />
+                </StackPanel>
+            </Button>
+            <TextBlock
+                x:Name="StatusApp"
+                Grid.Column="2"
+                Margin="8,0"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}" />
+
+            <StackPanel
+                Grid.Column="4"
+                Margin="8,0"
+                Orientation="Horizontal"
+                Spacing="6">
+                <ProgressRing
+                    x:Name="CheckingRing"
+                    Width="12"
+                    Height="12"
+                    IsActive="False" />
+                <TextBlock
+                    x:Name="CheckingText"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}" />
+            </StackPanel>
+            <TextBlock
+                x:Name="StatusConfig"
+                Grid.Column="5"
+                Margin="8,0"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}" />
+            <Button
+                x:Name="StatusDevice"
+                Grid.Column="6"
+                AutomationProperties.Name="Device"
+                Click="Command_Click"
+                Style="{StaticResource StatusButton}"
+                Tag="view:device">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Ellipse
+                        x:Name="StatusDeviceDot"
+                        Width="7"
+                        Height="7" />
+                    <TextBlock x:Name="StatusDeviceText" />
+                </StackPanel>
+            </Button>
+            <Button
+                x:Name="StatusAccount"
+                Grid.Column="7"
+                AutomationProperties.Name="Apple ID"
+                Click="Command_Click"
+                Style="{StaticResource StatusButton}"
+                Tag="sign-in">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="12" Glyph="&#xE77B;" />
+                    <TextBlock x:Name="StatusAccountText" />
+                </StackPanel>
+            </Button>
+            <Button
+                Grid.Column="8"
+                AutomationProperties.Name="Show or hide the explorer"
+                Click="Command_Click"
+                Style="{StaticResource StatusButton}"
+                Tag="toggle-explorer"
+                ToolTipService.ToolTip="Show or hide the explorer (Ctrl+Shift+E)">
+                <FontIcon FontSize="12" Glyph="&#xE90C;" />
+            </Button>
+            <Button
+                Grid.Column="9"
+                AutomationProperties.Name="Show or hide the panel"
+                Click="Command_Click"
+                Style="{StaticResource StatusButton}"
+                Tag="toggle-panel"
+                ToolTipService.ToolTip="Show or hide the panel (Ctrl+J)">
+                <FontIcon FontSize="12" Glyph="&#xE90E;" />
+            </Button>
+        </Grid>
     </Grid>
 </Window>

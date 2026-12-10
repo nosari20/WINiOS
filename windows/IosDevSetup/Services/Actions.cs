@@ -125,7 +125,7 @@ public static class Actions
         if (s == null) return false;
         if (!s.AppleServiceInstalled)
         {
-            log("Apple Mobile Device Support is missing: install Apple Devices from the Setup page.");
+            log("Apple Mobile Device Support is missing: install Apple Devices from the Environment checklist.");
             return false;
         }
         var changed = false;
@@ -136,7 +136,7 @@ public static class Actions
         }
         if (s.WrongDriver)
         {
-            log("The device uses a leftover generic driver: use Restore Apple driver on the Device page.");
+            log("The device uses a leftover generic driver: use Restore Apple driver in the Device view.");
             return false;
         }
         if (!s.AppleServiceRunning)
@@ -165,18 +165,25 @@ public static class Actions
     /// <summary>Opens the project's app on the device (Scripts/launch-app.sh, with pymobiledevice3).
     /// Returns null once it is open, otherwise why it couldn't be opened.</summary>
     public static Task<string?> LaunchAppAsync(string projectPath, Action<string> log, CancellationToken ct = default)
-        => RunLauncherAsync("launch", "Open", projectPath, log, ct);
+        => RunLauncherAsync("launch", "Open", ProjectFiles.ReadBundleId(projectPath), log, ct);
 
     /// <summary>Closes the project's app and its extensions on the device, if running, before it is
     /// installed again: iOS doesn't replace an app opened from here (or broadcasting), and the install
     /// would wait forever. Returns null when done (or nothing to close), otherwise why not.</summary>
     public static Task<string?> StopAppAsync(string projectPath, Action<string> log, CancellationToken ct = default)
-        => RunLauncherAsync("stop", "Close", projectPath, log, ct);
+        => RunLauncherAsync("stop", "Close", ProjectFiles.ReadBundleId(projectPath), log, ct);
 
-    private static async Task<string?> RunLauncherAsync(string mode, string verb, string projectPath,
+    /// <summary>Opens any installed app by bundle ID (xtool's XTL-... prefix is matched too).</summary>
+    public static Task<string?> LaunchBundleAsync(string bundleId, Action<string> log, CancellationToken ct = default)
+        => RunLauncherAsync("launch", "Open", bundleId, log, ct);
+
+    /// <summary>Closes any installed app and its extensions by bundle ID.</summary>
+    public static Task<string?> StopBundleAsync(string bundleId, Action<string> log, CancellationToken ct = default)
+        => RunLauncherAsync("stop", "Close", bundleId, log, ct);
+
+    private static async Task<string?> RunLauncherAsync(string mode, string verb, string? bundleId,
         Action<string> log, CancellationToken ct)
     {
-        var bundleId = ProjectFiles.ReadBundleId(projectPath);
         if (string.IsNullOrEmpty(bundleId)) return "xtool.yml has no bundleID";
         if (AppState.Current.Status?.LauncherInstalled == false)
             return "pymobiledevice3 isn't installed (Setup > Build tools > Install)";
@@ -203,7 +210,107 @@ public static class Actions
         };
     }
 
-    /// <summary>Runs xtool in the project folder (the Build & Run project unless another is given).</summary>
+    // ------------------------------------------------------------------ project
+    /// <summary>A name xtool accepts for a new project and Swift accepts as a module.</summary>
+    public static bool IsValidProjectName(string name) =>
+        name.Length is > 0 and <= 60 && char.IsAsciiLetter(name[0]) && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    /// <summary>Creates an xtool project (Package.swift, xtool.yml, a SwiftUI app) in parent\name and
+    /// sets its bundle ID. Returns the project folder, or null on failure.</summary>
+    public static async Task<string?> NewProjectAsync(string parent, string name, string bundleId,
+        Action<string> log, CancellationToken ct = default)
+    {
+        if (!IsValidProjectName(name)) { log("The name must start with a letter and use only letters, digits and _."); return null; }
+        var folder = Path.Combine(parent, name);
+        if (Directory.Exists(folder)) { log($"{folder} already exists."); return null; }
+        log($"> xtool new {name} --skip-setup");
+        var code = await Wsl.RunAsync(Distro, $"exec xtool new {Wsl.Quote(name)} --skip-setup", log, parent, cancellationToken: ct);
+        if (code != 0 || !File.Exists(Path.Combine(folder, "Package.swift")))
+        {
+            log($"Failed (exit code {code}).");
+            return null;
+        }
+        ProjectFiles.WriteBundleId(folder, bundleId);
+        log($"Bundle ID set to {bundleId}.");
+        return folder;
+    }
+
+    /// <summary>Deletes the build output (.build and xtool) of a project, so the next build starts over.</summary>
+    public static async Task<bool> CleanAsync(string projectPath, Action<string> log, CancellationToken ct = default)
+    {
+        log("> rm -rf .build xtool");
+        var code = await Wsl.RunAsync(Distro, "rm -rf -- .build xtool", log, projectPath, cancellationToken: ct);
+        log(code == 0 ? "Build folder removed." : $"Failed (exit code {code}).");
+        return code == 0;
+    }
+
+    /// <summary>Opens an Ubuntu terminal window in a folder (the project), for commands of your own.</summary>
+    public static void OpenTerminalIn(string? folder)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(Wsl.Exe) { UseShellExecute = false, CreateNoWindow = false };
+        psi.ArgumentList.Add("-d");
+        psi.ArgumentList.Add(Distro);
+        if (Directory.Exists(folder))
+        {
+            psi.ArgumentList.Add("--cd");
+            psi.ArgumentList.Add(folder!);
+        }
+        System.Diagnostics.Process.Start(psi)?.Dispose();
+    }
+
+    // ------------------------------------------------------------------ device tools
+    /// <summary>Apps installed by the user (not Apple's), sorted by name. Null on failure.</summary>
+    public static async Task<List<DeviceApp>?> ListAppsAsync(Action<string> log, CancellationToken ct = default)
+    {
+        var apps = new List<DeviceApp>();
+        var other = new List<string>();
+        var code = await RunDeviceToolAsync("apps", line =>
+        {
+            var parts = line.Split('\t');
+            if (parts.Length == 3) apps.Add(new DeviceApp(parts[0], parts[1], parts[2]));
+            else if (!string.IsNullOrWhiteSpace(line)) other.Add(line);
+        }, ct);
+        if (code == 0) return apps;
+        foreach (var line in other) log(line);
+        log($"Couldn't list the apps (exit code {code}).");
+        return null;
+    }
+
+    public static async Task<bool> UninstallAsync(string bundleId, Action<string> log, CancellationToken ct = default)
+    {
+        log($"> Uninstall {bundleId}");
+        return await RunDeviceToolAsync($"uninstall {Wsl.Quote(bundleId)}", log, ct) == 0;
+    }
+
+    /// <summary>Copies crash reports into a Windows folder (only those whose name matches, if given).</summary>
+    public static async Task<bool> PullCrashesAsync(string folder, string? match, Action<string> log, CancellationToken ct = default)
+    {
+        log("> Copy crash reports from the device");
+        var args = $"crashes {Wsl.Quote(Wsl.ToWslPath(folder))}";
+        if (!string.IsNullOrEmpty(match)) args += " " + Wsl.Quote(match);
+        return await RunDeviceToolAsync(args, log, ct) == 0;
+    }
+
+    /// <summary>Saves a PNG of the device screen. Needs the developer disk image, mounted on the way.</summary>
+    public static async Task<bool> ScreenshotAsync(string file, Action<string> log, CancellationToken ct = default)
+    {
+        log("> Screenshot");
+        return await RunDeviceToolAsync($"screenshot {Wsl.Quote(Wsl.ToWslPath(file))}", log, ct) == 0;
+    }
+
+    private static Task<int> RunDeviceToolAsync(string args, Action<string> log, CancellationToken ct)
+    {
+        if (AppState.Current.Status?.LauncherInstalled == false)
+        {
+            log("pymobiledevice3 isn't installed (Setup > Build tools > Install).");
+            return Task.FromResult(3);
+        }
+        var script = Scripts.ExtractForWsl(Scripts.DeviceTools);
+        return Wsl.RunAsync(Distro, $"bash {Wsl.Quote(script)} {args}", log, user: "root", cancellationToken: ct);
+    }
+
+    // ------------------------------------------------------------------ xtool
+    /// <summary>Runs xtool in the project folder (the open project unless another is given).</summary>
     public static Task<int> RunXtoolAsync(string arguments, Action<string> log, CancellationToken ct, string? projectPath = null)
     {
         log($"> xtool {arguments}");

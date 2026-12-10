@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="IosDevSetup.Controls.ProjectExplorer"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:IosDevSetup.Models">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!--  Header  -->
+        <Grid Padding="14,8,6,4" ColumnSpacing="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="EXPLORER" />
+                <TextBlock
+                    x:Name="ProjectTitle"
+                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="NoWrap" />
+            </StackPanel>
+            <Button
+                x:Name="EditorButton"
+                Grid.Column="1"
+                Padding="6"
+                AutomationProperties.Name="Open the project in the editor"
+                Background="Transparent"
+                BorderThickness="0"
+                Click="OpenProjectInEditor_Click"
+                ToolTipService.ToolTip="Open the project in the editor">
+                <FontIcon FontSize="14" Glyph="&#xE943;" />
+            </Button>
+            <Button
+                x:Name="RefreshButton"
+                Grid.Column="2"
+                Padding="6"
+                AutomationProperties.Name="Refresh"
+                Background="Transparent"
+                BorderThickness="0"
+                Click="Refresh_Click"
+                ToolTipService.ToolTip="Refresh">
+                <FontIcon FontSize="14" Glyph="&#xE72C;" />
+            </Button>
+            <Button
+                x:Name="CollapseButton"
+                Grid.Column="3"
+                Padding="6"
+                AutomationProperties.Name="Collapse all"
+                Background="Transparent"
+                BorderThickness="0"
+                Click="CollapseAll_Click"
+                ToolTipService.ToolTip="Collapse all">
+                <FontIcon FontSize="14" Glyph="&#xF165;" />
+            </Button>
+        </Grid>
+
+        <!--  No project  -->
+        <StackPanel
+            x:Name="EmptyPanel"
+            Grid.Row="1"
+            Padding="14,8"
+            Spacing="10"
+            Visibility="Collapsed">
+            <TextBlock
+                x:Name="EmptyText"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="No project open."
+                TextWrapping="Wrap" />
+            <Button
+                HorizontalAlignment="Stretch"
+                Click="Open_Click"
+                Content="Open folder..."
+                Style="{StaticResource AccentButtonStyle}" />
+            <Button
+                HorizontalAlignment="Stretch"
+                Click="New_Click"
+                Content="New project..." />
+        </StackPanel>
+
+        <TreeView
+            x:Name="Tree"
+            Grid.Row="1"
+            Padding="0,0,0,8"
+            AllowDrop="False"
+            CanDragItems="False"
+            CanReorderItems="False"
+            Collapsed="Tree_Collapsed"
+            ContextRequested="Tree_ContextRequested"
+            DoubleTapped="Tree_DoubleTapped"
+            Expanding="Tree_Expanding"
+            ItemInvoked="Tree_ItemInvoked"
+            ItemsSource="{x:Bind Roots}"
+            KeyDown="Tree_KeyDown"
+            SelectionMode="Single">
+            <TreeView.ItemTemplate>
+                <DataTemplate x:DataType="models:FileNode">
+                    <TreeViewItem
+                        AutomationProperties.Name="{x:Bind Name}"
+                        HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
+                        IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                        ItemsSource="{x:Bind Children}"
+                        ToolTipService.ToolTip="{x:Bind Path}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon
+                                FontSize="14"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{x:Bind Glyph}" />
+                            <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </TreeViewItem>
+                </DataTemplate>
+            </TreeView.ItemTemplate>
+        </TreeView>
+    </Grid>
+</UserControl>

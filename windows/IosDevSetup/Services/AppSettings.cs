@@ -11,10 +11,28 @@ public sealed class AppSettings
     public string? XipPath { get; set; }
     public string Configuration { get; set; } = "debug";
     public string LogFilter { get; set; } = "";
+    /// <summary>Device log shows every process, not only the project's app.</summary>
+    public bool LogAllProcesses { get; set; }
     /// <summary>Last Apple ID used to sign in (the password is never stored).</summary>
     public string AppleId { get; set; } = "";
     /// <summary>The ScreenCast xtool project (ios/ScreenCast), once found or chosen.</summary>
     public string ScreenCastPath { get; set; } = "";
+
+    /// <summary>Projects opened before, newest first.</summary>
+    public List<string> RecentProjects { get; set; } = [];
+
+    /// <summary>Program that opens source files; empty means Visual Studio Code (found automatically).</summary>
+    public string EditorPath { get; set; } = "";
+    /// <summary>Its arguments, with {file}, {line} and {col}; empty means VS Code's --goto.</summary>
+    public string EditorArgs { get; set; } = "";
+    /// <summary>Show the device log, filtered to the app, once Run has opened it.</summary>
+    public bool LogOnRun { get; set; } = true;
+
+    // Window layout
+    public bool ExplorerVisible { get; set; } = true;
+    public double ExplorerWidth { get; set; } = 260;
+    public bool DockVisible { get; set; } = true;
+    public double DockHeight { get; set; } = 250;
 
     [JsonIgnore]
     public static string DataDir { get; } =

@@ -11,7 +11,26 @@ public static partial class ProjectFiles
     [GeneratedRegex(@"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")]
     private static partial Regex BundleIdRegex();
 
+    [GeneratedRegex(@"name:\s*""([^""]+)""")]
+    private static partial Regex PackageNameRegex();
+
     public static bool IsValidBundleId(string value) => BundleIdRegex().IsMatch(value);
+
+    /// <summary>The package name in Package.swift (xtool's product and the app's process name), or null.</summary>
+    public static string? ReadProductName(string projectPath)
+    {
+        try
+        {
+            var package = Path.Combine(projectPath, "Package.swift");
+            if (!File.Exists(package)) return null;
+            var match = PackageNameRegex().Match(File.ReadAllText(package));
+            return match.Success ? match.Groups[1].Value : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     public static string? ReadBundleId(string projectPath)
     {

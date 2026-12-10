@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="IosDevSetup.Controls.DeviceLogView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:IosDevSetup.Controls">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Padding="10,6,10,6" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MaxWidth="360" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ComboBox
+                x:Name="ScopeBox"
+                MinWidth="170"
+                AutomationProperties.Name="Which processes"
+                SelectionChanged="ScopeBox_SelectionChanged">
+                <ComboBoxItem x:Name="AppItem" Content="Only my app" Tag="app" />
+                <ComboBoxItem Content="All processes" Tag="all" />
+            </ComboBox>
+            <TextBox
+                x:Name="FilterBox"
+                Grid.Column="1"
+                AutomationProperties.Name="Only lines containing"
+                KeyDown="FilterBox_KeyDown"
+                PlaceholderText="Only lines containing (empty = all)" />
+            <CheckBox
+                x:Name="QuietBox"
+                Grid.Column="2"
+                MinWidth="0"
+                Content="Hide system noise"
+                IsChecked="True"
+                ToolTipService.ToolTip="idevicesyslog --quiet: leaves out chatty system processes" />
+            <Button
+                x:Name="StartButton"
+                Grid.Column="3"
+                AutomationProperties.Name="Start the device log"
+                Click="StartStop_Click"
+                Style="{StaticResource AccentButtonStyle}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon x:Name="StartIcon" FontSize="12" Glyph="&#xE768;" />
+                    <TextBlock x:Name="StartText" Text="Start" />
+                </StackPanel>
+            </Button>
+            <TextBlock
+                x:Name="StateText"
+                Grid.Column="4"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                TextTrimming="CharacterEllipsis" />
+        </Grid>
+
+        <controls:ConsoleView x:Name="OutputConsole" Grid.Row="1" />
+    </Grid>
+</UserControl>

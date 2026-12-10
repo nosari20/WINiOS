@@ -2,24 +2,53 @@
 
 Build iOS apps on Windows and run them on a real iPhone or iPad, without a Mac.
 
-iOS Dev Setup is a single Windows app (one `.exe`, nothing to install) that sets up and drives
-[xtool](https://github.com/xtool-org/xtool) in WSL: it installs the toolchain, signs you in with
-your Apple ID, connects your device over USB, and builds, signs and installs your app on it.
+iOS Dev Setup is an IDE without the text editor: you write code in VS Code (or any editor), and it
+does the rest, like Xcode would. It is a single Windows app (one `.exe`, nothing to install) that
+sets up and drives [xtool](https://github.com/xtool-org/xtool) in WSL: it installs the toolchain,
+signs you in with your Apple ID, connects your device over USB, builds, signs and installs your app,
+opens it, lists the compiler's errors, follows the device log and shows the device screen.
 
 > Not affiliated with Apple. iPhone, iPad and Xcode are trademarks of Apple Inc.
 
 ## Features
 
-- **Guided setup**: a checklist of the one-time prerequisites (WSL, Swift and xtool, Apple Mobile
-  Device Support, the iOS SDK from an Xcode `.xip`), each with a button that fixes it.
-- **Device and Apple ID at a glance**: a status bar on every page shows the device (connected,
-  not trusted, Developer Mode off...) and the signed-in Apple ID, with the next action to take.
-- **Built-in Apple ID sign-in**, including the two-factor code and team choice. A free Apple ID works.
-- **Build & Run**: build, sign, install and open an xtool project on the device; build only;
-  export a signed `.ipa`. Edits the bundle ID in `xtool.yml` for you.
-- **Device log**: live device log, filtered by your app.
-- **Screen**: live view of the device screen over the USB cable, with screenshots, sent by the
-  companion app [ScreenCast](ios/ScreenCast) (installed from the same page).
+The window is laid out like an IDE:
+
+```
+ File  Product  Device  View  Help                    MyApp - iOS Dev Setup
+ [> Run] [#] [Build] | MyApp v  Debug v > iPad v   [ MyApp | Ready ]  [?] [Apple ID v]
++----+--------------------+---------------------------------------------------+
+| P  | EXPLORER           | Project, Screen, Device, Environment or Settings  |
+| S  | v Sources          |                                                   |
+| D  |   v MyApp          |                                                   |
+| E  |     MyAppApp.swift +---------------------------------------------------+
+|    |     ContentView.sw | Output | Issues (1) | Device log                  |
+| *  | Package.swift      | x ContentView.swift:6:9  cannot find 'x' in scope |
+|    | xtool.yml          |   (double-click opens VS Code at that line)       |
++----+--------------------+---------------------------------------------------+
+ x 1  ! 0                                 Debug   * iPad - iOS 27   Apple ID
+```
+
+- **Projects**: open a folder, reopen a recent one, or create a new SwiftUI app (`xtool new`) with
+  your bundle ID. The explorer shows the project's files (without build output) and follows changes
+  on disk; double-click opens a file in your editor.
+- **Run (F5), Build (Ctrl+B), Stop (Shift+F5)**, Debug or Release, export a signed `.ipa`, clean
+  the build folder. Run builds, signs, installs and opens the app on the device, closing the old one
+  first. Progress shows in the toolbar's activity area, like Xcode's.
+- **Issues**: compiler errors and warnings are listed with file and line; double-click (or F8 for
+  the next one) opens the file at that line in VS Code. Any other editor can be set in Settings.
+- **Output** per channel (Build, Device, Apple ID and tools) and a **Device log** that follows your
+  app (os_log, Logger, NSLog), started automatically when Run opens it.
+- **Device**: the device menu in the toolbar shows its state and the one action that fixes it
+  (Pair, Start service...). The Device view lists the apps you installed (open, close, uninstall),
+  takes screenshots and copies crash reports.
+- **Screen**: live view of the device screen over the USB cable, sent by the companion app
+  [ScreenCast](ios/ScreenCast) (installed from the same view).
+- **Apple ID sign-in** built in, including the two-factor code and team choice. A free Apple ID works.
+- **Environment**: a checklist of the one-time prerequisites (WSL, Swift and xtool, Apple Mobile
+  Device Support, the iOS SDK from an Xcode `.xip`), each with a button that fixes it. It opens by
+  itself on first run.
+- **Keyboard first**: menus with shortcuts, and every command in a palette (Ctrl+Shift+P).
 
 ## Requirements
 
@@ -35,11 +64,13 @@ your Apple ID, connects your device over USB, and builds, signs and installs you
 ## Getting started
 
 1. Download `iOSDevSetup.exe` from the releases page, or [build it](#building-from-source).
-2. Run it and work down the **Setup** checklist until everything is green.
-3. Plug in your device, unlock it, and tap **Trust** if it asks. The status bar shows it as connected.
-4. Sign in with your Apple ID from the status bar.
-5. On **Build & Run**, choose your xtool project folder (a Swift package with an `xtool.yml`; see
-   [xtool's guide](https://xtool.sh/documentation/xtool/first-app)) and click **Build and run on device**.
+2. Run it and work down the **Environment** checklist until everything is green.
+3. Plug in your device, unlock it, and tap **Trust** if it asks. The device menu in the toolbar
+   shows it as connected.
+4. Sign in with your Apple ID (toolbar, top right).
+5. **File > New project** (or **Open folder** for an existing xtool project: a Swift package with an
+   `xtool.yml`; see [xtool's guide](https://xtool.sh/documentation/xtool/first-app)), then press
+   **F5**. Edit the code in your editor and press F5 again.
 6. First time on the device:
    - turn on **Settings > Privacy & Security > Developer Mode** (the option appears once an app
      from this PC is installed) and restart;
@@ -59,6 +90,11 @@ app install starts (see [xtool#19](https://github.com/xtool-org/xtool/issues/19)
 After installing, the app is opened on the device with
 [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) (xtool only installs). Since iOS 17
 this needs a developer disk image signed by Apple for your device, mounted once per device restart.
+pymobiledevice3 also lists and uninstalls apps, takes screenshots, copies crash reports and
+streams the log of one process.
+
+Errors in the Issues list come from the build output (`file:line:col: error: ...`); paths printed
+in WSL (`/mnt/c/...`) are turned back into Windows paths before the editor opens them.
 
 Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works.md).
 
@@ -68,6 +104,10 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
   Apple limits how many apps and app IDs you can register per week.
 - **Keep the app open** while you use xtool from a terminal: the bridge to the device lives in it.
 - No Simulator: apps run on a real device only.
+- No debugger: breakpoints need `debugserver` on the device, which Apple only offers to Xcode on
+  iOS 17 and later. Use `Logger`/`os_log` and the Device log instead; `print()` output isn't sent
+  anywhere by iOS when no debugger is attached.
+- No SwiftUI previews or Interface Builder (they need macOS).
 - **Screen** is view only (no touch or keyboard from the PC) and needs the broadcast started on the
   device; iOS shows a red indicator while it runs. It can't show DRM-protected video.
 - What xtool supports is what you can build: Swift packages (SwiftUI or UIKit), no Xcode projects.
@@ -83,19 +123,22 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
   signing server to sign it for your device, as Xcode does. That request contains the device's
   identifiers (ECID, chip and board IDs, a nonce). It happens once per device restart, only when
   you build and run with Developer Mode on.
-- iOS Dev Setup itself sends nothing else anywhere. Its settings and `errors.log` are in
-  `%LOCALAPPDATA%\iOSDevSetup`.
+- Screenshots (Pictures\iOS Dev Setup) and crash reports (`%LOCALAPPDATA%\iOSDevSetup\crashes`)
+  are copied to your PC only.
+- iOS Dev Setup itself sends nothing else anywhere. Its settings (including the recent projects
+  list) and `errors.log` are in `%LOCALAPPDATA%\iOSDevSetup`.
 
 ## Troubleshooting
 
 | Symptom | What to do |
 |---|---|
-| Device bar says **Wrong driver** | A generic USB driver (e.g. from Zadig) hides the device from Apple's service. Click **Restore driver** (asks for administrator rights). |
+| Device menu says **Wrong driver** | A generic USB driver (e.g. from Zadig) hides the device from Apple's service. Click **Restore driver** (asks for administrator rights). |
 | **Service stopped** | Click **Start service** (asks for administrator rights). |
 | **Not trusted** | Unlock the device, click **Pair**, tap **Trust** on the device. |
 | **In WSL** | The device is still passed through with usbipd. Click **Move to Windows**. |
 | Sign-in fails with HTTP 503 | Apple sometimes refuses sign-ins from unofficial tools for a while. Wait a few minutes and try again; update xtool from Setup if it persists. |
-| App installed but doesn't open | Turn on Developer Mode and trust your Apple ID on the device (see *Getting started*). The result bar says why it couldn't be opened. |
+| App installed but doesn't open | Turn on Developer Mode and trust your Apple ID on the device (see *Getting started*). The activity area and the Project view say why it couldn't be opened. |
+| Double-clicking an issue opens Notepad | VS Code wasn't found. Install it, or choose your editor in **Settings > Code editor**. |
 | Install stays at **Installing 86%** or **0%** | iOS won't replace an app opened from the PC, or one whose extension runs (a ScreenCast broadcast). The app closes them before installing; if you installed from a terminal, close the app or stop the broadcast on the device. |
 
 ## Building from source
@@ -108,6 +151,12 @@ dotnet publish windows/IosDevSetup/IosDevSetup.csproj -c Release -o out/publish
 
 Output: `out/publish/iOSDevSetup.exe`, a single trimmed, self-contained file (.NET + Windows App SDK).
 Open `IosDevSetup.slnx` in Visual Studio or Rider for development.
+
+Tests (the build output parser and the WSL path mapping, which need no Windows UI):
+
+```powershell
+dotnet test windows/IosDevSetup.Tests
+```
 
 Notes for contributors:
 
@@ -123,10 +172,15 @@ Notes for contributors:
 
 ```
 windows/IosDevSetup/   Windows app (WinUI 3, .NET 10)
-  Pages/               Setup, Device, Build & Run, Screen, Device log, Settings
-  Controls/            Status bar, output console
-  Services/            Status checks, actions, WSL and process helpers, usbmux bridge and client
-  Scripts/             Helpers run inside WSL (status, install, usbmux-bridge.py)
+  MainWindow           IDE shell: menus, toolbar, views, explorer, panel, status bar, commands
+  Pages/               Project, Screen, Device, Environment (SetupPage), Settings
+  Controls/            Explorer, Issues, Device log, device and Apple ID menus, console, splitter
+  Dialogs/             Apple ID sign-in, new project
+  Services/            Build service, issue parser, workspace, editor launcher, status checks,
+                       actions, WSL and process helpers, usbmux bridge and client
+  Scripts/             Helpers run inside WSL (status, install, open/close apps, device tools,
+                       usbmux-bridge.py)
+windows/IosDevSetup.Tests/  Unit tests for the parts without UI
 ios/ScreenCast/        Companion iOS app for the Screen page (xtool project, broadcast extension)
 docs/                  How it works
 ```

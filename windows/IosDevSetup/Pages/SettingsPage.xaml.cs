@@ -10,14 +10,16 @@ public sealed partial class SettingsPage : Page
     private static AppState State => AppState.Current;
     private static AppSettings Settings => State.Settings;
 
-    /// <summary>This page's output console, for actions started elsewhere (the status header).</summary>
-    public Action<string> Log => OutputConsole.Writer;
+    private static Action<string> Log => Output.To(Output.General);
 
     public SettingsPage()
     {
         InitializeComponent();
         DistroBox.Text = Settings.Distro;
         DataText.Text = AppSettings.DataDir;
+        EditorArgsBox.Text = Settings.EditorArgs;
+        LogOnRunSwitch.IsOn = Settings.LogOnRun;
+        UpdateEditor();
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         AboutText.Text = $"iOS Dev Setup {version?.ToString(3)}. Builds and installs iOS apps from Windows with xtool in WSL, " +
                          "reaching the device through Apple Mobile Device Service on Windows. Not affiliated with Apple.";
@@ -43,7 +45,7 @@ public sealed partial class SettingsPage : Page
         if (value.Length == 0) return;
         Settings.Distro = value;
         Settings.Save();
-        OutputConsole.Append($"WSL distribution set to {value}.");
+        Log($"WSL distribution set to {value}.");
         await State.RefreshNowAsync();
     }
 
@@ -67,7 +69,8 @@ public sealed partial class SettingsPage : Page
     private async void UpdateTools_Click(object sender, RoutedEventArgs e)
     {
         UpdateToolsButton.IsEnabled = false;
-        try { await Actions.InstallToolchainAsync(OutputConsole.Writer); }
+        Output.Reveal?.Invoke(Output.General);
+        try { await Actions.InstallToolchainAsync(Log); }
         finally
         {
             UpdateToolsButton.IsEnabled = true;
@@ -75,22 +78,55 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void Terminal_Click(object sender, RoutedEventArgs e)
-    {
-        var psi = new System.Diagnostics.ProcessStartInfo(Wsl.Exe) { UseShellExecute = false, CreateNoWindow = false };
-        psi.ArgumentList.Add("-d");
-        psi.ArgumentList.Add(Settings.Distro);
-        if (Directory.Exists(Settings.ProjectPath))
-        {
-            psi.ArgumentList.Add("--cd");
-            psi.ArgumentList.Add(Settings.ProjectPath);
-        }
-        System.Diagnostics.Process.Start(psi);
-    }
+    private void Terminal_Click(object sender, RoutedEventArgs e) => Actions.OpenTerminalIn(Settings.ProjectPath);
 
     private void OpenData_Click(object sender, RoutedEventArgs e)
     {
         Directory.CreateDirectory(AppSettings.DataDir);
         Ui.Open(AppSettings.DataDir);
+    }
+
+    // ------------------------------------------------------------------ editor
+    private void UpdateEditor()
+    {
+        var exe = EditorLauncher.FindEditor();
+        EditorText.Text = !string.IsNullOrWhiteSpace(Settings.EditorPath)
+            ? exe != null ? $"Files open in {Settings.EditorPath}." : $"{Settings.EditorPath} isn't there any more: files open in Notepad."
+            : exe != null ? $"Files open in {EditorLauncher.EditorName()} ({exe}), at the line of an issue."
+            : "Visual Studio Code wasn't found: files open in Notepad. Install VS Code or choose another program.";
+    }
+
+    private async void ChooseEditor_Click(object sender, RoutedEventArgs e)
+    {
+        if (await Ui.PickFileAsync(".exe") is not { } path) return;
+        Settings.EditorPath = path;
+        // VS Code's --goto means nothing to other programs: start them with just the file.
+        if (Settings.EditorArgs == EditorLauncher.VsCodeArgs) Settings.EditorArgs = "";
+        Settings.Save();
+        EditorArgsBox.Text = Settings.EditorArgs;
+        UpdateEditor();
+    }
+
+    private void ResetEditor_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.EditorPath = "";
+        Settings.EditorArgs = "";
+        Settings.Save();
+        EditorArgsBox.Text = "";
+        UpdateEditor();
+    }
+
+    private void SaveEditorArgs_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.EditorArgs = EditorArgsBox.Text.Trim();
+        Settings.Save();
+        Log(Settings.EditorArgs.Length == 0 ? "Editor arguments reset to the default." : $"Editor arguments: {Settings.EditorArgs}");
+    }
+
+    private void LogOnRun_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (Settings.LogOnRun == LogOnRunSwitch.IsOn) return;
+        Settings.LogOnRun = LogOnRunSwitch.IsOn;
+        Settings.Save();
     }
 }

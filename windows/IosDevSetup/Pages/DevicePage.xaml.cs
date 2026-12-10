@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using IosDevSetup.Models;
 using IosDevSetup.Services;
 using Microsoft.UI.Xaml;
@@ -10,9 +11,12 @@ public sealed partial class DevicePage : Page
 {
     private static AppState State => AppState.Current;
     private bool _busy;
+    private bool _appsBusy;
 
-    /// <summary>This page's output console, for device actions started from the status header.</summary>
-    public Action<string> Log => OutputConsole.Writer;
+    private static Action<string> Log => Output.To(Output.Device);
+
+    /// <summary>Apps the user installed on the device (not Apple's).</summary>
+    public ObservableCollection<DeviceApp> Apps { get; } = [];
 
     public DevicePage()
     {
@@ -32,16 +36,16 @@ public sealed partial class DevicePage : Page
         (InfoBarSeverity severity, string title, string message) = s switch
         {
             { AppleServiceInstalled: false } => (InfoBarSeverity.Warning, "Apple Mobile Device Support is missing",
-                "Install Apple Devices from the Setup page: its service talks to the device."),
+                "Install Apple Devices from the Environment checklist: its service talks to the device."),
             { Link: DeviceLink.Attached } => (InfoBarSeverity.Warning, "Still passed through to WSL",
-                "The old usbipd route stalls installs. Click Move to Windows in the bar above."),
+                "The old usbipd route stalls installs. Click Move to Windows in the toolbar."),
             { WrongDriver: true } => (InfoBarSeverity.Warning, "Leftover generic driver",
                 "It hides the device from Apple's service. Click Restore Apple driver."),
             { AppleServiceRunning: false } => (InfoBarSeverity.Warning, "Apple's service is stopped", "Click Start Apple service."),
             { BridgeRunning: false } or { MuxAvailable: false } => (InfoBarSeverity.Warning, "Ubuntu isn't linked to Apple's service",
                 "Click Restart connection. " + s.BridgeMessage),
             { DeviceUdid: null } => (InfoBarSeverity.Informational, "Plug in your device", "Connect it with a cable and unlock it."),
-            { DeviceReady: true } => (InfoBarSeverity.Success, "Ready", "Build and run from the Build & Run page."),
+            { DeviceReady: true } => (InfoBarSeverity.Success, "Ready", "Build and run with F5 or the Run button in the toolbar."),
             _ => (InfoBarSeverity.Warning, "Not trusted yet", "Unlock the device, click Pair and tap Trust on it. " + s.DeviceError),
         };
         Hint.Severity = severity;
@@ -52,6 +56,9 @@ public sealed partial class DevicePage : Page
         RestartButton.IsEnabled = !_busy && s.DistroPresent && s.AppleServiceInstalled;
         ServiceButton.IsEnabled = !_busy && s.AppleServiceInstalled && !s.AppleServiceRunning;
         RestoreButton.IsEnabled = !_busy && s.WrongDriver;
+        var tools = !_busy && s.DeviceReady && s.LauncherInstalled;
+        ScreenshotButton.IsEnabled = CrashesButton.IsEnabled = tools;
+        UpdateAppButtons();
 
         DetailsGrid.Children.Clear();
         DetailsGrid.RowDefinitions.Clear();
@@ -91,8 +98,9 @@ public sealed partial class DevicePage : Page
         if (State.Status is not { } s || _busy) return;
         _busy = true;
         Update();
-        try { await work(s, OutputConsole.Writer); }
-        catch (Exception ex) { OutputConsole.Append("Error: " + ex.Message); }
+        Output.Reveal?.Invoke(Output.Device);
+        try { await work(s, Log); }
+        catch (Exception ex) { Log("Error: " + ex.Message); }
         finally
         {
             _busy = false;
@@ -122,5 +130,117 @@ public sealed partial class DevicePage : Page
                 "and Apple's service can see it.",
                 "Restore")) return;
         await Run(async (s, log) => await Actions.RestoreAppleDriverAsync(s, log));
+    }
+
+    // ------------------------------------------------------------------ tools
+    private async void Screenshot_Click(object sender, RoutedEventArgs e) => await TakeScreenshotAsync();
+
+    private async void Crashes_Click(object sender, RoutedEventArgs e) => await GetCrashReportsAsync();
+
+    /// <summary>Saves a PNG of the device screen in Pictures\iOS Dev Setup and shows it in File Explorer.</summary>
+    public async Task TakeScreenshotAsync()
+    {
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "iOS Dev Setup");
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, $"Device {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png");
+        await Run(async (_, log) =>
+        {
+            if (await Actions.ScreenshotAsync(file, log) && File.Exists(file))
+            {
+                log("Saved " + file);
+                Controls.ProjectExplorer.Reveal(file);
+            }
+        });
+    }
+
+    /// <summary>Copies the open project's crash reports (all reports without a project) and opens the folder.</summary>
+    public async Task GetCrashReportsAsync()
+    {
+        var product = Workspace.Current.IsOpen ? State.Status?.ProductName : null;
+        var folder = Path.Combine(AppSettings.DataDir, "crashes", product ?? "all");
+        await Run(async (_, log) =>
+        {
+            // Report names start with the process name: "MyApp-2026-12-10-085700.ips".
+            var match = product != null ? "^" + System.Text.RegularExpressions.Regex.Escape(product) + "[-.]" : null;
+            if (await Actions.PullCrashesAsync(folder, match, log))
+            {
+                var count = Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Count() : 0;
+                log(count == 0 ? "No crash reports" + (product != null ? $" for {product}." : ".") : $"{count} file(s) in {folder}");
+                if (count > 0) Ui.Open(folder);
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ apps
+    private DeviceApp? Selected => AppsList.SelectedItem as DeviceApp;
+
+    private void UpdateAppButtons()
+    {
+        var ready = !_appsBusy && State.Status is { DeviceReady: true, LauncherInstalled: true };
+        AppsRefreshButton.IsEnabled = ready;
+        AppOpenButton.IsEnabled = AppCloseButton.IsEnabled = AppUninstallButton.IsEnabled = ready && Selected != null;
+        AppsRing.IsActive = _appsBusy;
+    }
+
+    private void AppsList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateAppButtons();
+
+    private async Task RunApps(Func<Action<string>, Task> work)
+    {
+        if (_appsBusy) return;
+        _appsBusy = true;
+        UpdateAppButtons();
+        try { await work(Log); }
+        catch (Exception ex) { Log("Error: " + ex.Message); }
+        finally
+        {
+            _appsBusy = false;
+            UpdateAppButtons();
+        }
+    }
+
+    /// <summary>Lists the apps (the first time the view is shown, and on Refresh).</summary>
+    public Task RefreshAppsAsync() => RunApps(async log =>
+    {
+        AppsText.Text = "Reading the app list...";
+        var apps = await Actions.ListAppsAsync(log);
+        var selected = Selected?.BundleId;
+        Apps.Clear();
+        foreach (var app in apps ?? []) Apps.Add(app);
+        AppsList.SelectedItem = Apps.FirstOrDefault(a => a.BundleId == selected);
+        AppsText.Text = apps == null ? "Couldn't read the list: see the Output panel (Device)."
+            : $"{apps.Count} app{(apps.Count == 1 ? "" : "s")} · listed at {DateTime.Now:HH:mm}";
+    });
+
+    private async void AppsRefresh_Click(object sender, RoutedEventArgs e) => await RefreshAppsAsync();
+
+    private async void AppOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } app) return;
+        await RunApps(async log =>
+        {
+            var problem = await Actions.LaunchBundleAsync(app.BundleId, log);
+            log(problem == null ? $"{app.Name} is open." : $"Couldn't open {app.Name}: {problem}.");
+        });
+    }
+
+    private async void AppClose_Click(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } app) return;
+        await RunApps(async log =>
+        {
+            var problem = await Actions.StopBundleAsync(app.BundleId, log);
+            log(problem == null ? $"{app.Name} is closed." : $"Couldn't close {app.Name}: {problem}.");
+        });
+    }
+
+    private async void AppUninstall_Click(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } app) return;
+        if (!await Ui.ConfirmAsync(XamlRoot, $"Uninstall {app.Name}?",
+                $"{app.Name} ({app.BundleId}) and its data are removed from the device. This can't be undone.",
+                "Uninstall")) return;
+        var removed = false;
+        await RunApps(async log => removed = await Actions.UninstallAsync(app.BundleId, log));
+        if (removed) await RefreshAppsAsync();
     }
 }

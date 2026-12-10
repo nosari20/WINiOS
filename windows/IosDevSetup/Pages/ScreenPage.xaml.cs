@@ -74,7 +74,7 @@ public sealed partial class ScreenPage : Page
                 break;
             case ScreenCastState.NoService:
                 SetHint(InfoBarSeverity.Warning, "Apple's service isn't running",
-                    "Start Apple Mobile Device Service from the device bar above. Retrying...");
+                    "Start Apple Mobile Device Service from the device menu in the toolbar. Retrying...");
                 break;
             case ScreenCastState.NoDevice:
                 SetHint(InfoBarSeverity.Warning, "No device", "Plug in the device with a cable and unlock it. Retrying...");
@@ -186,6 +186,11 @@ public sealed partial class ScreenPage : Page
     private async void Install_Click(object sender, RoutedEventArgs e)
     {
         if (_installing) return;
+        if (BuildService.Current.IsRunning)
+        {
+            SetHint(InfoBarSeverity.Warning, "A build is running", "Wait for it to finish (or stop it with Shift+F5), then install ScreenCast.");
+            return;
+        }
         var project = await FindProjectAsync();
         if (project == null) return;
 
@@ -199,7 +204,7 @@ public sealed partial class ScreenPage : Page
             OutputConsole.Append($"===== Install ScreenCast  {DateTime.Now:HH:mm:ss} =====");
             if (!await Actions.EnsureDeviceAsync(log))
             {
-                SetHint(InfoBarSeverity.Error, "Device not ready", "See the output below and the device bar above.");
+                SetHint(InfoBarSeverity.Error, "Device not ready", "See the output below and the device menu in the toolbar.");
                 return;
             }
             if (State.Status?.SignedIn != true && !await Dialogs.SignInDialog.RunAsync(XamlRoot, log))
