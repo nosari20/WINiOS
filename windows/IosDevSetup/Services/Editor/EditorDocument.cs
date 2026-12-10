@@ -46,4 +46,50 @@ public sealed class EditorDocument
     public bool ConflictOnDisk { get; set; }
     /// <summary>The file was deleted or moved away.</summary>
     public bool DeletedOnDisk { get; set; }
+
+    /// <summary>A save would overwrite changes made elsewhere that the user hasn't seen: not until they choose.</summary>
+    public bool CanSave => !IsReadOnly && !ConflictOnDisk;
+
+    private (DateTime, long)? _conflictStamp;
+
+    /// <summary>A reload was sent to the page; its Changed answer says whether it took it.</summary>
+    public bool PendingReload { get; set; }
+
+    /// <summary>The page kept its edits over the disk text last read (stamp already updated): a conflict on that text.</summary>
+    public void MarkConflict()
+    {
+        ConflictOnDisk = true;
+        _conflictStamp = (StampTime, StampLength);
+    }
+
+    /// <summary>The user keeps their version over the one on disk: the next save overwrites it.</summary>
+    public void KeepMine()
+    {
+        if (_conflictStamp is { } stamp) (StampTime, StampLength) = stamp;
+        _conflictStamp = null;
+        ConflictOnDisk = false;
+    }
+
+    /// <summary>
+    /// Compares the file on disk (its stamp, null when missing) with what this tab last read or wrote.
+    /// A change under unsaved edits is a conflict; a clean tab can just reload.
+    /// </summary>
+    public static DiskState Check(EditorDocument doc, (DateTime LastWriteUtc, long Length)? stamp)
+    {
+        if (stamp is not { } disk)
+        {
+            doc.DeletedOnDisk = true;
+            return DiskState.Deleted;
+        }
+        doc.DeletedOnDisk = false;
+        if (disk.LastWriteUtc == doc.StampTime && disk.Length == doc.StampLength) return DiskState.Unchanged;
+        if (doc.IsDirty)
+        {
+            doc.ConflictOnDisk = true;
+            doc._conflictStamp = disk;
+        }
+        return DiskState.Changed;
+    }
 }
+
+public enum DiskState { Unchanged, Changed, Deleted }

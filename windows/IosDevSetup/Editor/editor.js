@@ -83,7 +83,7 @@
       case 'open': open(message); break;
       case 'show': show(message.id, message.line, message.column); break;
       case 'close': close(message.id); break;
-      case 'reload': reload(message.id, message.text); break;
+      case 'reload': reload(message.id, message.text, message.force === true); break;
       case 'saved': saved(message.id); break;
       case 'markers': markers(message.id, message.markers); break;
       case 'theme':
@@ -140,10 +140,16 @@
     tabs.delete(id);
   }
 
-  // The file changed on disk and the tab had no changes: take the disk text, keeping undo.
-  function reload(id, text) {
+  // The file changed on disk: take the disk text, keeping undo. Unless forced, a tab with changes the app
+  // hadn't heard of yet keeps them. Either way the app learns the outcome from 'changed'.
+  function reload(id, text, force) {
     const tab = tabs.get(id);
     if (!tab) return;
+    if (!force && tab.model.getAlternativeVersionId() !== tab.savedVersion) {
+      tab.dirty = true;
+      post({ type: 'changed', id, dirty: true });
+      return;
+    }
     tab.quiet = true;
     tab.model.pushStackElement();
     tab.model.pushEditOperations([], [{ range: tab.model.getFullModelRange(), text }], () => null);
@@ -151,7 +157,8 @@
     tab.quiet = false;
     tab.savedVersion = tab.model.getAlternativeVersionId();
     tab.pendingVersion = null;
-    update(id, tab);
+    tab.dirty = false;
+    post({ type: 'changed', id, dirty: false });
   }
 
   // The app wrote the text last sent for this tab; later typing stays dirty.

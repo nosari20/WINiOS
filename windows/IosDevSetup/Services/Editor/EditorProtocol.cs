@@ -70,11 +70,14 @@ public static class EditorProtocol
 
     public static string Close(string id) => Write("close", w => w.WriteString("id", id));
 
-    /// <summary>Replace a tab's text with the file's (after it changed on disk); the tab is no longer dirty.</summary>
-    public static string Reload(string id, string text) => Write("reload", w =>
+    /// <summary>Replace a tab's text with the file's (after it changed on disk); the tab is no longer dirty.
+    /// Without <paramref name="force"/>, a tab the user has typed in keeps its text: the page answers
+    /// <see cref="EditorEvent.Changed"/> with Dirty true (refused) or false (reloaded).</summary>
+    public static string Reload(string id, string text, bool force = false) => Write("reload", w =>
     {
         w.WriteString("id", id);
         w.WriteString("text", text);
+        w.WriteBoolean("force", force);
     });
 
     /// <summary>The tab's text is now what is on disk: no longer dirty.</summary>

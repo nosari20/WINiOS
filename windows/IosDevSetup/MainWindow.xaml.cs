@@ -186,6 +186,7 @@ public sealed partial class MainWindow : Window
             if (args.WindowActivationState == WindowActivationState.Deactivated) return;
             if (Build.Phase is not BuildPhase.Running) WindowChrome.SetProgress(Hwnd, WindowChrome.Progress.None);
             ReloadKeybindingsIfChanged();
+            _code.CheckDisk();  // files changed elsewhere (outside the project too) while the window was away
         };
 
         ConfigBox.SelectedIndex = Settings.Configuration == "release" ? 1 : 0;

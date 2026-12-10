@@ -55,6 +55,8 @@ public class EditorProtocolTests
         Assert.Equal("{\"type\":\"theme\",\"theme\":\"vs\"}", EditorProtocol.Theme("vs"));
         Assert.Contains("\"diskText\":\"d\"", EditorProtocol.Compare("1", "d"));
         Assert.Contains("\"type\":\"reload\"", EditorProtocol.Reload("1", "t"));
+        Assert.Contains("\"force\":false", EditorProtocol.Reload("1", "t"));
+        Assert.Contains("\"force\":true", EditorProtocol.Reload("1", "t", force: true));
         Assert.Contains("\"type\":\"saved\"", EditorProtocol.Saved("1"));
         Assert.Contains("\"type\":\"show\"", EditorProtocol.Show("1", 2, 3));
     }

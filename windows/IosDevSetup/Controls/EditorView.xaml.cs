@@ -24,6 +24,7 @@ public sealed partial class EditorView : UserControl
     private Task<bool>? _start;
     private bool _selecting;
     private bool _asking;
+    private DiskWatcher? _watcher;
 
     public EditorView()
     {
@@ -144,9 +145,72 @@ public sealed partial class EditorView : UserControl
         (doc.StampTime, doc.StampLength) = (content.LastWriteUtc, content.Length);
         if (line > 0) (doc.Line, doc.Column) = (line, Math.Max(column, 1));
         EnsureStarted();
+        EnsureWatching();
         _bridge.Post(EditorProtocol.Open(doc.Id, content.Text, EditorProtocol.LanguageFor(doc.Path), doc.IsReadOnly, doc.Line, doc.Column));
         doc.InPage = true;
         UpdateHeader(doc);
+    }
+
+    // ------------------------------------------------------------------ changes on disk
+
+    /// <summary>Watches the open project's folder while tabs are open.</summary>
+    private void EnsureWatching()
+    {
+        var root = Workspace.Current.IsOpen ? Workspace.Current.Path : null;
+        if (_watcher?.Root == root) return;
+        _watcher?.Dispose();
+        _watcher = null;
+        if (root == null) return;
+        try
+        {
+            _watcher = new DiskWatcher(root, CheckDisk);
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            // No watching (a folder that went away): window activation still checks.
+        }
+    }
+
+    private void StopWatching()
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+    }
+
+    /// <summary>
+    /// Compares open files with the disk (all of them, or those among <paramref name="paths"/>): a clean
+    /// tab takes the new text, a tab with changes gets the "Changed on disk" bar, a deleted file says so.
+    /// </summary>
+    public void CheckDisk(IReadOnlyCollection<string>? paths = null)
+    {
+        HashSet<string>? keys = null;
+        if (paths is { Count: > 0 })
+        {
+            keys = [];
+            foreach (var path in paths)
+            {
+                try { keys.Add(EditorPolicy.Key(path)); }
+                catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { }
+            }
+        }
+        foreach (var doc in _docs.ToList())
+        {
+            if (!doc.InPage || doc.PendingReload || keys != null && !keys.Contains(doc.Key)) continue;
+            var before = (doc.ConflictOnDisk, doc.DeletedOnDisk);
+            if (EditorDocument.Check(doc, TextFile.Stamp(doc.Path)) == DiskState.Changed && !doc.IsDirty) ReloadFromDisk(doc, force: false);
+            if (before != (doc.ConflictOnDisk, doc.DeletedOnDisk)) UpdateHeader(doc);
+            if (ReferenceEquals(doc, Current)) UpdateBar();
+        }
+    }
+
+    /// <summary>Puts the file's text in the tab. Unless forced, the page keeps edits the app hadn't heard of.</summary>
+    private void ReloadFromDisk(EditorDocument doc, bool force)
+    {
+        if (Read(doc.Path) is not { } content) return;
+        doc.Format = content.Format;
+        (doc.StampTime, doc.StampLength) = (content.LastWriteUtc, content.Length);
+        doc.PendingReload = true;
+        _bridge.Post(EditorProtocol.Reload(doc.Id, content.Text, force));
     }
 
     private void EnsureStarted()
@@ -259,10 +323,18 @@ public sealed partial class EditorView : UserControl
     private bool Write(EditorDocument doc, string text)
     {
         if (doc.IsReadOnly) return false;
+        if (!doc.CanSave)
+        {
+            Notice?.Invoke(this, ($"{doc.FileName} not saved: it changed on disk",
+                "Choose Reload, Keep mine or Compare above the editor first."));
+            return false;
+        }
         try
         {
             TextFile.Save(doc.Path, text, doc.Format);
             if (TextFile.Stamp(doc.Path) is { } stamp) (doc.StampTime, doc.StampLength) = stamp;
+            doc.DeletedOnDisk = false;
+            if (ReferenceEquals(doc, Current)) UpdateBar();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -362,12 +434,17 @@ public sealed partial class EditorView : UserControl
         if (TabFor(doc) is { } tab) Tabs.TabItems.Remove(tab);
         _docs.Remove(doc);
         if (doc.InPage) _bridge.Post(EditorProtocol.Close(doc.Id));
-        if (_docs.Count == 0) ShowEmpty();
+        if (_docs.Count == 0)
+        {
+            ShowEmpty();
+            StopWatching();
+        }
         DocumentsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void RemoveAll()
     {
+        StopWatching();
         _docs.Clear();
         Tabs.TabItems.Clear();
         ShowEmpty();
@@ -415,17 +492,62 @@ public sealed partial class EditorView : UserControl
 
     private void UpdateBar()
     {
-        if (Current is { IsReadOnly: true } doc)
+        Bar.Content = null;
+        switch (Current)
         {
-            Bar.Severity = InfoBarSeverity.Informational;
-            Bar.Title = doc.ReadOnlyReason ?? "Read-only.";
-            Bar.Message = "";
-            Bar.IsOpen = true;
+            case { DeletedOnDisk: true }:
+                ShowBar(InfoBarSeverity.Warning, "Deleted on disk", "Save puts it back.");
+                break;
+            case { ConflictOnDisk: true } doc:
+                ShowBar(InfoBarSeverity.Warning, "Changed on disk", "Another program changed this file while you were editing it.");
+                Bar.Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Margin = new Thickness(0, 0, 0, 8),
+                    Children =
+                    {
+                        BarButton("Reload", "Discard your changes and take the file on disk", () =>
+                        {
+                            doc.KeepMine();  // ends the conflict; the forced reload takes the disk text
+                            ReloadFromDisk(doc, force: true);
+                            UpdateBar();
+                        }),
+                        BarButton("Keep mine", "Keep your version: the next save replaces the file on disk", () =>
+                        {
+                            doc.KeepMine();
+                            UpdateBar();
+                        }),
+                        BarButton("Compare", "Show the file on disk next to your version", () =>
+                        {
+                            if (Read(doc.Path) is { } disk) _bridge.Post(EditorProtocol.Compare(doc.Id, disk.Text));
+                        }),
+                    },
+                };
+                break;
+            case { IsReadOnly: true } doc:
+                ShowBar(InfoBarSeverity.Informational, doc.ReadOnlyReason ?? "Read-only.", "");
+                break;
+            default:
+                Bar.IsOpen = false;
+                break;
         }
-        else
-        {
-            Bar.IsOpen = false;
-        }
+    }
+
+    private void ShowBar(InfoBarSeverity severity, string title, string message)
+    {
+        Bar.Severity = severity;
+        Bar.Title = title;
+        Bar.Message = message;
+        Bar.IsOpen = true;
+    }
+
+    private static Button BarButton(string label, string tip, Action click)
+    {
+        var button = new Button { Content = label };
+        ToolTipService.SetToolTip(button, tip);
+        button.Click += (_, _) => click();
+        return button;
     }
 
     private TabViewItem? TabFor(EditorDocument doc) =>
@@ -455,6 +577,13 @@ public sealed partial class EditorView : UserControl
         {
             case EditorEvent.Changed changed when Find(changed.Id) is { } doc:
                 doc.IsDirty = changed.Dirty;
+                if (doc.PendingReload)
+                {
+                    // The answer to a reload: refused (the user had typed) makes it a conflict.
+                    doc.PendingReload = false;
+                    if (changed.Dirty) doc.MarkConflict();
+                    if (ReferenceEquals(doc, Current)) UpdateBar();
+                }
                 UpdateHeader(doc);
                 DocumentsChanged?.Invoke(this, EventArgs.Empty);
                 break;
