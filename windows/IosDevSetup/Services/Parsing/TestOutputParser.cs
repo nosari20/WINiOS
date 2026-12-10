@@ -770,7 +770,7 @@ public sealed partial class TestOutputParser
             var dir = Path.Combine(packageDir, folder);
             try
             {
-                if (!Directory.Exists(dir)) continue;
+                if (!LocalPath.IsSafe(dir) || !Directory.Exists(dir)) continue;
                 foreach (var file in Directory.EnumerateFiles(dir, name, SearchOptions))
                 {
                     if (module == null || file.Contains(module, StringComparison.OrdinalIgnoreCase)) return file;

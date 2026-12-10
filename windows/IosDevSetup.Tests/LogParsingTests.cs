@@ -650,11 +650,15 @@ public class LogParsingTests
         var stop = false;
         var readerChecks = 0;
 
+        // The reader must be running before the writers start, and check at least once, or a slow
+        // thread pool lets the writers finish first and the test checks nothing.
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var reader = Task.Run(() =>
         {
             long seen = 0;
             var changes = new List<LogEntry>();
-            while (!Volatile.Read(ref stop))
+            started.SetResult();
+            do
             {
                 var snapshot = buffer.Snapshot(null, 1000);
                 for (var i = 1; i < snapshot.Count; i++) Assert.Equal(snapshot[i - 1].Id + 1, snapshot[i].Id);
@@ -663,7 +667,9 @@ public class LogParsingTests
                 for (var i = 1; i < changes.Count; i++) Assert.True(changes[i - 1].Id < changes[i].Id);
                 readerChecks++;
             }
+            while (!Volatile.Read(ref stop));
         });
+        await started.Task;
 
         Parallel.For(0, threads, new ParallelOptions { MaxDegreeOfParallelism = threads }, t =>
         {

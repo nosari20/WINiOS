@@ -19,6 +19,7 @@ public static class GitInfo
             for (var dir = new DirectoryInfo(folder); dir != null; dir = dir.Parent)
             {
                 var git = Path.Combine(dir.FullName, ".git");
+                if (!LocalPath.IsSafe(git)) return null;  // a link to another computer's share
                 if (Directory.Exists(git)) return ReadHead(git);
                 // Worktrees and submodules: ".git" is a file "gitdir: <path>".
                 if (File.Exists(git))
@@ -28,7 +29,7 @@ public static class GitInfo
                     var target = line[7..].Trim();
                     if (target.StartsWith(@"\\", StringComparison.Ordinal) || target.StartsWith("//", StringComparison.Ordinal)) return null;
                     var gitDir = Path.GetFullPath(Path.Combine(dir.FullName, target));
-                    return IsLocal(gitDir) ? ReadHead(gitDir) : null;
+                    return LocalPath.IsSafe(Path.Combine(gitDir, "HEAD")) ? ReadHead(gitDir) : null;
                 }
             }
         }
@@ -37,19 +38,6 @@ public static class GitInfo
             // unreadable: no branch shown
         }
         return null;
-    }
-
-    /// <summary>
-    /// Whether a path from a ".git" file is on a local drive. The file is the repository's, so it could
-    /// name a share ("\\host\share" or a mapped drive): opening a file there sends the user's
-    /// Windows credentials to that host.
-    /// </summary>
-    private static bool IsLocal(string fullPath)
-    {
-        if (fullPath.StartsWith(@"\\", StringComparison.Ordinal)) return false;  // UNC, \\?\ and \\.\ paths
-        var root = Path.GetPathRoot(fullPath);
-        if (root is not { Length: 3 } || root[1] != ':') return false;
-        return new DriveInfo(root).DriveType is DriveType.Fixed or DriveType.Removable;
     }
 
     private static string? ReadHead(string gitDir)

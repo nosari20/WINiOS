@@ -109,14 +109,18 @@ public sealed partial class ProjectExplorer : UserControl
         try
         {
             var dir = new DirectoryInfo(folder);
-            foreach (var d in dir.EnumerateDirectories().Where(d => !Hidden.Contains(d.Name)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+            // A link to another computer's share is left out: opening it signs in there as the user.
+            foreach (var d in dir.EnumerateDirectories().Where(d => !Hidden.Contains(d.Name) && IsShown(d)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
                 nodes.Add(new FileNode(d.FullName, isFolder: true));
-            foreach (var f in dir.EnumerateFiles().Where(f => !Hidden.Contains(f.Name)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+            foreach (var f in dir.EnumerateFiles().Where(f => !Hidden.Contains(f.Name) && IsShown(f)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
                 nodes.Add(new FileNode(f.FullName, isFolder: false));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return nodes;
     }
+
+    private static bool IsShown(FileSystemInfo item) =>
+        !item.Attributes.HasFlag(FileAttributes.ReparsePoint) || LocalPath.IsSafe(item.FullName);
 
     private static void LoadChildren(FileNode node)
     {

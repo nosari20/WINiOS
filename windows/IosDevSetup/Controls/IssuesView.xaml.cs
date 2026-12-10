@@ -143,7 +143,7 @@ public sealed partial class IssuesView : UserControl
     {
         if (row?.Issue is not { } issue) return;
         if (issue.File == null) { Notice?.Invoke(this, "This issue has no source location: see the Output panel."); return; }
-        if (!File.Exists(issue.File)) { Notice?.Invoke(this, $"{issue.File} isn't there any more."); return; }
+        if (!LocalPath.IsSafe(issue.File) || !File.Exists(issue.File)) { Notice?.Invoke(this, $"{issue.File} isn't there any more."); return; }
         if (!EditorLauncher.OpenFile(issue.File, issue.Line, issue.Column))
             Notice?.Invoke(this, $"Couldn't open {issue.FileName}.");
     }

@@ -229,7 +229,7 @@ public sealed partial class CrashesView : UserControl
         foreach (var frame in frames)
         {
             var windows = frame.File != null ? PathMap.ToWindows(frame.File, baseDir, State.Settings.Distro) : null;
-            _frames.Add(new FrameRow { Frame = frame, WindowsFile = windows != null && File.Exists(windows) ? windows : null });
+            _frames.Add(new FrameRow { Frame = frame, WindowsFile = windows != null && LocalPath.IsSafe(windows) && File.Exists(windows) ? windows : null });
         }
         if (_frames.FirstOrDefault(f => f.Frame.IsAppImage) is { } first) FramesList.ScrollIntoView(first);
     }

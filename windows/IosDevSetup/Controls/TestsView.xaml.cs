@@ -267,7 +267,7 @@ public sealed partial class TestsView : UserControl
     {
         var failure = row?.Failure ?? row?.Test?.Failures.FirstOrDefault();
         if (failure == null) return;
-        if (failure.File is not { } file || !File.Exists(file))
+        if (failure.File is not { } file || !LocalPath.IsSafe(file) || !File.Exists(file))
         {
             Notice?.Invoke(this, failure.FileName != null ? $"Couldn't find {failure.FileName} in the project." : "This failure has no source location.");
             return;

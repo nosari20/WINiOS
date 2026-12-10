@@ -108,6 +108,8 @@ public static class EditorLauncher
     /// Returns false when nothing could be started.</summary>
     public static bool OpenFile(string file, int line = 0, int column = 0)
     {
+        // Paths come from tool output, debug info and project files: never one on another computer.
+        if (!LocalPath.IsSafe(file)) return false;
         var exe = FindEditor();
         if (exe != null && UseWsl()
             && Start(exe, ["--remote", "wsl+" + Settings.Distro, "--goto", $"{Wsl.ToWslPath(file)}:{Math.Max(line, 1)}:{Math.Max(column, 1)}"]))
