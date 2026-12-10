@@ -76,6 +76,15 @@ public sealed class LocalPathTests : IDisposable
     [InlineData(@"C:x")]
     [InlineData(@"x:stream")]
     [InlineData("")]
+    // Windows doesn't drop trailing dots and spaces or resolve "." and ".." in NT paths as Path does:
+    // the folder checked could differ from the one followed.
+    [InlineData(@"\??\C:\Projects\Sources.\x")]
+    [InlineData(@"\??\C:\Projects\Sources \x")]
+    [InlineData(@"\??\C:\Projects\a\..\b")]
+    [InlineData(@"\\?\C:\Projects\.\b")]
+    [InlineData(@"C:\Projects\a\..\b")]
+    [InlineData(@"Sources.\x")]
+    [InlineData(@"Sources \x")]
     public void Link_targets_that_could_leave_the_computer_are_refused(string target) =>
         Assert.Null(LocalPath.ResolveLinkTarget(target, @"C:\Projects\Hello"));
 

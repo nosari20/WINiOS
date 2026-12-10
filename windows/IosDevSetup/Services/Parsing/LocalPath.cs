@@ -74,12 +74,30 @@ public static class LocalPath
         var t = target;
         var prefixed = t.StartsWith(@"\??\", StringComparison.Ordinal) || t.StartsWith(@"\\?\", StringComparison.Ordinal);
         if (prefixed) t = t[4..];
-        if (IsDrivePath(t)) return t;
+        if (IsDrivePath(t)) return IsLiteral(t, relative: false) ? t : null;
         if (prefixed) return null;
         // Relative: no root ("\x", "\\host", "/x"), no drive ("C:x") and no stream ("x:y").
-        if (t[0] is '\\' or '/' || t.Contains(':')) return null;
+        if (t[0] is '\\' or '/' || t.Contains(':') || !IsLiteral(t, relative: true)) return null;
         try { return Path.GetFullPath(Path.Combine(linkDirectory, t)); }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+
+    /// <summary>
+    /// True when Path's normalization can't change which entry a component names: no component ends in a
+    /// dot or space (Win32 drops them, a link target keeps them), and no "." or ".." in an absolute target
+    /// (relative targets may climb with "..", resolved the same way by both).
+    /// </summary>
+    private static bool IsLiteral(string path, bool relative)
+    {
+        var parts = path.Split(['\\', '/']);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var part = parts[i];
+            if (part is "." or "..") { if (!relative) return false; continue; }
+            if (part.Length > 0 && part[^1] is '.' or ' ') return false;
+            if (part.Length == 0 && i > 0 && i < parts.Length - 1) return false;  // "a\\b"
+        }
+        return true;
     }
 
     private static bool IsDrivePath(string path) =>
