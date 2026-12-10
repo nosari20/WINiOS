@@ -120,7 +120,7 @@
                         Tag="vscode-setup"
                         Text="Set up VS Code for this project" />
                     <MenuFlyoutItem
-                        AccessKey="X"
+                        AccessKey="V"
                         Click="Command_Click"
                         Tag="reveal"
                         Text="Reveal in File Explorer" />
@@ -135,7 +135,7 @@
                     </MenuFlyoutItem>
                     <MenuFlyoutSeparator />
                     <MenuFlyoutItem
-                        AccessKey="S"
+                        AccessKey="G"
                         Click="Command_Click"
                         Tag="view:settings"
                         Text="Settings">
@@ -318,6 +318,11 @@
                         Click="Command_Click"
                         Tag="view:environment"
                         Text="Environment" />
+                    <MenuFlyoutItem
+                        AccessKey="C"
+                        Click="Command_Click"
+                        Tag="view:code"
+                        Text="Code" />
                     <MenuFlyoutSeparator />
                     <ToggleMenuFlyoutItem
                         x:Name="ExplorerMenuItem"
@@ -352,7 +357,7 @@
                         Tag="show-log"
                         Text="Device log" />
                     <MenuFlyoutItem
-                        AccessKey="C"
+                        AccessKey="S"
                         Click="Command_Click"
                         Tag="show-console"
                         Text="App console" />
