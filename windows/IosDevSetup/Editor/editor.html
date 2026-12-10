@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; worker-src 'self' blob:; connect-src 'self'">
+  <title>Editor</title>
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <div id="editor"></div>
+  <div id="compare" hidden>
+    <div class="bar">
+      <span>Left: the file on disk. Right: your version.</span>
+      <button id="compareClose" type="button">Close</button>
+    </div>
+    <div id="diff"></div>
+  </div>
+  <script src="monaco/vs/loader.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>

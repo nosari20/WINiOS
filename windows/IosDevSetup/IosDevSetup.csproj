@@ -50,6 +50,40 @@
     <Content Include="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The built-in editor: Monaco, downloaded from npm at build time, checked against its published hash, and
+       embedded zipped (with its license) next to the editor page. Never committed. -->
+  <PropertyGroup>
+    <MonacoVersion>0.58.0</MonacoVersion>
+    <MonacoIntegrity>sha512-Lj5hlfT4zdM5GSG9VxTHslWnwibGBvO6d9Mq/+9zmb1CkTZnib4+uAZUKl1zg+tMHRgY2OGax6hHKZNBtldR1g==</MonacoIntegrity>
+    <MonacoDir>$(BaseIntermediateOutputPath)monaco\$(MonacoVersion)\</MonacoDir>
+    <MonacoZip>$(MonacoDir)monaco.zip</MonacoZip>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(MonacoZip)" LogicalName="monaco.zip" />
+    <EmbeddedResource Include="Editor\*.*" LogicalName="editor/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="FetchMonaco" BeforeTargets="PrepareForBuild" Condition="!Exists('$(MonacoZip)')">
+    <PropertyGroup>
+      <MonacoScratch>$(MonacoDir)scratch\</MonacoScratch>
+    </PropertyGroup>
+    <RemoveDir Directories="$(MonacoScratch)" />
+    <MakeDir Directories="$(MonacoScratch)" />
+    <DownloadFile SourceUrl="https://registry.npmjs.org/monaco-editor/-/monaco-editor-$(MonacoVersion).tgz"
+                  DestinationFolder="$(MonacoScratch)" DestinationFileName="monaco.tgz" Retries="2" />
+    <GetFileHash Files="$(MonacoScratch)monaco.tgz" Algorithm="SHA512" HashEncoding="base64">
+      <Output TaskParameter="Hash" PropertyName="MonacoHash" />
+    </GetFileHash>
+    <Error Condition="'sha512-$(MonacoHash)' != '$(MonacoIntegrity)'"
+           Text="monaco-editor $(MonacoVersion) from npm doesn't match its published hash (got sha512-$(MonacoHash))." />
+    <Exec Command="tar -xzf monaco.tgz" WorkingDirectory="$(MonacoScratch)" />
+    <Copy SourceFiles="$(MonacoScratch)package\LICENSE;$(MonacoScratch)package\ThirdPartyNotices.txt"
+          DestinationFolder="$(MonacoScratch)package\min" />
+    <ZipDirectory SourceDirectory="$(MonacoScratch)package\min" DestinationFile="$(MonacoZip)" Overwrite="true" />
+    <RemoveDir Directories="$(MonacoScratch)" />
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.*" />
