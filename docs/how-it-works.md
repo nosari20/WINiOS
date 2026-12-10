@@ -204,7 +204,10 @@ exits, not when the window closes.
 `Services/VsCodeSetup.cs` writes `.vscode/tasks.json` (process tasks calling the exe, with a
 problem matcher for `file:line:col: error|warning: message`), `extensions.json` (Swift, WSL) and
 `settings.json` (build output excluded from search and the file watcher). Files without its
-"Written by iOS Dev Setup" marker are left alone. When the WSL extension is installed, VS Code is
+"Written by iOS Dev Setup" marker are left alone. The tasks name this PC's copy of the exe, so
+`.vscode/tasks.json` is added to the project's `.gitignore` (new projects have it; an existing
+`.gitignore` gets it when VS Code is set up), and when a project opens, a tasks file the app wrote
+for a copy elsewhere (the exe moved, or the project came from another PC) is rewritten. When the WSL extension is installed, VS Code is
 started with `--remote wsl+<distro>` so the Swift extension's language server runs with the Linux
 toolchain.
 

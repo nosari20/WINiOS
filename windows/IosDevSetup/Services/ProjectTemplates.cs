@@ -11,6 +11,8 @@ public static class ProjectTemplates
         *.ipa
         # Editors
         .DS_Store
+        # iOS Dev Setup's VS Code tasks name this PC's copy of the app
+        .vscode/tasks.json
 
         """;
 

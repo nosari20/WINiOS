@@ -20,6 +20,8 @@
     <Compile Include="..\IosDevSetup\Services\AppSettings.cs" Link="App\AppSettings.cs" />
     <Compile Include="..\IosDevSetup\Services\CommandChannel.cs" Link="App\CommandChannel.cs" />
     <Compile Include="..\IosDevSetup\Services\ExplorerFilter.cs" Link="App\ExplorerFilter.cs" />
+    <Compile Include="..\IosDevSetup\Services\VsCodeSetup.cs" Link="App\VsCodeSetup.cs" />
+    <Compile Include="..\IosDevSetup\Services\ProjectTemplates.cs" Link="App\ProjectTemplates.cs" />
     <!-- The menus, checked as data. -->
     <None Include="..\IosDevSetup\MainWindow.xaml" Link="App\MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
     <!-- The scripts the app runs in Ubuntu, checked as text. -->

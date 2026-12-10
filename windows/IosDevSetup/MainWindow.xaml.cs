@@ -174,7 +174,7 @@ public sealed partial class MainWindow : Window
 
         Ws.Init();
         if (Ws.IsOpen) _code.Restore(Settings.For(Ws.Path).OpenFiles);
-        Ws.Changed += (_, _) => { UpdateProjectUi(); DeviceLog.ProjectChanged(); _ = UpdateGitAsync(); };
+        Ws.Changed += (_, _) => { UpdateProjectUi(); DeviceLog.ProjectChanged(); _ = UpdateGitAsync(); RefreshVsCodeTasks(); };
         State.StatusChanged += (_, _) => OnStatus();
         State.RefreshingChanged += (_, _) =>
         {
@@ -206,6 +206,7 @@ public sealed partial class MainWindow : Window
         UpdateProjectUi();
         UpdateBuildUi();
         _ = UpdateGitAsync();
+        RefreshVsCodeTasks();
 
         Closed += (_, _) =>
         {
@@ -537,6 +538,20 @@ public sealed partial class MainWindow : Window
         UpdateProjectUi();
         UpdateBuildUi();
         _ = UpdateExpiryAsync();
+    }
+
+    // This copy of the app, which VS Code's tasks run.
+    private static string AppExe => Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "iOSDevSetup.exe");
+
+    private string? _tasksCheckedFor;
+
+    // A tasks.json this app wrote for a copy of it elsewhere (moved, or another PC) names this one again.
+    private void RefreshVsCodeTasks()
+    {
+        if (!Ws.IsOpen || string.Equals(_tasksCheckedFor, Ws.Path, StringComparison.OrdinalIgnoreCase)) return;
+        _tasksCheckedFor = Ws.Path;
+        if (VsCodeSetup.RefreshTasks(Ws.Path, AppExe, Wsl.TryToWslPath(AppExe)))
+            Output.To(Output.General)("Updated .vscode\\tasks.json: it named another copy of iOS Dev Setup.");
     }
 
     private void UpdateProjectUi()
@@ -1354,7 +1369,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         await OpenProjectAsync(folder);
-        if (answer.SetUpVsCode) VsCodeSetup.Write(folder, log);
+        if (answer.SetUpVsCode) VsCodeSetup.Write(folder, AppExe, Wsl.TryToWslPath(AppExe), log);
         ShowNotice(InfoBarSeverity.Success, $"{answer.ProjectName} created",
             $"Edit Sources in your editor, then press {_keys.ShortcutFor("run") ?? "F5"} to build and run it on the device.", null,
             CommandButton(EditorLauncher.EditorName() is { } editor ? $"Open in {editor}" : "Open folder", "editor"),
@@ -1366,7 +1381,7 @@ public sealed partial class MainWindow : Window
         if (!RequireProject()) return;
         var log = Output.To(Output.General);
         ShowDock("output", Output.General);
-        var written = VsCodeSetup.Write(Ws.Path, log);
+        var written = VsCodeSetup.Write(Ws.Path, AppExe, Wsl.TryToWslPath(AppExe), log);
         var remote = await EditorLauncher.HasWslExtensionAsync();
         ShowNotice(InfoBarSeverity.Success, "VS Code is set up for this project",
             $"{written}. Ctrl+Shift+B in VS Code builds with iOS Dev Setup; errors show in VS Code's Problems." +
