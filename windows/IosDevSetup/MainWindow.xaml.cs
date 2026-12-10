@@ -139,7 +139,7 @@ public sealed partial class MainWindow : Window
         TestsPanel.RunRequested += (_, filter) => _ = RunTestsAsync(filter);
         TestsPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
         IssuesPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
-        TestsPanel.SummaryChanged += (_, _) => UpdateTestsStatus();
+        TestsPanel.SummaryChanged += (_, _) => { UpdateTestsStatus(); UpdateProblems(); };
         CrashesPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", Output.Device);
 
         Build.Log = Output.To(Output.Build);
@@ -147,7 +147,7 @@ public sealed partial class MainWindow : Window
         Build.ConsoleLauncher = AppConsole.LaunchAsync;
         Build.Attach(DispatcherQueue);
         Build.Changed += (_, _) => UpdateBuildUi();
-        Build.Finished += (_, _) => OnFinished();
+        Build.Finished += (_, _) => { OnFinished(); UpdateProblems(); };
         Build.AppOpened += (_, product) =>
         {
             if (Settings.LogOnRun)
@@ -405,8 +405,8 @@ public sealed partial class MainWindow : Window
     {
         switch (DockTab)
         {
-            case "issues": Build.Issues.Clear(); break;
-            case "tests": TestsPanel.Clear(); break;
+            case "issues": Build.Issues.Clear(); UpdateProblems(); break;
+            case "tests": TestsPanel.Clear(); UpdateProblems(); break;
             case "log": DeviceLog.Clear(); break;
             case "console": AppConsole.Clear(); break;
             default:
@@ -921,6 +921,7 @@ public sealed partial class MainWindow : Window
         NoticeBar.IsOpen = false;
         Build.Issues.Clear();
         TestsPanel.Clear();
+        UpdateProblems();
         await Ws.OpenAsync(folder);
         _code.Restore(Settings.For(Ws.Path).OpenFiles);
         Navigate("project");
@@ -1056,6 +1057,7 @@ public sealed partial class MainWindow : Window
                 if (!await CloseTabsAsync()) return;
                 Build.Issues.Clear();
                 TestsPanel.Clear();
+                UpdateProblems();
                 await Ws.CloseAsync();
                 Navigate("project");
                 break;
@@ -1119,6 +1121,9 @@ public sealed partial class MainWindow : Window
                 break;
         }
     }
+
+    /// <summary>The build's issues and the tests' failures, as squiggles in the editor.</summary>
+    private void UpdateProblems() => _code.SetProblems(Build.Issues.Snapshot(), TestsPanel.Failures());
 
     /// <summary>Remembers the project's open tabs for its next opening.</summary>
     private void SaveTabs()

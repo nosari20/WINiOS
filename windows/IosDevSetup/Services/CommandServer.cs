@@ -101,6 +101,20 @@ public static class CommandServer
                 Send("E", "0");
                 return;
             }
+            // Runs any window command (next-issue, focus-next-area...), as its shortcut would.
+            case "editor-command" when parts.Length >= 2 && Environment.GetEnvironmentVariable("IOSDEVSETUP_EDITOR_TEST") == "1":
+            {
+                var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                queue.TryEnqueue(async () =>
+                {
+                    try { await window.RunCommandAsync(parts[1]); }
+                    finally { ran.TrySetResult(); }
+                });
+                await ran.Task;
+                Send("L", "ran " + parts[1]);
+                Send("E", "0");
+                return;
+            }
             // Opens a file the way the Issues panel does (file, line, column), without the mouse.
             case "editor-open" when parts.Length >= 4 && Environment.GetEnvironmentVariable("IOSDEVSETUP_EDITOR_TEST") == "1":
             {

@@ -104,6 +104,9 @@ public sealed partial class TestsView : UserControl
     /// <summary>A line of swift test output (any thread).</summary>
     public void Feed(string line) => _parser.Feed(line);
 
+    /// <summary>Every failure of the last run (for squiggles in the editor).</summary>
+    public IReadOnlyList<TestFailure> Failures() => _parser.Results.SelectMany(r => r.Failures.ToArray()).ToList();
+
     /// <summary>The run ended (the process exited).</summary>
     public void Finish(bool succeeded)
     {

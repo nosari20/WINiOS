@@ -25,6 +25,8 @@ public sealed partial class EditorView : UserControl
     private bool _selecting;
     private bool _asking;
     private DiskWatcher? _watcher;
+    private IReadOnlyList<Issue> _issues = [];
+    private IReadOnlyList<TestFailure> _failures = [];
 
     public EditorView()
     {
@@ -148,8 +150,22 @@ public sealed partial class EditorView : UserControl
         EnsureWatching();
         _bridge.Post(EditorProtocol.Open(doc.Id, content.Text, EditorProtocol.LanguageFor(doc.Path), doc.IsReadOnly, doc.Line, doc.Column));
         doc.InPage = true;
+        PostMarkers(doc);
         UpdateHeader(doc);
     }
+
+    // ------------------------------------------------------------------ problems
+
+    /// <summary>The last build's issues and test failures: squiggles in every open file, now and later.</summary>
+    public void SetProblems(IReadOnlyList<Issue> issues, IReadOnlyList<TestFailure> failures)
+    {
+        _issues = issues;
+        _failures = failures;
+        foreach (var doc in _docs.Where(d => d.InPage)) PostMarkers(doc);
+    }
+
+    private void PostMarkers(EditorDocument doc) =>
+        _bridge.Post(EditorProtocol.Markers(doc.Id, EditorMarkers.For(doc.Path, _issues, _failures)));
 
     // ------------------------------------------------------------------ changes on disk
 
