@@ -102,32 +102,45 @@ public sealed class ProjectConfig
         return Entitlements = Plist.Create();
     }
 
-    /// <summary>Writes the files that changed; returns their names ("xtool.yml, Info.plist").</summary>
+    /// <summary>Writes the files that changed; returns their names ("xtool.yml, Info.plist"). Throws
+    /// <see cref="ProjectFileChangedException"/>, having written nothing, when one of them changed on disk
+    /// since it was read.</summary>
     public List<string> Save()
     {
-        var written = new List<string>();
+        var writes = new List<(string File, string Name, string? Read, string Text)>();
+        void Plan(string file, string name, string? read, string text)
+        {
+            if (read != text) writes.Add((file, name, read, text));
+        }
+
         if (NewIosTarget is { Length: > 0 } target && target != Manifest?.IosDeploymentTarget)
         {
             var edit = PackageManifest.SetIosDeploymentTarget(_manifestText ?? "", target);
             if (!edit.Succeeded) throw new InvalidOperationException("Package.swift: " + edit.Error);
-            if (Write(ManifestFile, ref _manifestText, edit.Text)) written.Add("Package.swift");
+            Plan(ManifestFile, "Package.swift", _manifestText, edit.Text);
         }
-        if (Info != null && InfoFile is { } info && Write(info, ref _infoText, Info.ToXml())) written.Add(Xtool.InfoPath!);
-        if (Entitlements != null && EntitlementsFile is { } ent && Write(ent, ref _entitlementsText, Entitlements.ToXml()))
-            written.Add(Xtool.EntitlementsPath!);
+        if (Info != null && InfoFile is { } info) Plan(info, Xtool.InfoPath!, _infoText, Info.ToXml());
+        if (Entitlements != null && EntitlementsFile is { } ent) Plan(ent, Xtool.EntitlementsPath!, _entitlementsText, Entitlements.ToXml());
         // xtool.yml last: it may name the files just written.
-        var text = Xtool.ToText();
-        if (Write(XtoolFile, ref _xtoolText, text)) written.Add("xtool.yml");
-        Reload();
-        return written;
-    }
+        Plan(XtoolFile, "xtool.yml", _xtoolText, Xtool.ToText());
 
-    private static bool Write(string path, ref string? current, string text)
-    {
-        if (current == text) return false;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, text);
-        current = text;
-        return true;
+        var changed = writes.Where(w => Read(w.File) != w.Read).Select(w => w.Name).ToList();
+        if (changed.Count > 0) throw new ProjectFileChangedException(changed);
+        foreach (var w in writes)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(w.File)!);
+            File.WriteAllText(w.File, w.Text);
+        }
+        Reload();
+        return writes.Select(w => w.Name).ToList();
     }
+}
+
+/// <summary>A project file changed on disk after the Project page read it: saving would overwrite that change.</summary>
+public sealed class ProjectFileChangedException(IReadOnlyList<string> files) : IOException(
+    $"{string.Join(", ", files)} changed on disk after this page read {(files.Count == 1 ? "it" : "them")} " +
+    "(in the Code view or another program). Nothing was saved.")
+{
+    /// <summary>The files, as the project names them ("xtool.yml", "Config/Info.plist").</summary>
+    public IReadOnlyList<string> Files { get; } = files;
 }

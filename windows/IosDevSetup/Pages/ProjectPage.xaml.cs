@@ -169,9 +169,14 @@ public sealed partial class ProjectPage : Page
         EnvBox.Text = prefs.LaunchEnvironment;
         PreBuildBox.Text = prefs.PreBuild;
         PostBuildBox.Text = prefs.PostBuild;
-        _loading = false;
         SetDirty(false);
         ShowProblems();
+        // A text box raises TextChanged after its Text is set, not as it is: loading ends once those have run.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _loading = false;
+            SetDirty(false);
+        });
     }
 
     private void ShowProblems()
@@ -448,6 +453,15 @@ public sealed partial class ProjectPage : Page
             if (written.Count > 0) Output.To(Output.Build)($"Saved {string.Join(", ", written)}. The next build uses it.");
             LoadConfig();
             await State.RefreshNowAsync();
+        }
+        catch (ProjectFileChangedException ex)
+        {
+            if (await Ui.ConfirmAsync(XamlRoot, "Changed on disk",
+                    ex.Message + " Reload shows the files as they are now; then make your changes again.", "Reload"))
+            {
+                LoadConfig();
+                Update();
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException)
         {
