@@ -5,7 +5,7 @@ namespace IosDevSetup.Services;
 /// once things are quiet for 300 ms (editors and tools write several times per save), on the thread that
 /// created the watcher. An empty batch means events were lost (too many at once): check everything.
 /// </summary>
-public sealed class DiskWatcher : IDisposable
+public sealed partial class DiskWatcher : IDisposable
 {
     private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(300);
 

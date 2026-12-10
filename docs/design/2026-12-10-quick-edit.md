@@ -128,7 +128,7 @@ While Monaco has focus, keystrokes go to the browser, not to WinUI's keyboard ac
 - The host sends the page the app's shortcut table (from `Keybindings`, including the user's
   `keybindings.json`). The page listens to keydown in the capture phase; a chord in the table is stopped there
   and posted to the host, which runs the command as if the accelerator had fired.
-- The app wins conflicts: Ctrl+Shift+P is the app's palette (Monaco's own palette is on F1 only), F8 is next
+- The app wins conflicts: Ctrl+Shift+P and F1 are the app's palette (Monaco's own palette isn't used), F8 is next
   issue, Ctrl+B build, F5 run. Monaco keeps editing chords that the app doesn't use (Ctrl+F, Ctrl+H, Ctrl+G,
   Ctrl+Z, Alt+arrows, Ctrl+D...). Ctrl+S is handled by the page and posted as "save".
 - Tab indents. Ctrl+M switches Monaco's "Tab moves focus" mode, so keyboard users can leave the editor, and
@@ -146,7 +146,10 @@ While Monaco has focus, keystrokes go to the browser, not to WinUI's keyboard ac
   model and its saved view state). Created on first use, kept until the project closes.
 - Content: an `editor.html` and Monaco's files, from a pinned Monaco version. They're embedded in the exe as a
   zip and unpacked once to `<data folder>\editor\<version>\`, served with
-  `SetVirtualHostNameToFolderMapping("editor.iosdevsetup.local", ..., Deny)`.
+  `SetVirtualHostNameToFolderMapping("editor.iosdevsetup.local", ..., Deny)`. WebView2 starts with
+  `--host-resolver-rules="MAP editor.iosdevsetup.local ~NOTFOUND"` (Chromium otherwise waits about 2 s on a
+  DNS lookup for the `.local` name before loading the page's files) and `--disable-gpu` (the GPU process is
+  about 70 MB; text draws fine in software).
 - File contents travel only as messages (`PostWebMessageAsJson` both ways). The page never gets a file URL or
   path it could load, so a project file can't run as code in the editor.
 - Locked down: navigation to anything but the editor page is cancelled; new windows are refused; links in code

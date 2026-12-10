@@ -11,9 +11,8 @@ namespace IosDevSetup.Services;
 /// </summary>
 public sealed class EditorBridge
 {
-    public const string Host = "editor.iosdevsetup.local";
-    private const string Origin = "https://" + Host;
-    private const string PageUrl = Origin + "/editor.html";
+    public const string Host = EditorHost.Name;
+    private const string PageUrl = EditorHost.PageUrl;
 
     private readonly WebView2 _view;
     private readonly List<string> _pending = [];
@@ -35,7 +34,8 @@ public sealed class EditorBridge
         try
         {
             Directory.CreateDirectory(userDataFolder);
-            var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, userDataFolder, null);
+            var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = EditorHost.BrowserArguments };
+            var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, userDataFolder, options);
             await _view.EnsureCoreWebView2Async(environment);
         }
         catch (Exception e) when (e is COMException or FileNotFoundException)  // no WebView2 runtime

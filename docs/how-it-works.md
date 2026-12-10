@@ -184,6 +184,55 @@ problem matcher for `file:line:col: error|warning: message`), `extensions.json` 
 started with `--remote wsl+<distro>` so the Swift extension's language server runs with the Linux
 toolchain.
 
+### Built-in editor
+
+The Code view (`Controls/EditorView`) is [Monaco](https://github.com/microsoft/monaco-editor) in a
+WebView2, for quick fixes; VS Code stays the editor for real sessions.
+
+- Assets: the build downloads `monaco-editor` 0.58.0 from npm once, checks it against the
+  version's published sha512, and keeps only what the page loads (the AMD build without the
+  TypeScript, CSS and HTML workers or the translations: about 2 MB in the exe). The zip, the page
+  (`Editor/editor.html`, `.css`, `.js`) and Monaco's license and third-party notices are embedded
+  in the exe and unpacked once to `<data folder>\editor\<stamp>\` (`Services/Editor/EditorAssets.cs`).
+- The page is served from the virtual host `editor.iosdevsetup.local` with
+  `SetVirtualHostNameToFolderMapping(..., Deny)`. Its Content-Security-Policy allows only that
+  origin. Navigation to anything but `editor.html` is cancelled; frames, new windows, downloads and
+  permission requests are refused; script dialogs, the context menu, autofill, zoom and browser
+  shortcuts are off; DevTools only in Debug builds; links in code aren't clickable.
+- WebView2 starts with two browser arguments (`Services/Editor/EditorHost.cs`).
+  `--host-resolver-rules="MAP editor.iosdevsetup.local ~NOTFOUND"`: Chromium asks the system
+  resolver for the virtual host even though WebView2 answers from the folder, and holds the page's
+  files until the lookup ends, about 2 s for a `.local` name; failing the lookup at once brings
+  the first open to about half a second. `--disable-gpu`: the GPU process alone is about 70 MB, and
+  plain text draws fine in software; with it the open editor costs about 115 MB.
+- File contents travel only as JSON messages (`PostWebMessageAsJson` both ways,
+  `Services/Editor/EditorProtocol.cs`); the page never gets a path or file URL it could load.
+  Messages are accepted only from the editor origin and parsed into fixed types: host to page
+  `init`, `open`, `show`, `close`, `reload`, `saved`, `markers`, `theme`, `fontSize`, `compare`,
+  `requestTexts`, `keys`, `focus`; page to host `ready`, `changed`, `save`, `texts`, `key`,
+  `cursor`, `fontSizeChanged`, `compareClosed`. `changed` carries only whether the tab is dirty;
+  the host asks for the text (`requestTexts`) when it saves.
+- What opens where is decided by `EditorPolicy` and `TextFile`: text files in the project open
+  editable; files outside it, under `.build` or `xtool`, or marked read-only on disk open
+  read-only; files over 2 MB, binary files and text that isn't UTF-8 or UTF-16 go to the external
+  editor.
+- Saving (`TextFile.Save`) keeps the file's encoding, BOM and line endings, writes a temporary file
+  next to it and swaps it in with `File.Replace`, so a crash never leaves half a file. Build, Run,
+  Test and closing the project save or ask first.
+- Changes on disk: a `FileSystemWatcher` on the project (`DiskWatcher`, 300 ms debounce) and a
+  check when the window gets focus compare each open file's time and size. A clean tab reloads; a
+  tab with unsaved edits gets a bar with Reload, Keep mine and Compare (Monaco's diff editor); a
+  deleted file stays open with its text until it is saved again or closed.
+- Squiggles come from the same issues as the Issues panel and from failed tests, mapped to the
+  open files (`EditorMarkers`); a new build replaces them.
+- Shortcuts: the page receives the app's shortcut table (including `keybindings.json`) and stops
+  those chords in the capture phase, posting them to the host, which runs the command; editing
+  chords the app doesn't use stay Monaco's. Ctrl+S saves; Ctrl+M toggles Monaco's "Tab moves
+  focus" so keyboard users can leave the editor; F6 moves between the editor, the explorer and
+  the panel.
+- Without the WebView2 runtime (or if it fails to start) a notice says so and files open in the
+  external editor.
+
 ## Screen
 
 The **Screen** page shows frames from [ScreenCast](../ios/ScreenCast), an iOS app with a ReplayKit

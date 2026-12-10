@@ -51,12 +51,14 @@
   </ItemGroup>
 
   <!-- The built-in editor: Monaco, downloaded from npm at build time, checked against its published hash, and
-       embedded zipped (with its license) next to the editor page. Never committed. -->
+       embedded zipped (with its license) next to the editor page. Never committed. The zip leaves out what the
+       editor never loads: the TypeScript, CSS and HTML language workers (no such files open in it) and the
+       translated UI strings (it runs in English), about 2.4 MB of the 5 MB size budget. -->
   <PropertyGroup>
     <MonacoVersion>0.58.0</MonacoVersion>
     <MonacoIntegrity>sha512-Lj5hlfT4zdM5GSG9VxTHslWnwibGBvO6d9Mq/+9zmb1CkTZnib4+uAZUKl1zg+tMHRgY2OGax6hHKZNBtldR1g==</MonacoIntegrity>
     <MonacoDir>$(BaseIntermediateOutputPath)monaco\$(MonacoVersion)\</MonacoDir>
-    <MonacoZip>$(MonacoDir)monaco.zip</MonacoZip>
+    <MonacoZip>$(MonacoDir)monaco-trimmed.zip</MonacoZip>
   </PropertyGroup>
 
   <ItemGroup>
@@ -80,6 +82,12 @@
     <Exec Command="tar -xzf monaco.tgz" WorkingDirectory="$(MonacoScratch)" />
     <Copy SourceFiles="$(MonacoScratch)package\LICENSE;$(MonacoScratch)package\ThirdPartyNotices.txt"
           DestinationFolder="$(MonacoScratch)package\min" />
+    <ItemGroup>
+      <MonacoUnused Include="$(MonacoScratch)package\min\vs\assets\ts.worker-*.js;$(MonacoScratch)package\min\vs\assets\css.worker-*.js;$(MonacoScratch)package\min\vs\assets\html.worker-*.js" />
+    </ItemGroup>
+    <Error Condition="'@(MonacoUnused)' == ''" Text="monaco-editor $(MonacoVersion): the language workers to leave out weren't found; check the package layout." />
+    <Delete Files="@(MonacoUnused)" />
+    <RemoveDir Directories="$(MonacoScratch)package\min\vs\nls\lang" />
     <ZipDirectory SourceDirectory="$(MonacoScratch)package\min" DestinationFile="$(MonacoZip)" Overwrite="true" />
     <RemoveDir Directories="$(MonacoScratch)" />
   </Target>

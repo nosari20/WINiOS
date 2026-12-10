@@ -2,8 +2,8 @@
 
 Build iOS apps on Windows and run them on a real iPhone or iPad, without a Mac.
 
-iOS Dev Setup is an IDE without the text editor: you write code in VS Code (or any editor), and it
-does the rest, like Xcode would. It is a single Windows app (one `.exe`, nothing to install) that
+iOS Dev Setup is an IDE built around your editor: you write code in VS Code (or any editor), fix a
+line in its built-in Code view, and it does the rest, like Xcode would. It is a single Windows app (one `.exe`, nothing to install) that
 sets up and drives [xtool](https://github.com/xtool-org/xtool) in WSL: it installs the toolchain,
 signs you in with your Apple ID, connects your device over USB, builds, signs and installs your app,
 opens it, lists the compiler's errors, runs your tests, follows the device log and the app's output,
@@ -16,13 +16,13 @@ reads crash reports and shows the device screen.
 ## Features
 
 The window is laid out like an IDE: a toolbar with Run, the scheme and the device; the project's
-files on the left; the Project, Screen, Device, Environment and Settings views in the middle; and
-the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels below.
+files on the left; the Project, Screen, Device, Environment, Code and Settings views in the middle;
+and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels below.
 
 - **Projects**: open a folder, reopen a recent one, or create a new SwiftUI app (`xtool new`) with
   your bundle ID, optionally with a tested core library, a git repository and VS Code set up. The
   explorer shows the project's files (without build output) and follows changes on disk;
-  double-click opens a file in your editor.
+  double-click opens a file in the Code view.
 - **Project settings** without editing plists: bundle ID, display name, version, minimum iOS, icon,
   orientations, permission texts, URL schemes, entitlements, Swift packages (resolve and update),
   launch arguments, environment variables and pre/post-build scripts.
@@ -30,7 +30,15 @@ the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels below
   the build folder. Run builds, signs, installs and opens the app on the device, closing the old one
   first. Progress shows in the toolbar's activity area, like Xcode's.
 - **Issues**: compiler errors and warnings are listed with file and line; double-click (or F8 for
-  the next one) opens the file at that line in VS Code. Any other editor can be set in Settings.
+  the next one) opens the file at that line in the Code view, with the error underlined.
+- **Quick edit (Ctrl+5)**: the Code view is a small editor for fixing what a build or a test found
+  without leaving the window: tabs, Swift highlighting, the build's errors and failed tests
+  underlined at their line, find and replace, undo. Ctrl+S saves with the file's own encoding and
+  line endings; Build, Run and Test save first, and nothing unsaved is lost on close (it asks).
+  Changes made on disk by another program show up, and a conflict with unsaved edits offers
+  Reload, Keep mine or Compare. Files outside the project and build output open read-only.
+  **Open in VS Code** (Alt+Shift+O) continues in VS Code at the same line; Settings can send every
+  file there instead, or to any other editor.
 - **Tests (Ctrl+U)**: `swift test` in WSL for the package's test targets (XCTest and Swift
   Testing), results per test, failures open at their line; run the failed ones or one test again.
   Code that needs UIKit or SwiftUI can't run there (no simulator), so keep logic in its own target:
@@ -68,6 +76,8 @@ the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels below
 | ![The Environment checklist: WSL, build tools, Apple Mobile Device Support, the Xcode download, the iOS SDK and the Apple ID, each marked done](docs/images/environment.png) | ![The project's Info and permissions tab: orientation checkboxes for iPhone and iPad, permission texts and URL schemes](docs/images/project-settings.png) |
 | **Environment**: the one-time setup as a checklist | **Project settings**: orientations, permissions, URL schemes, without plists |
 
+![The Code view after a failed build: two tabs, one with unsaved changes, the line with the error underlined in red, and the Issues panel below with the same error](docs/images/quick-edit.png)
+
 ## Requirements
 
 - Windows 10 (2004 or later) or Windows 11, x64.
@@ -78,6 +88,8 @@ the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels below
 - An Xcode `.xip` downloaded from [Apple](https://developer.apple.com/download/all/?q=Xcode),
   needed once to extract the iOS SDK (the Mac is not needed, only the file).
 - A USB cable for the device.
+- For the Code view, the Microsoft Edge WebView2 runtime (part of Windows 11 and of an up-to-date
+  Windows 10). Without it, files open in VS Code or the editor set in Settings.
 
 ## Getting started
 
@@ -138,6 +150,8 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
 - **Screen** is view only (no touch or keyboard from the PC) and needs the broadcast started on the
   device; iOS shows a red indicator while it runs. It can't show DRM-protected video.
 - What xtool supports is what you can build: Swift packages (SwiftUI or UIKit), no Xcode projects.
+- The Code view is for quick fixes: no code completion, go to definition or refactoring (that needs
+  a Swift language server). Use **Open in VS Code** for real editing sessions.
 
 ## Privacy
 
@@ -177,6 +191,8 @@ dotnet publish windows/IosDevSetup/IosDevSetup.csproj -c Release -o out/publish
 ```
 
 Output: `out/publish/iOSDevSetup.exe`, a single trimmed, self-contained file (.NET + Windows App SDK).
+The first build downloads the [Monaco editor](https://github.com/microsoft/monaco-editor) package
+from npm (checked against its published hash) for the Code view; later builds reuse it.
 Open `IosDevSetup.slnx` in Visual Studio or Rider for development.
 
 Tests (the build output parser and the WSL path mapping, which need no Windows UI):
@@ -209,8 +225,11 @@ windows/IosDevSetup/   Windows app (WinUI 3, .NET 10)
   Program              Entry point: command line, single instance, then the window
   MainWindow           IDE shell: menus, toolbar, views, explorer, panel, status bar, commands
   Pages/               Project, Screen, Device, Environment (SetupPage), Settings
-  Controls/            Explorer, Issues, Tests, Device log, Console, Crashes, Monitor, device and
-                       Apple ID menus, console, splitter
+  Controls/            Explorer, Issues, Tests, Device log, Console, Crashes, Monitor, Code view
+                       (EditorView), device and Apple ID menus, console, splitter
+  Editor/              The Code view's page (HTML, CSS, script around Monaco)
+  Services/Editor/     Code view without UI: reading and saving text files, open rules, messages
+                       to and from the page, squiggles, changes on disk (unit tested)
   Dialogs/             Apple ID sign-in, new project
   Services/            Build service, workspace, project config, editor launcher, VS Code setup,
                        command line server, status checks, actions, WSL and process helpers,
@@ -237,6 +256,9 @@ Apple IDs) from logs and screenshots.
 - [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) by doronz88: opens apps on the
   device (developer disk image, iOS 17 tunnel).
 - [Windows App SDK](https://github.com/microsoft/WindowsAppSDK) / WinUI 3.
+- [Monaco Editor](https://github.com/microsoft/monaco-editor) by Microsoft (MIT license): the text
+  editor in the Code view, shown with WebView2. Its license and third-party notices ship in the
+  exe and are extracted with the editor's files.
 
 ## License
 
