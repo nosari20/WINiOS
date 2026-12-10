@@ -22,7 +22,8 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
 - **Projects**: open a folder, reopen a recent one, or create a new SwiftUI app (`xtool new`) with
   your bundle ID, optionally with a tested core library, a git repository and VS Code set up. The
   explorer shows the project's files (without build output) and follows changes on disk;
-  double-click opens a file in the Code view.
+  double-click opens a file in the Code view. Right-click (or the command palette) makes a new file
+  or folder, renames (F2) and deletes (Del, to the Recycle Bin).
 - **Project settings** without editing plists: bundle ID, display name, version, minimum iOS, icon,
   orientations, permission texts, URL schemes, entitlements, Swift packages (resolve and update),
   launch arguments, environment variables and pre/post-build scripts.

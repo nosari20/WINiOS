@@ -137,6 +137,18 @@ public sealed partial class MainWindow : Window
         Explorer.NewRequested += (_, _) => _ = RunCommandAsync("new-project");
         Explorer.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "Choose the code editor in Settings.", null);
         Explorer.SourceSaved += (_, _) => { if (Settings.BuildOnSave && !Build.IsRunning && Build.CanBuild) _ = RunCommandAsync("build"); };
+        Explorer.Problem += (_, p) => ShowNotice(InfoBarSeverity.Warning, p.Title, p.Message, null);
+        // Before the explorer renames or deletes: nothing with unsaved changes on it, and its tabs closed.
+        Explorer.UnsavedFileIn = item =>
+            _code.Documents.FirstOrDefault(d => d.IsDirty && FileOps.IsSameOrInside(d.Path, item)) is { } dirty
+                ? Path.GetFileName(dirty.Path) : null;
+        Explorer.ReleaseFiles = async item =>
+        {
+            var open = _code.Documents.Where(d => FileOps.IsSameOrInside(d.Path, item)).ToList();
+            foreach (var doc in open)
+                if (!await _code.CloseTabAsync(doc)) return null;
+            return open.Select(d => d.Path).ToList();
+        };
         IssuesPanel.CountsChanged += (_, _) => UpdateIssueCounts();
         DeviceLog.RunningChanged += (_, _) => { LogTab.Text = DeviceLog.IsRunning ? "Device log ●" : "Device log"; UpdateAppStatus(); };
         AppConsole.RunningChanged += (_, _) => { ConsoleTab.Text = AppConsole.IsRunning ? "Console ●" : "Console"; UpdateAppStatus(); };
@@ -996,6 +1008,10 @@ public sealed partial class MainWindow : Window
         new("project-settings", "Project settings (version, icon, privacy, signing, packages)", ""),
         new("new-project", "New project", ""),
         new("open-folder", "Open folder", ""),
+        new("new-file", "New file (in the folder selected in the explorer)", ""),
+        new("new-folder", "New folder (in the folder selected in the explorer)", ""),
+        new("rename-item", "Rename the file or folder selected in the explorer", ""),
+        new("delete-item", "Delete the file or folder selected in the explorer", ""),
         new("close-project", "Close project", ""),
         new("editor", "Open the project in the editor", ""),
         new("vscode-setup", "Set up VS Code for this project (language server, tasks)", ""),
@@ -1145,6 +1161,10 @@ public sealed partial class MainWindow : Window
             case "reveal":
                 if (RequireProject()) Ui.Open(Ws.Path);
                 break;
+            case "new-file": if (RequireProject()) await Explorer.NewFileAsync(); break;
+            case "new-folder": if (RequireProject()) await Explorer.NewFolderAsync(); break;
+            case "rename-item": if (RequireProject()) await Explorer.RenameSelectedAsync(); break;
+            case "delete-item": if (RequireProject()) await Explorer.DeleteSelectedAsync(); break;
             case "terminal":
                 if (RequireProject()) Actions.OpenTerminalIn(Ws.Path);
                 break;

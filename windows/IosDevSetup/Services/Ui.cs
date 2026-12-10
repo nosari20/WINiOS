@@ -21,6 +21,48 @@ public static class Ui
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
+    /// <summary>
+    /// Asks for a name: null when cancelled. <paramref name="problem"/> says why a text can't be used
+    /// (shown under the box, and the primary button is off meanwhile). The text before the last dot is
+    /// selected, so typing replaces a file name and keeps its extension.
+    /// </summary>
+    public static async Task<string?> AskTextAsync(XamlRoot root, string title, string initial, string primary, Func<string, string?> problem)
+    {
+        var box = new TextBox { Text = initial };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(box, "AskTextBox");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, title);
+        var hint = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
+        };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = title,
+            Content = new StackPanel { Spacing = 8, Children = { box, hint } },
+            PrimaryButtonText = primary,
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        void Check()
+        {
+            // Nothing typed yet, or the name unchanged: no message, the button is just off or on.
+            var why = box.Text.Length == 0 || box.Text == initial ? null : problem(box.Text);
+            hint.Text = why ?? "";
+            dialog.IsPrimaryButtonEnabled = why == null && box.Text.Length > 0;
+        }
+        box.TextChanged += (_, _) => Check();
+        box.Loaded += (_, _) =>
+        {
+            box.Focus(FocusState.Programmatic);
+            var dot = initial.LastIndexOf('.');
+            box.Select(0, dot > 0 ? dot : initial.Length);
+        };
+        Check();
+        return await dialog.ShowAsync() == ContentDialogResult.Primary ? box.Text : null;
+    }
+
     public static async Task MessageAsync(XamlRoot root, string title, string message)
     {
         var dialog = new ContentDialog

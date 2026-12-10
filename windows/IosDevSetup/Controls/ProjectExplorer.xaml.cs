@@ -10,7 +10,8 @@ using Windows.ApplicationModel.DataTransfer;
 namespace IosDevSetup.Controls;
 
 /// <summary>
-/// Read-only tree of the project folder. Double-click or Enter opens a file in the code editor.
+/// Tree of the project folder. Double-click or Enter opens a file in the code editor; right-click, F2 and
+/// Del make, rename and delete files and folders.
 /// Follows changes on disk; build output folders are left out.
 /// </summary>
 public sealed partial class ProjectExplorer : UserControl
@@ -204,13 +205,14 @@ public sealed partial class ProjectExplorer : UserControl
 
     private static void Sync(string folder, ObservableCollection<FileNode> items, bool atRoot = false)
     {
+        // Names compare with their case: a file renamed from model.swift to Model.swift is a new item.
         var fresh = ReadFolder(folder, atRoot);
-        var keep = new HashSet<string>(fresh.Select(Key), StringComparer.OrdinalIgnoreCase);
+        var keep = new HashSet<string>(fresh.Select(Key), StringComparer.Ordinal);
         for (var i = items.Count - 1; i >= 0; i--)
             if (!keep.Contains(Key(items[i]))) items.RemoveAt(i);
         for (var i = 0; i < fresh.Count; i++)
         {
-            if (i < items.Count && string.Equals(Key(items[i]), Key(fresh[i]), StringComparison.OrdinalIgnoreCase)) continue;
+            if (i < items.Count && string.Equals(Key(items[i]), Key(fresh[i]), StringComparison.Ordinal)) continue;
             items.Insert(i, fresh[i]);
         }
         foreach (var node in items.Where(n => n.IsFolder && n.IsLoaded))
@@ -259,6 +261,155 @@ public sealed partial class ProjectExplorer : UserControl
             OpenFile(file);
             e.Handled = true;
         }
+        else if (e.Key == Windows.System.VirtualKey.F2 && Selected is { } toRename)
+        {
+            _ = RenameAsync(toRename);
+            e.Handled = true;
+        }
+        else if (e.Key == Windows.System.VirtualKey.Delete && Selected is { } toDelete)
+        {
+            _ = DeleteAsync(toDelete);
+            e.Handled = true;
+        }
+    }
+
+    // ------------------------------------------------------------------ file operations
+    /// <summary>
+    /// The name of a file open in the Code view with unsaved changes on an item (the file, or inside the
+    /// folder), or null: such an item isn't renamed or deleted. Set by the window.
+    /// </summary>
+    public Func<string, string?>? UnsavedFileIn { get; set; }
+
+    /// <summary>
+    /// Closes the Code view's tabs on an item before it is renamed or deleted: the files that were open, or
+    /// null when one couldn't be closed (nothing happens then). Set by the window.
+    /// </summary>
+    public Func<string, Task<IReadOnlyList<string>?>>? ReleaseFiles { get; set; }
+
+    private bool HasUnsaved(FileNode node)
+    {
+        if (UnsavedFileIn?.Invoke(node.Path) is not { } name) return false;
+        Problem?.Invoke(this, ($"{name} has unsaved changes", "Save or close it first."));
+        return true;
+    }
+
+    /// <summary>A file operation that couldn't be done: title and reason, for a notice.</summary>
+    public event EventHandler<(string Title, string Message)>? Problem;
+
+    private FileNode? Selected => Tree.SelectedItem as FileNode;
+
+    /// <summary>New file in the selected folder (next to the selected file; at the top without one).</summary>
+    public Task NewFileAsync() => NewItemAsync(Selected, folder: false);
+
+    public Task NewFolderAsync() => NewItemAsync(Selected, folder: true);
+
+    public Task RenameSelectedAsync() => Selected is { } node ? RenameAsync(node) : NothingSelected();
+
+    public Task DeleteSelectedAsync() => Selected is { } node ? DeleteAsync(node) : NothingSelected();
+
+    private Task NothingSelected()
+    {
+        Problem?.Invoke(this, ("Nothing selected", "Select a file or folder in the explorer first."));
+        return Task.CompletedTask;
+    }
+
+    // Where a new item goes: into the folder, next to the file, or at the project's top.
+    private string? FolderFor(FileNode? node) => node == null ? _root : node.IsFolder ? node.Path : Path.GetDirectoryName(node.Path);
+
+    private static string? Taken(string folder, string name, string? except = null) =>
+        !string.Equals(name, except, StringComparison.OrdinalIgnoreCase)
+        && (File.Exists(Path.Combine(folder, name)) || Directory.Exists(Path.Combine(folder, name)))
+            ? $"{name} already exists." : null;
+
+    private async Task NewItemAsync(FileNode? at, bool folder)
+    {
+        if (FolderFor(at) is not { } parent || XamlRoot == null) return;
+        var name = await Ui.AskTextAsync(XamlRoot, folder ? "New folder" : "New file", "", "Create",
+            n => FileOps.NameProblem(n) ?? Taken(parent, n));
+        if (name == null) return;
+        try
+        {
+            var path = folder ? FileOps.CreateFolder(parent, name) : FileOps.CreateFile(parent, name);
+            ShowItem(path);
+            if (!folder && !EditorLauncher.OpenFile(path)) Notice?.Invoke(this, $"Couldn't open {name}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Problem?.Invoke(this, ($"Couldn't create {name}", ex.Message));
+        }
+    }
+
+    private async Task RenameAsync(FileNode node)
+    {
+        if (XamlRoot == null || HasUnsaved(node)) return;
+        var parent = Path.GetDirectoryName(node.Path)!;
+        var name = await Ui.AskTextAsync(XamlRoot, $"Rename {node.Name}", node.Name, "Rename",
+            n => FileOps.NameProblem(n) ?? Taken(parent, n, except: node.Name));
+        if (name == null || name == node.Name) return;
+        if (await ReleaseAsync(node.Path) is not { } closed) return;
+        var reopen = closed;
+        try
+        {
+            var renamed = FileOps.Rename(node.Path, name);
+            reopen = closed.Select(file => renamed + file[node.Path.Length..]).ToList();
+            ShowItem(renamed);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Problem?.Invoke(this, ($"Couldn't rename {node.Name}", ex.Message));
+            SyncAll();
+        }
+        foreach (var file in reopen) EditorLauncher.InApp?.Invoke(file, 0, 0);
+    }
+
+    private async Task DeleteAsync(FileNode node)
+    {
+        if (XamlRoot == null || HasUnsaved(node)) return;
+        // Inside Ubuntu (\\wsl.localhost\...) Windows has no Recycle Bin: say so and delete for good.
+        var forGood = PathMap.IsOnWslShare(node.Path);
+        var what = node.IsFolder ? $"the folder {node.Name} and everything in it" : node.Name;
+        if (!await Ui.ConfirmAsync(XamlRoot, $"Delete {node.Name}?",
+                forGood ? $"Delete {what} for good? It is inside Ubuntu, where Windows has no Recycle Bin."
+                        : $"Move {what} to the Recycle Bin?",
+                forGood ? "Delete for good" : "Move to Recycle Bin"))
+            return;
+        if (await ReleaseAsync(node.Path) is null) return;
+        try
+        {
+            if (forGood) FileOps.DeleteForGood(node.Path);
+            else if (!FileOps.Recycle(node.Path))
+                Problem?.Invoke(this, ($"Couldn't delete {node.Name}", "Windows didn't move it to the Recycle Bin: a program may be using it."));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Problem?.Invoke(this, ($"Couldn't delete {node.Name}", ex.Message));
+        }
+        SyncAll();
+    }
+
+    private async Task<IReadOnlyList<string>?> ReleaseAsync(string item) =>
+        ReleaseFiles == null ? [] : await ReleaseFiles(item);
+
+    // Reads the tree again, opens the folders down to the item and selects it.
+    private void ShowItem(string path)
+    {
+        if (_root == null) return;
+        SyncAll();
+        var parts = Path.GetRelativePath(_root, path).Split(Path.DirectorySeparatorChar);
+        var items = Roots;
+        FileNode? found = null;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            found = items.FirstOrDefault(n => n.Name.Equals(parts[i], StringComparison.Ordinal));
+            if (found == null) return;
+            if (i < parts.Length - 1)
+            {
+                LoadChildren(found);
+                found.IsExpanded = true;
+                items = found.Children;
+            }
+        }
+        Tree.SelectedItem = found;
     }
 
     private void OpenFile(FileNode file)
@@ -270,17 +421,30 @@ public sealed partial class ProjectExplorer : UserControl
     // Right-click: actions on the item under the pointer.
     private void Tree_ContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {
-        if ((args.OriginalSource as FrameworkElement)?.DataContext is not FileNode node) return;
+        // On an item: its actions. Below the items: new file or folder at the project's top.
+        var node = (args.OriginalSource as FrameworkElement)?.DataContext as FileNode;
+        if (node == null && _root == null) return;
         args.Handled = true;
 
         var menu = new MenuFlyout();
-        if (!node.IsFolder)
-            menu.Items.Add(Item("Open in editor", "", () => OpenFile(node)));
-        menu.Items.Add(Item("Reveal in File Explorer", "", () => Reveal(node.Path)));
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(Item("Copy path", "", () => Copy(node.Path)));
-        if (_root != null)
-            menu.Items.Add(Item("Copy relative path", "", () => Copy(Path.GetRelativePath(_root, node.Path).Replace('\\', '/'))));
+        if (node != null)
+        {
+            if (!node.IsFolder)
+                menu.Items.Add(Item("Open in editor", "", () => OpenFile(node)));
+            menu.Items.Add(Item("Reveal in File Explorer", "", () => Reveal(node.Path)));
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
+        menu.Items.Add(Item("New file...", "\uE8A5", () => _ = NewItemAsync(node, folder: false)));
+        menu.Items.Add(Item("New folder...", "\uE8F4", () => _ = NewItemAsync(node, folder: true)));
+        if (node != null)
+        {
+            menu.Items.Add(Item("Rename...", "\uE8AC", () => _ = RenameAsync(node), "F2"));
+            menu.Items.Add(Item("Delete", "\uE74D", () => _ = DeleteAsync(node), "Delete"));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(Item("Copy path", "", () => Copy(node.Path)));
+            if (_root != null)
+                menu.Items.Add(Item("Copy relative path", "", () => Copy(Path.GetRelativePath(_root, node.Path).Replace('\\', '/'))));
+        }
 
         if (args.TryGetPosition(sender, out var point))
             menu.ShowAt(sender, point);
@@ -288,9 +452,10 @@ public sealed partial class ProjectExplorer : UserControl
             menu.ShowAt(args.OriginalSource as FrameworkElement ?? (FrameworkElement)sender);
     }
 
-    private static MenuFlyoutItem Item(string text, string glyph, Action action)
+    private static MenuFlyoutItem Item(string text, string glyph, Action action, string? key = null)
     {
         var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph } };
+        if (key != null) item.KeyboardAcceleratorTextOverride = key;
         item.Click += (_, _) => action();
         return item;
     }
