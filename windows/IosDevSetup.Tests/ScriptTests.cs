@@ -23,9 +23,36 @@ public class ScriptTests
         // is shared between them, and left behind owned by root. mktemp gives each run its own file.
         var fixedNames = Lines()
             .Where(l => !l.Text.TrimStart().StartsWith('#'))
-            .Where(l => Regex.IsMatch(l.Text, @"/tmp/[A-Za-z0-9_.-]"))
+            .Where(l => Regex.IsMatch(l.Text, @"/tmp(/[A-Za-z0-9_.-]|\s|;|$)"))
             .Select(l => $"{l.Name}:{l.Line}: {l.Text.Trim()}")
             .ToList();
         Assert.True(fixedNames.Count == 0, string.Join("\n", fixedNames));
+    }
+
+    private static string Install() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App", "Scripts", "wsl-install.sh"));
+
+    [Fact]
+    public void The_installer_downloads_set_versions_never_the_latest()
+    {
+        var script = Install();
+        Assert.DoesNotContain("releases/latest", script);
+        Assert.DoesNotContain("swiftly-$(uname -m).tar.gz", script);
+        Assert.Matches(@"(?m)^XTOOL_VERSION=\d+\.\d+\.\d+$", script);
+        Assert.Matches(@"(?m)^SWIFTLY_VERSION=\d+\.\d+\.\d+$", script);
+        Assert.Matches(@"(?m)^SWIFT_VERSION=\d+\.\d+\.\d+$", script);
+        Assert.Matches(@"(?m)^PYMOBILEDEVICE3_VERSION=\d+\.\d+\.\d+$", script);
+        Assert.Contains("\"pymobiledevice3==$PYMOBILEDEVICE3_VERSION\"", script);
+        Assert.Contains("swiftly install \"$SWIFT_VERSION\"", script);
+    }
+
+    [Fact]
+    public void The_installer_checks_each_download_against_a_known_hash()
+    {
+        var script = Install();
+        // Every download goes through the function that checks its SHA-256, for both kinds of PC.
+        var downloads = Regex.Matches(script, @"(?m)^\s*curl ").Count;
+        Assert.Equal(1, downloads);   // the one inside download()
+        foreach (var name in new[] { "xtool-x86_64", "xtool-aarch64", "swiftly-x86_64", "swiftly-aarch64" })
+            Assert.Matches($@"{name}\) echo [0-9a-f]{{64}};;", script);
     }
 }

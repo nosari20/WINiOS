@@ -17,7 +17,11 @@
 ```
 
 - **Toolchain**: Swift 6.4 (via swiftly), xtool and libimobiledevice are installed in WSL by
-  `Scripts/wsl-install.sh`. xtool extracts the iOS SDK from an Xcode `.xip`.
+  `Scripts/wsl-install.sh`. xtool extracts the iOS SDK from an Xcode `.xip`. The script installs
+  set versions (xtool, pymobiledevice3, swiftly, Swift), the ones the app was tested with, since
+  sign-in, Run and the device panel read these tools' output; xtool's AppImage and swiftly's
+  archive are checked against their SHA-256 and refused otherwise, and swiftly checks the Swift
+  toolchain's signature. Update installs that set; a new version of the app moves it on.
 - **Device**: Windows keeps it. Apple Mobile Device Service (part of Apple Devices / iTunes) owns it
   and speaks the usbmux protocol on `127.0.0.1:27015`, the same protocol `usbmuxd` speaks on Linux.
 - **Bridge**: WSL 2 in NAT mode can't reach Windows' `127.0.0.1`. Instead of a port proxy and a
