@@ -38,7 +38,7 @@ The window is laid out like an IDE:
 - **Issues**: compiler errors and warnings are listed with file and line; double-click (or F8 for
   the next one) opens the file at that line in VS Code. Any other editor can be set in Settings.
 - **Output** per channel (Build, Device, Apple ID and tools) and a **Device log** that follows your
-  app (os_log, Logger, NSLog), started automatically when Run opens it.
+  app and its extensions (os_log, Logger, NSLog), started automatically when Run opens it.
 - **Device**: the device menu in the toolbar shows its state and the one action that fixes it
   (Pair, Start service...). The Device view lists the apps you installed (open, close, uninstall),
   takes screenshots and copies crash reports.

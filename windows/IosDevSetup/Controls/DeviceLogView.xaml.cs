@@ -6,8 +6,8 @@ using Microsoft.UI.Xaml.Input;
 namespace IosDevSetup.Controls;
 
 /// <summary>
-/// Live log of the device. "Only my app" follows the project's process (pymobiledevice3 syslog live
-/// --process-name); "All processes" is idevicesyslog. Messages from os_log, Logger and NSLog show up;
+/// Live log of the device. "Only my app" follows the project's processes, app and extensions
+/// (pymobiledevice3 syslog live --regex); "All processes" is idevicesyslog. Messages from os_log, Logger and NSLog show up;
 /// print() output doesn't (iOS sends an app's stdout nowhere unless a debugger is attached).
 /// </summary>
 public sealed partial class DeviceLogView : UserControl
@@ -27,7 +27,7 @@ public sealed partial class DeviceLogView : UserControl
     {
         InitializeComponent();
         OutputConsole.ShowClearButton = false;  // the panel has Clear
-        FilterBox.Text = Settings.LogFilter;
+        FilterBox.Text = Settings.LogMatch;
         ScopeBox.SelectedIndex = Settings.LogAllProcesses ? 1 : 0;
         State.StatusChanged += (_, _) => UpdateState();
         Workspace.Current.Changed += (_, _) => UpdateState();
@@ -87,17 +87,23 @@ public sealed partial class DeviceLogView : UserControl
     {
         if (IsRunning) return;
         var filter = FilterBox.Text.Trim();
-        Settings.LogFilter = filter;
+        Settings.LogMatch = filter;
         Settings.Save();
 
         string command, description;
         var app = AppName;
         if (AppOnly && app != null && State.Status?.LauncherInstalled == true)
         {
+            // The app and its extensions (a broadcast or widget extension runs as "<App>Broadcast"...):
+            // processes whose name starts with the product name. The regex applies to the whole line,
+            // "date time Process{subsystem}[pid] <Level>: message". Other names: that process only.
+            var processes = PlainNameRegex().IsMatch(app)
+                ? "-e " + Wsl.Quote($@"^\S+ \S+ {app}[A-Za-z0-9_]*[\[{{]")
+                : "--process-name " + Wsl.Quote(app);
             command = "export USBMUXD_SOCKET_ADDRESS=/var/run/usbmuxd NO_COLOR=1 TERM=dumb; " +
-                      $"exec {Pymobiledevice3} syslog live --process-name {Wsl.Quote(app)}";
+                      $"exec {Pymobiledevice3} syslog live {processes}";
             if (filter.Length > 0) command += " --match-insensitive " + Wsl.Quote(filter);
-            description = $"{app}" + (filter.Length > 0 ? $", lines containing \"{filter}\"" : "");
+            description = $"{app} and its extensions" + (filter.Length > 0 ? $", lines containing \"{filter}\"" : "");
         }
         else
         {
@@ -131,4 +137,7 @@ public sealed partial class DeviceLogView : UserControl
     public void Stop() => _cts?.Cancel();
 
     public void Clear() => OutputConsole.Clear();
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9_]+$")]
+    private static partial System.Text.RegularExpressions.Regex PlainNameRegex();
 }

@@ -86,9 +86,10 @@ bridge: `apps` (the apps you installed, as `bundle ID<TAB>name<TAB>version` line
 `crashes` (copies crash reports into a Windows folder, optionally only those whose name matches
 the project's process) and `screenshot` (needs the developer disk image, like opening an app).
 
-The Device log follows one app with `pymobiledevice3 syslog live --process-name <product>`, or the
-whole device with `idevicesyslog`. iOS sends `os_log`, `Logger` and `NSLog` messages there; an
-app's standard output (`print`) goes nowhere unless a debugger is attached.
+The Device log follows the app and its extensions with `pymobiledevice3 syslog live --regex`, keeping
+lines whose process name starts with the product name (a broadcast extension runs as
+`<Product>Broadcast`), or the whole device with `idevicesyslog`. iOS sends `os_log`, `Logger` and
+`NSLog` messages there; an app's standard output (`print`) goes nowhere unless a debugger is attached.
 
 ## The IDE shell
 

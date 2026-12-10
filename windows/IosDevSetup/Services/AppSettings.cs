@@ -10,7 +10,9 @@ public sealed class AppSettings
     public string ProjectPath { get; set; } = DefaultProjectPath();
     public string? XipPath { get; set; }
     public string Configuration { get; set; } = "debug";
-    public string LogFilter { get; set; } = "";
+    // The old log page saved the project name here as a filter (LogFilter); with the log now following
+    // the app itself, that would hide every line, so the text filter has a new name.
+    public string LogMatch { get; set; } = "";
     /// <summary>Device log shows every process, not only the project's app.</summary>
     public bool LogAllProcesses { get; set; }
     /// <summary>Last Apple ID used to sign in (the password is never stored).</summary>
