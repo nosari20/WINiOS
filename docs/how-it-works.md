@@ -189,6 +189,13 @@ to sign in at the window, and a project with unsaved tabs isn't closed for anoth
 second start hands its folder to the running window (`open<TAB>folder`) and exits. `--paths wsl`
 prints `/mnt/c/...` paths for VS Code's problem matcher when VS Code runs in WSL.
 
+The exe is a windowed (GUI subsystem) program, so cmd and PowerShell don't hand it their `>` or
+`|`: its output goes to the console it attaches to. Programs that start it with pipes (VS Code's
+process tasks, WSL interop, a script's process API) get the output and the exit code. When the
+client starts the window, it first makes its own input and output handles non-inheritable, so the
+window doesn't hold the caller's pipe open: a caller reading to the end returns when the client
+exits, not when the window closes.
+
 `Services/VsCodeSetup.cs` writes `.vscode/tasks.json` (process tasks calling the exe, with a
 problem matcher for `file:line:col: error|warning: message`), `extensions.json` (Swift, WSL) and
 `settings.json` (build output excluded from search and the file watcher). Files without its

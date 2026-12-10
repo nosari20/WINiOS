@@ -52,9 +52,11 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
   (lldb on the last build); a crash right after Run is shown by itself.
 - **Monitor**: CPU and memory of your app while it runs.
 - **Command line and VS Code tasks**: `iOSDevSetup.exe build|run|test|stop` runs the command in the
-  open window and prints its output. Setting up VS Code writes a `tasks.json` (Ctrl+Shift+B builds,
-  errors go to VS Code's Problems) and opens projects in WSL when the WSL extension is installed, so
-  the Swift extension completes code with the Linux toolchain.
+  open window and prints its output. In cmd and PowerShell, `>` and `|` don't capture that output
+  (Windows passes them to console programs only); VS Code's tasks and WSL do. Setting up VS Code
+  writes a `tasks.json` (Ctrl+Shift+B builds, errors go to VS Code's Problems) and opens projects in
+  WSL when the WSL extension is installed, so the Swift extension completes code with the Linux
+  toolchain.
 - **Device**: the device menu in the toolbar shows its state and the one action that fixes it
   (Pair, Start service...). The Device view lists the apps you installed (open, close, uninstall),
   takes screenshots and copies crash reports.

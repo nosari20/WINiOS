@@ -69,6 +69,8 @@ public static partial class CommandLine
         "iOSDevSetup.exe build|run|test|stop|ipa|clean [--project <folder>] [--paths windows|wsl] [--no-wait]\n" +
         "  Runs the command in iOS Dev Setup (started if needed) for the project in the current folder\n" +
         "  and prints its output. Exit code 0 when it succeeded.\n" +
+        "  In cmd and PowerShell, > and | don't capture the output: Windows passes them to console programs\n" +
+        "  only, and this is a windowed one. VS Code's tasks and WSL (iOSDevSetup.exe build > log) capture it.\n" +
         "iOSDevSetup.exe <folder>\n  Opens the project in iOS Dev Setup.");
 
     /// <summary>Sends a request to the running app without waiting for an answer. False when none runs.</summary>
@@ -90,6 +92,7 @@ public static partial class CommandLine
         catch (Exception ex) when (ex is TimeoutException or IOException) { }
         if (!startApp) { pipe.Dispose(); return null; }
 
+        KeepStdHandlesFromChildren();
         try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false })?.Dispose(); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { pipe.Dispose(); return null; }
         var until = DateTime.UtcNow.AddSeconds(40);
@@ -112,7 +115,28 @@ public static partial class CommandLine
     [GeneratedRegex(@"/mnt/([a-z])/([^\s:""']*)")]
     private static partial Regex MountPathRegex();
 
+    /// <summary>
+    /// The window started from here must not inherit the caller's input and output: a caller that reads
+    /// the output to the end (a script capturing it) would otherwise wait until the window closes.
+    /// </summary>
+    private static void KeepStdHandlesFromChildren()
+    {
+        foreach (var id in new[] { StdInput, StdOutput, StdError })
+            if (GetStdHandle(id) is var handle && handle != 0 && handle != -1)
+                SetHandleInformation(handle, HandleFlagInherit, 0);   // a console handle may refuse: harmless
+    }
+
+    private const int StdInput = -10, StdOutput = -11, StdError = -12;
+    private const uint HandleFlagInherit = 1;
+
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool AttachConsole(int processId);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetStdHandle(int stdHandle);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetHandleInformation(nint handle, uint mask, uint flags);
 }
