@@ -21,8 +21,9 @@ public sealed partial class SettingsPage : Page
         LogOnRunSwitch.IsOn = Settings.LogOnRun;
         UpdateEditor();
         var version = Assembly.GetExecutingAssembly().GetName().Version;
-        AboutText.Text = $"iOS Dev Setup {version?.ToString(3)}. Builds and installs iOS apps from Windows with xtool in WSL, " +
-                         "reaching the device through Apple Mobile Device Service on Windows. Not affiliated with Apple.";
+        AboutText.Text = $"iOS Dev Setup {version?.ToString(3)}. An IDE for iOS apps on Windows, without the text editor " +
+                         "(your code editor does that): it builds, signs and installs with xtool in WSL, reaching the device " +
+                         "through Apple Mobile Device Service on Windows. Not affiliated with Apple.";
         State.StatusChanged += (_, _) => Update();
         Update();
     }

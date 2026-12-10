@@ -167,6 +167,9 @@ Notes for contributors:
   (enforced by `.gitattributes`).
 - To try the sign-in dialog without an Apple account, set `IOSDEVSETUP_XTOOL` to the WSL path of a
   script that imitates xtool's prompts before starting the exe.
+- To try a build next to the copy you use, start it with `IOSDEVSETUP_DATA` set to another folder
+  (its own settings and logs) and `IOSDEVSETUP_NO_BRIDGE=1` (it uses the running copy's link to the
+  device instead of taking it over).
 
 ## Project layout
 

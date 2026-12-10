@@ -29,15 +29,24 @@ public static class UsbmuxBridge
 
     public static bool Running
     {
-        get { lock (Gate) return _session?.Alive == true; }
+        get { if (Borrowed) return true; lock (Gate) return _session?.Alive == true; }
     }
 
     /// <summary>The last message the bridge printed, or why it couldn't start.</summary>
     public static string? LastMessage { get; private set; }
 
+    /// <summary>IOSDEVSETUP_NO_BRIDGE=1: use the bridge another copy of the app serves (for trying a
+    /// build next to the copy in use, which would otherwise lose its link).</summary>
+    private static readonly bool Borrowed = Environment.GetEnvironmentVariable("IOSDEVSETUP_NO_BRIDGE") == "1";
+
     /// <summary>Starts the bridge unless it is already running for this distro.</summary>
     public static void EnsureRunning(string distro)
     {
+        if (Borrowed)
+        {
+            LastMessage = "Using the link of another copy of the app (IOSDEVSETUP_NO_BRIDGE).";
+            return;
+        }
         lock (Gate)
         {
             if (_session is { Alive: true } s && s.Distro == distro) return;

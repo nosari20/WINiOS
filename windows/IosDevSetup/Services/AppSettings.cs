@@ -34,9 +34,12 @@ public sealed class AppSettings
     public bool DockVisible { get; set; } = true;
     public double DockHeight { get; set; } = 250;
 
+    /// <summary>Settings, logs and crash reports. IOSDEVSETUP_DATA replaces it, to try a build next
+    /// to the copy in use without sharing its settings.</summary>
     [JsonIgnore]
     public static string DataDir { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "iOSDevSetup");
+        Environment.GetEnvironmentVariable("IOSDEVSETUP_DATA") is { Length: > 0 } dir ? Path.GetFullPath(dir)
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "iOSDevSetup");
 
     private static string FilePath => Path.Combine(DataDir, "settings.json");
 

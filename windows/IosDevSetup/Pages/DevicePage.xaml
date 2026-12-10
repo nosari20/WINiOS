@@ -158,7 +158,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Apps you installed" />
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Installed apps" />
                         <TextBlock
                             x:Name="AppsText"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"

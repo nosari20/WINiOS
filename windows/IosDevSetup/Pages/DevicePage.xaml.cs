@@ -53,6 +53,10 @@ public sealed partial class DevicePage : Page
         Hint.Message = message;
 
         PairButton.IsEnabled = !_busy && s.DeviceUdid != null;
+        // Highlighted only when pairing is the thing to do.
+        PairButton.Style = s.DeviceUdid != null && !s.DeviceReady
+            ? (Style)Application.Current.Resources["AccentButtonStyle"]
+            : (Style)Application.Current.Resources["DefaultButtonStyle"];
         RestartButton.IsEnabled = !_busy && s.DistroPresent && s.AppleServiceInstalled;
         ServiceButton.IsEnabled = !_busy && s.AppleServiceInstalled && !s.AppleServiceRunning;
         RestoreButton.IsEnabled = !_busy && s.WrongDriver;
@@ -157,7 +161,12 @@ public sealed partial class DevicePage : Page
     public async Task GetCrashReportsAsync()
     {
         var product = Workspace.Current.IsOpen ? State.Status?.ProductName : null;
-        var folder = Path.Combine(AppSettings.DataDir, "crashes", product ?? "all");
+        // The name comes from the project's Package.swift: only a plain name becomes a folder name,
+        // so a project can't choose where reports are written ("../..").
+        var root = Path.Combine(AppSettings.DataDir, "crashes");
+        var folder = Path.Combine(root, product != null && SafeFolderRegex().IsMatch(product) ? product : "all");
+        if (!Path.GetFullPath(folder).StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            return;
         await Run(async (_, log) =>
         {
             // Report names start with the process name: "MyApp-2026-12-10-085700.ips".
@@ -243,4 +252,7 @@ public sealed partial class DevicePage : Page
         await RunApps(async log => removed = await Actions.UninstallAsync(app.BundleId, log));
         if (removed) await RefreshAppsAsync();
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9_-]{0,59}$")]
+    private static partial System.Text.RegularExpressions.Regex SafeFolderRegex();
 }

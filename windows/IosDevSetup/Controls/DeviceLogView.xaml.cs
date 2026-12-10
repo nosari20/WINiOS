@@ -26,6 +26,7 @@ public sealed partial class DeviceLogView : UserControl
     public DeviceLogView()
     {
         InitializeComponent();
+        OutputConsole.ShowClearButton = false;  // the panel has Clear
         FilterBox.Text = Settings.LogFilter;
         ScopeBox.SelectedIndex = Settings.LogAllProcesses ? 1 : 0;
         State.StatusChanged += (_, _) => UpdateState();

@@ -20,7 +20,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Spacing="4">
-                <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Setup" />
+                <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Environment" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="One-time setup of this PC for building iOS apps. Work down the list: steps with a button need you."

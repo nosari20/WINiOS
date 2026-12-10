@@ -28,6 +28,13 @@ public sealed partial class ConsoleView : UserControl
     /// <summary>Adds a line of output (thread-safe).</summary>
     public void Append(string line) => _pending.Enqueue(line);
 
+    /// <summary>False where a surrounding panel has its own Clear button.</summary>
+    public bool ShowClearButton
+    {
+        get => ClearButton.Visibility == Visibility.Visible;
+        set => ClearButton.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     /// <summary>A delegate to pass to operations as their log.</summary>
     public Action<string> Writer => Append;
 

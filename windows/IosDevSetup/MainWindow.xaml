@@ -454,14 +454,27 @@
                         x:Name="PaletteFlyout"
                         Opened="PaletteFlyout_Opened"
                         Placement="Bottom">
-                        <AutoSuggestBox
-                            x:Name="PaletteBox"
-                            Width="460"
-                            AutomationProperties.Name="Command"
-                            PlaceholderText="Type a command (Run, Build, Clean, Open...)"
-                            QueryIcon="Find"
-                            QuerySubmitted="PaletteBox_QuerySubmitted"
-                            TextChanged="PaletteBox_TextChanged" />
+                        <Flyout.FlyoutPresenterStyle>
+                            <Style TargetType="FlyoutPresenter">
+                                <Setter Property="MaxWidth" Value="640" />
+                                <Setter Property="Padding" Value="8" />
+                            </Style>
+                        </Flyout.FlyoutPresenterStyle>
+                        <StackPanel Width="500" Spacing="6">
+                            <TextBox
+                                x:Name="PaletteBox"
+                                AutomationProperties.Name="Command"
+                                PlaceholderText="Type a command (Run, Build, Clean, Open...)"
+                                PreviewKeyDown="PaletteBox_PreviewKeyDown"
+                                TextChanged="PaletteBox_TextChanged" />
+                            <ListView
+                                x:Name="PaletteList"
+                                MaxHeight="420"
+                                AutomationProperties.Name="Commands"
+                                IsItemClickEnabled="True"
+                                ItemClick="PaletteList_ItemClick"
+                                SelectionMode="Single" />
+                        </StackPanel>
                     </Flyout>
                 </Button.Flyout>
             </Button>

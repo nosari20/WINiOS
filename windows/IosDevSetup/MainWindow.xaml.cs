@@ -230,7 +230,7 @@ public sealed partial class MainWindow : Window
     {
         foreach (var channel in Output.Channels)
         {
-            var console = new ConsoleView();
+            var console = new ConsoleView { ShowClearButton = false };  // the panel has Clear
             _consoles[channel] = console;
             Output.Attach(channel, console.Append);
             ChannelBox.Items.Add(channel);
@@ -727,32 +727,57 @@ public sealed partial class MainWindow : Window
     // ------------------------------------------------------------------ command palette
     private void OpenPalette() => PaletteFlyout.ShowAt(PaletteButton);
 
+    // A search box over a list that is always shown (like VS Code's): type to filter, Up/Down to
+    // choose, Enter or a click to run.
+    private List<CommandInfo> _paletteItems = [];
+
     private void PaletteFlyout_Opened(object sender, object e)
     {
         PaletteBox.Text = "";
-        PaletteBox.ItemsSource = _commands.Select(Label).ToList();
+        FilterPalette();
         PaletteBox.Focus(FocusState.Programmatic);
-        PaletteBox.IsSuggestionListOpen = true;
     }
 
     private static string Label(CommandInfo c) => c.Shortcut != null ? $"{c.Title}    ({c.Shortcut})" : c.Title;
 
-    private void PaletteBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    private void FilterPalette()
     {
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-        var words = sender.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        sender.ItemsSource = _commands
+        var words = PaletteBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        _paletteItems = _commands
             .Where(c => words.All(w => c.Title.Contains(w, StringComparison.OrdinalIgnoreCase) || c.Id.Contains(w, StringComparison.OrdinalIgnoreCase)))
-            .Select(Label).ToList();
-        sender.IsSuggestionListOpen = true;
+            .ToList();
+        PaletteList.ItemsSource = _paletteItems.Select(Label).ToList();
+        if (_paletteItems.Count > 0) PaletteList.SelectedIndex = 0;
     }
 
-    private void PaletteBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    private void PaletteBox_TextChanged(object sender, TextChangedEventArgs e) => FilterPalette();
+
+    private void PaletteBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        var chosen = args.ChosenSuggestion as string
-                     ?? (sender.ItemsSource as List<string>)?.FirstOrDefault();
-        var command = _commands.FirstOrDefault(c => Label(c) == chosen);
+        var count = _paletteItems.Count;
+        if (count == 0) return;
+        switch (e.Key)
+        {
+            case VirtualKey.Down: PaletteList.SelectedIndex = (PaletteList.SelectedIndex + 1) % count; break;
+            case VirtualKey.Up: PaletteList.SelectedIndex = (PaletteList.SelectedIndex - 1 + count) % count; break;
+            case VirtualKey.Enter: RunPaletteItem(Math.Max(0, PaletteList.SelectedIndex)); break;
+            default: return;
+        }
+        if (PaletteList.SelectedItem != null) PaletteList.ScrollIntoView(PaletteList.SelectedItem);
+        e.Handled = true;
+    }
+
+    private void PaletteList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (PaletteList.ItemsSource is List<string> labels && e.ClickedItem is string label)
+            RunPaletteItem(labels.IndexOf(label));
+    }
+
+    private void RunPaletteItem(int index)
+    {
+        if (index < 0 || index >= _paletteItems.Count) return;
+        var id = _paletteItems[index].Id;
         PaletteFlyout.Hide();
-        if (command != null) _ = RunCommandAsync(command.Id);
+        _ = RunCommandAsync(id);
     }
 }
