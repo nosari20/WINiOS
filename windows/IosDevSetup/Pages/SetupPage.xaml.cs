@@ -32,7 +32,8 @@ public sealed partial class SetupPage : Page
         new(StepKey.Device, "iPhone or iPad trusts this computer",
             "Connect it with a cable, unlock it and tap Trust when it asks."),
         new(StepKey.DeveloperMode, "Developer Mode on the device",
-            "iOS 16 and later open apps you build yourself only with it: Settings > Privacy & Security > Developer Mode (the device restarts)."),
+            "iOS 16 and later open apps you build yourself only with it: Settings > Privacy & Security > Developer Mode " +
+            "(the device restarts). The setting shows up there once an app from this PC is installed."),
         new(StepKey.FirstApp, "Your first app on the device",
             "Create a sample app and press Run. The first time, iOS asks you to trust your Apple ID: " +
             "Settings > General > VPN & Device Management, then tap your Apple ID and Trust."),
@@ -116,7 +117,9 @@ public sealed partial class SetupPage : Page
         // Developer Mode
         if (!s.DeviceReady) Set(StepKey.DeveloperMode, StepState.Waiting, "Needs the device.");
         else if (s.DeveloperMode == true) Set(StepKey.DeveloperMode, StepState.Ok, "On.");
-        else if (s.DeveloperMode == false) Set(StepKey.DeveloperMode, StepState.Todo, "Off. Turn it on in Settings > Privacy & Security > Developer Mode; the device restarts and asks to confirm.");
+        else if (s.DeveloperMode == false) Set(StepKey.DeveloperMode, StepState.Todo,
+            "Off. Turn it on in Settings > Privacy & Security > Developer Mode; the device restarts and asks to confirm. " +
+            "No such setting yet? It shows up once an app from this PC is installed: press Run once (it installs the app without opening it).");
         else Set(StepKey.DeveloperMode, StepState.Waiting, "Not known yet: Run tells you if it's off.");
 
         // First app
@@ -143,6 +146,18 @@ public sealed partial class SetupPage : Page
         Output.Reveal?.Invoke(Output.Environment);
     }
 
+    // The installs go into Ubuntu's disk: say so before a long install when its drive is nearly full.
+    private async Task<bool> RoomForAsync(string what, long needed)
+    {
+        if (InstallSpace.DriveOf(Wsl.DiskFolder(State.Settings.Distro)) is not { } drive) return true;
+        long free;
+        try { free = new DriveInfo(drive).AvailableFreeSpace; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return true; }
+        if (InstallSpace.Problem(what, needed, free, drive) is not { } problem) return true;
+        OutLog(problem);
+        return await Ui.ConfirmAsync(XamlRoot, "Low disk space", problem + " Free some space first, or install anyway.", "Install anyway");
+    }
+
     private async Task RunStep(StepKey key, Func<Action<string>, Task> work)
     {
         var step = Step(key);
@@ -167,7 +182,8 @@ public sealed partial class SetupPage : Page
                 ShowOutput();
                 break;
             case StepKey.Toolchain:
-                await RunStep(key, log => Actions.InstallToolchainAsync(log));
+                if (await RoomForAsync("The build tools", InstallSpace.ToolchainBytes))
+                    await RunStep(key, log => Actions.InstallToolchainAsync(log));
                 break;
             case StepKey.AppleService when !s.AppleServiceInstalled:
                 Actions.GetAppleDevices(OutLog);
@@ -182,7 +198,8 @@ public sealed partial class SetupPage : Page
                 Ui.Open(Actions.XcodeDownloadUrl);
                 break;
             case StepKey.Sdk:
-                if (s.XipPath != null) await RunStep(key, log => Actions.InstallSdkAsync(s.XipPath, log));
+                if (s.XipPath != null && await RoomForAsync("The iOS SDK", InstallSpace.SdkBytes))
+                    await RunStep(key, log => Actions.InstallSdkAsync(s.XipPath, log));
                 break;
             case StepKey.SignIn:
                 Execute?.Invoke("sign-in");

@@ -24,6 +24,24 @@ public static class Wsl
     public static string CdArgument(string folder, string distro) =>
         PathMap.IsOnWslShare(folder) ? PathMap.ToLinux(folder, distro) ?? folder : folder;
 
+    /// <summary>The Windows folder holding the distro's disk (from WSL's registry entries), or null.</summary>
+    public static string? DiskFolder(string distro)
+    {
+        try
+        {
+            using var lxss = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Lxss");
+            if (lxss == null) return null;
+            foreach (var id in lxss.GetSubKeyNames())
+            {
+                using var key = lxss.OpenSubKey(id);
+                if (string.Equals(key?.GetValue("DistributionName") as string, distro, StringComparison.OrdinalIgnoreCase))
+                    return key!.GetValue("BasePath") as string;
+            }
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+        return null;
+    }
+
     /// <summary>Quotes a value for bash.</summary>
     public static string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
 
