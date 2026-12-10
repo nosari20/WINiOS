@@ -68,8 +68,9 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
 - **Environment**: a checklist of the one-time prerequisites (WSL, Swift and xtool, Apple Mobile
   Device Support, the iOS SDK from an Xcode `.xip`) and first steps (Apple ID, device trust,
   Developer Mode, a first app), each with a button that fixes it. It opens by itself on first run.
-- **Keyboard first**: menus with shortcuts, every command in a palette (Ctrl+Shift+P), shortcuts
-  editable in `keybindings.json`. Light, dark and compact themes; notifications when a long build
+- **Keyboard first**: menus with shortcuts, every command in a palette (Ctrl+Shift+P), go to a
+  project file by name (Ctrl+P), Ctrl+Tab between open files, shortcuts editable in
+  `keybindings.json`. Light, dark and compact themes; notifications when a long build
   ends in the background.
 
 | | |

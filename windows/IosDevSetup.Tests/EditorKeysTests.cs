@@ -50,4 +50,17 @@ public class EditorKeysTests
         Assert.Equal("Ctrl+5", k.ShortcutFor("view:code"));
         Assert.Equal("F6", k.ShortcutFor("focus-next-area"));
     }
+
+    [Fact]
+    public void Going_to_a_file_and_between_tabs_have_default_keys_that_work_in_the_editor()
+    {
+        var k = Keybindings.Create(null);
+        Assert.Equal("Ctrl+P", k.ShortcutFor("go-to-file"));
+        Assert.Equal("Ctrl+Tab", k.ShortcutFor("next-tab"));
+        Assert.Equal("Ctrl+Shift+Tab", k.ShortcutFor("prev-tab"));
+        var editor = k.ForEditor();
+        Assert.Contains((new DomChord(0x50, true, false, false), "go-to-file"), editor);
+        Assert.Contains((new DomChord(0x09, true, false, false), "next-tab"), editor);
+        Assert.Contains((new DomChord(0x09, true, true, false), "prev-tab"), editor);
+    }
 }

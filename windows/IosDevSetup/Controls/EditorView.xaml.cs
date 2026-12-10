@@ -114,6 +114,9 @@ public sealed partial class EditorView : UserControl
     /// <summary>A tab opened, closed, was selected, or its unsaved state changed.</summary>
     public event EventHandler? DocumentsChanged;
 
+    /// <summary>The cursor moved in the current tab (its Line and Column).</summary>
+    public event EventHandler? CursorChanged;
+
     /// <summary>A file was written from the editor.</summary>
     public event EventHandler<EditorDocument>? Saved;
 
@@ -575,6 +578,15 @@ public sealed partial class EditorView : UserControl
         OnSelected();
     }
 
+    /// <summary>Ctrl+Tab and Ctrl+Shift+Tab: the next or previous tab, around.</summary>
+    public void SelectNextTab(bool forward)
+    {
+        var count = Tabs.TabItems.Count;
+        if (count < 2) return;
+        var index = Math.Max(0, Tabs.SelectedIndex);
+        Tabs.SelectedIndex = (index + (forward ? 1 : count - 1)) % count;
+    }
+
     private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_selecting) OnSelected();
@@ -701,6 +713,7 @@ public sealed partial class EditorView : UserControl
             case EditorEvent.Cursor cursor when Find(cursor.Id) is { } doc:
                 doc.Line = cursor.Line;
                 doc.Column = cursor.Column;
+                if (ReferenceEquals(doc, Current)) CursorChanged?.Invoke(this, EventArgs.Empty);
                 break;
             case EditorEvent.FontSizeChanged zoom:
                 _fontSize = EditorProtocol.ClampFontSize(zoom.Size);

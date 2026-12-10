@@ -268,7 +268,11 @@ WebView2, for quick fixes; VS Code stays the editor for real sessions.
   `keyCode`), like the app's accelerators, so they work the same on every keyboard layout; AltGr,
   which types characters, is never taken as Ctrl+Alt. Ctrl+S saves; Ctrl+M toggles Monaco's "Tab moves
   focus" so keyboard users can leave the editor; F6 moves between the editor, the explorer and
-  the panel.
+  the panel; Ctrl+Tab and Ctrl+Shift+Tab go around the tabs.
+- Ctrl+P (Go to file) opens the palette's box over the project's files only, listed by path before
+  anything is typed; `Parsing/FileSearch.cs` ranks them by name like the palette, a camelCase hump
+  counting as a word start (`cv` finds `ContentView.swift`), and by path when the query has a `/`.
+  The page posts the cursor 150 ms after it settles; the status bar shows it as Ln and Col.
 - Without the WebView2 runtime (or if it fails to start) a notice says so and files open in the
   external editor. Of WebView2's process failures, only the browser or the page's renderer ending
   closes the editor; WebView2 restarts its GPU and utility processes by itself, and tabs stay.

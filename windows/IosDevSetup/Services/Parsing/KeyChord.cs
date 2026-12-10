@@ -106,6 +106,7 @@ public sealed class Keybindings
         ("Ctrl+5", "view:code"),
         ("Ctrl+S", "save"), ("Ctrl+Shift+S", "save-all"), ("Ctrl+W", "close-tab"), ("Alt+Shift+O", "open-external"),
         ("F6", "focus-next-area"),
+        ("Ctrl+P", "go-to-file"), ("Ctrl+Tab", "next-tab"), ("Ctrl+Shift+Tab", "prev-tab"),
     ];
 
     /// <summary>Commands the editor page handles itself rather than passing on.</summary>

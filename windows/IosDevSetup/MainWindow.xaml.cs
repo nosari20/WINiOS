@@ -114,6 +114,8 @@ public sealed partial class MainWindow : Window
             Settings.Save();
         };
         _code.DocumentsChanged += (_, _) => SaveTabs();
+        _code.DocumentsChanged += (_, _) => ShowCursor();
+        _code.CursorChanged += (_, _) => ShowCursor();
         _code.Saved += (_, doc) =>
         {
             // Saves made before a build or run don't start another one.
@@ -523,11 +525,20 @@ public sealed partial class MainWindow : Window
         };
         ApplyExplorer();
         FitDock();
+        ShowCursor();
         if (tag == "device" && !_appsListed && State.Status is { DeviceReady: true, LauncherInstalled: true })
         {
             _appsListed = true;
             _ = _device.RefreshAppsAsync();
         }
+    }
+
+    // The cursor of the Code view's current tab, in the status bar (Monaco's Ctrl+G goes to a line).
+    private void ShowCursor()
+    {
+        var doc = _view == "code" ? _code.Current : null;
+        StatusCursor.Visibility = doc != null ? Visibility.Visible : Visibility.Collapsed;
+        if (doc != null) StatusCursor.Text = $"Ln {doc.Line}, Col {doc.Column}";
     }
 
     // ------------------------------------------------------------------ state → UI
@@ -1025,6 +1036,9 @@ public sealed partial class MainWindow : Window
         new("view:code", "View: Code", "\uE943"),
         new("save", "File: Save", "\uE74E"),
         new("save-all", "File: Save all", ""),
+        new("go-to-file", "Go to file", ""),
+        new("next-tab", "File: Next tab", ""),
+        new("prev-tab", "File: Previous tab", ""),
         new("close-tab", "File: Close tab", ""),
         new("open-external", "File: Open in VS Code at the cursor", ""),
         new("focus-next-area", "View: Move to the next area (editor, explorer, panel)", ""),
@@ -1215,6 +1229,12 @@ public sealed partial class MainWindow : Window
                 if (_view == "code") await _code.OpenExternalAsync();
                 break;
             case "focus-next-area": FocusNextArea(); break;
+            case "go-to-file":
+                if (RequireProject()) OpenPalette(filesOnly: true);
+                break;
+            case "next-tab" or "prev-tab":
+                if (_view == "code") _code.SelectNextTab(forward: id == "next-tab");
+                break;
             case "close-tab":
                 if (_view == "code" && _code.Current is { } open) await _code.CloseTabAsync(open);
                 break;
@@ -1586,7 +1606,17 @@ public sealed partial class MainWindow : Window
         Root.XamlRoot != null && VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Any(p => p.Child is ContentDialog);
 
     // ------------------------------------------------------------------ command palette
-    private void OpenPalette() => PaletteFlyout.ShowAt(PaletteButton);
+    // Go to file (Ctrl+P): the same box, over the project's files only, listed before anything is typed.
+    // The mode is taken when the box opens: the toolbar button always opens the whole palette.
+    private bool _paletteFilesOnly, _filesOnlyRequested;
+
+    private void OpenPalette(bool filesOnly = false)
+    {
+        _filesOnlyRequested = filesOnly;
+        // Already open (Go to file chosen in it, or Ctrl+P there): switch it in place.
+        if (PaletteFlyout.IsOpen) PaletteFlyout_Opened(PaletteFlyout, EventArgs.Empty);
+        else PaletteFlyout.ShowAt(PaletteButton);
+    }
 
     // A search box over a list that is always shown (like VS Code's): type to filter, Up/Down to
     // choose, Enter or a click to run. Commands, recent projects and the project's files.
@@ -1595,7 +1625,10 @@ public sealed partial class MainWindow : Window
 
     private void PaletteFlyout_Opened(object sender, object e)
     {
+        _paletteFilesOnly = _filesOnlyRequested;
+        _filesOnlyRequested = false;
         PaletteBox.Text = "";
+        PaletteBox.PlaceholderText = _paletteFilesOnly ? "Type a file name (a folder too: core/count)" : "Type a command, a recent project or a file name";
         _projectFiles = null;
         FilterPalette();
         PaletteBox.Focus(FocusState.Programmatic);
@@ -1624,7 +1657,7 @@ public sealed partial class MainWindow : Window
             try
             {
                 foreach (var sub in Directory.EnumerateDirectories(dir))
-                    if (!skip.Contains(Path.GetFileName(sub))) pending.Push(sub);
+                    if (!skip.Contains(Path.GetFileName(sub)) && !ExplorerFilter.IsHidden(Path.GetFileName(sub), atRoot: dir == root)) pending.Push(sub);
                 files.AddRange(Directory.EnumerateFiles(dir));
             }
             catch { }
@@ -1635,6 +1668,16 @@ public sealed partial class MainWindow : Window
     private void FilterPalette()
     {
         var query = PaletteBox.Text.Trim();
+        if (_paletteFilesOnly && Ws.IsOpen)
+        {
+            _projectFiles ??= ListProjectFiles(Ws.Path);
+            _paletteItems = FileSearch.Rank(query, _projectFiles, Ws.Path)
+                .Select(file => new PaletteEntry { Title = Path.GetFileName(file), Detail = Path.GetRelativePath(Ws.Path, file), Glyph = "", Kind = "file", Key = file })
+                .ToList();
+            PaletteList.ItemsSource = _paletteItems;
+            if (_paletteItems.Count > 0) PaletteList.SelectedIndex = 0;
+            return;
+        }
         var recent = Settings.RecentCommands;
         var items = new List<PaletteEntry>();
         foreach (var entry in PaletteCandidates(withFiles: query.Length >= 2))
@@ -1679,6 +1722,11 @@ public sealed partial class MainWindow : Window
     {
         if (index < 0 || index >= _paletteItems.Count) return;
         var entry = _paletteItems[index];
+        if (entry is { Kind: "command", Key: "go-to-file" } && Ws.IsOpen)
+        {
+            OpenPalette(filesOnly: true);
+            return;
+        }
         PaletteFlyout.Hide();
         switch (entry.Kind)
         {
