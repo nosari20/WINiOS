@@ -60,6 +60,34 @@ public sealed class LocalPathTests : IDisposable
         Assert.False(LocalPath.IsSafe(Path.Combine(link, "Shared", "B.swift")));
     }
 
+    // Link targets as stored in the reparse point: only plain drive paths and real relative paths are
+    // followed; NT paths that can reach the network (Mup, GLOBALROOT, UNC) or anything unclear are refused.
+    [Theory]
+    [InlineData(@"\??\UNC\host\share")]
+    [InlineData(@"\??\GLOBALROOT\Device\Mup\host\share")]
+    [InlineData(@"\Device\Mup\host\share")]
+    [InlineData(@"\??\Volume{01234567-89ab-cdef-0123-456789abcdef}\x")]
+    [InlineData(@"\\?\UNC\host\share")]
+    [InlineData(@"\\?\GLOBALROOT\Device\Mup\host")]
+    [InlineData(@"\\.\pipe\x")]
+    [InlineData(@"\\host\share")]
+    [InlineData(@"//host/share")]
+    [InlineData(@"\x")]
+    [InlineData(@"C:x")]
+    [InlineData(@"x:stream")]
+    [InlineData("")]
+    public void Link_targets_that_could_leave_the_computer_are_refused(string target) =>
+        Assert.Null(LocalPath.ResolveLinkTarget(target, @"C:\Projects\Hello"));
+
+    [Theory]
+    [InlineData(@"\??\C:\Real", @"C:\Real")]
+    [InlineData(@"\\?\D:\Real\x", @"D:\Real\x")]
+    [InlineData(@"E:\Real", @"E:\Real")]
+    [InlineData(@"..\Real", @"C:\Projects\Real")]
+    [InlineData(@"Real\Sub", @"C:\Projects\Hello\Real\Sub")]
+    public void Drive_and_relative_link_targets_are_followed(string target, string expected) =>
+        Assert.Equal(expected, LocalPath.ResolveLinkTarget(target, @"C:\Projects\Hello"));
+
     private static bool TryLink(Action create)
     {
         try { create(); return true; }

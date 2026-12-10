@@ -55,14 +55,35 @@ public static class LocalPath
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
             if (target == null) continue;  // not a link (cloud file placeholder, deduplicated file...)
 
-            if (target.StartsWith(@"\??\UNC\", StringComparison.OrdinalIgnoreCase)) return false;
-            if (target.StartsWith(@"\??\", StringComparison.Ordinal)) target = target[4..];
-            var resolved = Path.IsPathRooted(target) ? target : Path.Combine(Path.GetDirectoryName(current)!, target);
+            if (ResolveLinkTarget(target, Path.GetDirectoryName(current)!) is not { } resolved) return false;
             var rest = string.Join('\\', parts[(i + 1)..]);
             return IsSafe(rest.Length > 0 ? Path.Combine(resolved, rest) : resolved, links + 1);
         }
         return true;
     }
+
+    /// <summary>
+    /// Where a link points, as a path to check next, or null when it can't be told safely. Only a drive path
+    /// (C:\..., also written \??\C:\... or \\?\C:\...) or a relative path without a root, drive or stream is
+    /// followed. Anything else is refused: NT paths such as \??\UNC\..., \Device\Mup\... or GLOBALROOT reach
+    /// other computers, and Windows reads targets differently from Path.
+    /// </summary>
+    public static string? ResolveLinkTarget(string target, string linkDirectory)
+    {
+        if (string.IsNullOrEmpty(target)) return null;
+        var t = target;
+        var prefixed = t.StartsWith(@"\??\", StringComparison.Ordinal) || t.StartsWith(@"\\?\", StringComparison.Ordinal);
+        if (prefixed) t = t[4..];
+        if (IsDrivePath(t)) return t;
+        if (prefixed) return null;
+        // Relative: no root ("\x", "\\host", "/x"), no drive ("C:x") and no stream ("x:y").
+        if (t[0] is '\\' or '/' || t.Contains(':')) return null;
+        try { return Path.GetFullPath(Path.Combine(linkDirectory, t)); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+
+    private static bool IsDrivePath(string path) =>
+        path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/';
 
     private static bool IsWslShare(string full)
     {
