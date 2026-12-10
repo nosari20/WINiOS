@@ -140,14 +140,22 @@ the command palette.
   starts the program with an argument list, never through a shell; without an editor a file opens
   in Notepad, because the path comes from build output and could name a program.
 - `Services/Workspace.cs` keeps the open project and the recent list (in `settings.json`).
+- `Services/AppSettings.cs` keeps `settings.json`. A save writes the whole file next to the old one
+  and swaps them, keeping the old one as `settings.json.bak`, so a crash or a full disk leaves a
+  whole file. A file that can't be read is copied to `settings.json.bad`; the `.bak` copy is used
+  if it can be, the defaults otherwise, and a notice says which at start-up.
 - The explorer (`Controls/ProjectExplorer`) reads folders when they are expanded and follows the
-  disk with a `FileSystemWatcher`, ignoring build output (`.build`, `xtool`) so a build doesn't
-  refresh it. With "Build when a Swift file is saved", a save starts a build after 700 ms.
+  disk with a `FileSystemWatcher`, ignoring build output so a build doesn't refresh it
+  (`Services/ExplorerFilter.cs`: `.build`, `.swiftpm`, `.git` anywhere; `xtool`, `Packages`,
+  `DerivedData`, `.bsp` only in the project folder, since a source folder deeper down may have one
+  of those names). With "Build when a Swift file is saved", a save starts a build after 700 ms.
 - `Services/ProjectConfig.cs` reads and writes what the Project page edits: `xtool.yml`, the
   Info.plist and entitlements it names (`Parsing/Plist.cs` reads and writes XML plists, keeping
   keys it doesn't know), and `Package.swift` (only the `.iOS(...)` platform line is changed;
   packages are read from it and `Package.resolved`). Paths in `xtool.yml` that leave the project
-  folder are refused.
+  folder are refused. Saving compares each file it would write with the text it read: if one
+  changed on disk since (in the Code view or another program), nothing is written and the page
+  offers to reload.
 - Capabilities (`Parsing/Capabilities.cs`) follow xtool's signing (XKit
   `DeveloperServicesCapability.swift` and `DeveloperServicesAddAppOperation.swift`): it registers
   the capabilities it knows on the App ID, removes the others from it, and with a free team signs
@@ -173,7 +181,11 @@ output. Linux has no UIKit or SwiftUI, so the new-project template puts the app'
 `ipa`, `clean`) the exe attaches to the calling console and sends `run<TAB>command<TAB>folder` to
 the window over a named pipe (`iOSDevSetup-<hash of the data folder>`, current user only); the
 window runs it like the toolbar would and streams each output line back (`L<TAB>line`), then the
-exit code (`E<TAB>code`: 0 succeeded, 1 failed, 2 not a project, 4 busy). Without a command, a
+exit code (`E<TAB>code`: 0 succeeded, 1 failed, 2 project not opened, 4 busy, 5 didn't run).
+A command that doesn't run (nothing to build yet, a file not saved) says why: the window's notice
+is sent as an output line too. Nothing waits on a dialog: a command started with the app waits
+for its first status check instead of refusing, `clean` doesn't ask, Run without a sign-in says
+to sign in at the window, and a project with unsaved tabs isn't closed for another. Without a command, a
 second start hands its folder to the running window (`open<TAB>folder`) and exits. `--paths wsl`
 prints `/mnt/c/...` paths for VS Code's problem matcher when VS Code runs in WSL.
 
