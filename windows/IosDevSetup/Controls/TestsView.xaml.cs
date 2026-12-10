@@ -224,7 +224,7 @@ public sealed partial class TestsView : UserControl
         if (results.Count == 0)
         {
             EmptyTitle.Text = _running ? (summary.BuildComplete ? "Running tests..." : "Building the tests...")
-                : summary.BuildFailed ? "The tests didn't build: see the Issues panel."
+                : summary.BuildFailed ? TestBuildHint.For(BuildService.Current.Issues.Snapshot()) ?? "The tests didn't build: see the Issues panel."
                 : summary.Crashed ? summary.CrashMessage ?? "The test process crashed."
                 : _started ? "No tests ran. Does the package have a test target (Tests/<Name>Tests)?"
                 : "No test results yet.";

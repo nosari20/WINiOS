@@ -330,7 +330,7 @@ public sealed partial class BuildService
             {
                 var (errors, _) = Issues.Counts();
                 SetResult(ResultKind.Error, errors > 0 ? $"Tests didn't build: {Plural(errors, "error")}" : "Tests failed",
-                    errors > 0 ? "See the Issues panel." : "See the Tests panel.");
+                    errors > 0 ? TestBuildHint.For(Issues.Snapshot()) ?? "See the Issues panel." : "See the Tests panel.");
             }
         }
         catch (Exception ex)

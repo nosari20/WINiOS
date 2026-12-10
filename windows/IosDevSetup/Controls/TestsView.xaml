@@ -72,7 +72,8 @@
             <TextBlock
                 x:Name="EmptyTitle"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="No test results yet." />
+                Text="No test results yet."
+                TextWrapping="Wrap" />
             <TextBlock
                 x:Name="EmptyText"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
