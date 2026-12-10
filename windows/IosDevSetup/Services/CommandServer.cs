@@ -83,7 +83,7 @@ public static class CommandServer
                 queue.TryEnqueue(window.BringToFront);
                 return;
             case "open" when parts.Length >= 2 && Directory.Exists(parts[1]):
-                queue.TryEnqueue(() => { window.BringToFront(); _ = window.OpenFromCommandLineAsync(parts[1]); });
+                queue.TryEnqueue(() => { window.BringToFront(); _ = window.OpenFromCommandLineAsync(parts[1], canAsk: true); });
                 return;
             case "run" when parts.Length >= 4 && CommandChannel.Commands.Contains(parts[1]):
                 break;
@@ -143,7 +143,12 @@ public static class CommandServer
 
         var (command, folder, wait) = (parts[1], parts[2], parts[3] == "1");
         var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnLine(string line) => Send("L", line);
+        string? last = null;
+        void OnLine(string line)
+        {
+            last = line;
+            Send("L", line);
+        }
         queue.TryEnqueue(async () =>
         {
             var build = BuildService.Current;
@@ -155,19 +160,23 @@ public static class CommandServer
                     done.TrySetResult(4);
                     return;
                 }
-                if (!await window.OpenFromCommandLineAsync(folder))
+                if (await window.OpenFromCommandLineAsync(folder) is { } problem)
                 {
-                    Send("L", $"{folder} isn't an xtool project (no Package.swift and xtool.yml).");
+                    Send("L", problem);
                     done.TrySetResult(2);
                     return;
                 }
                 build.Line += OnLine;
-                var command1 = command;
-                var task = window.RunCommandAsync(command1);
+                var finishes = build.Finishes;
+                // Notices (why it didn't run) come back as output lines; no dialog waits for an answer.
+                var task = window.RunFromCommandLineAsync(command, OnLine);
                 if (!wait) { done.TrySetResult(0); await task; return; }
                 await task;
-                if (build.ResultTitle is { } title) Send("L", title + (build.ResultMessage is { } m ? ": " + m : ""));
-                done.TrySetResult(command == "stop" || build.Phase == BuildPhase.Succeeded ? 0 : 1);
+                var ran = build.Finishes != finishes;
+                // The result, unless its notice just said it.
+                if (ran && build.ResultTitle is { } title && title + (build.ResultMessage is { } m ? ": " + m : "") is var result && result != last)
+                    Send("L", result);
+                done.TrySetResult(CommandChannel.ExitCode(command, ran, build.Phase == BuildPhase.Succeeded));
             }
             catch (Exception ex)
             {

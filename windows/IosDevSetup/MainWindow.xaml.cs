@@ -148,7 +148,13 @@ public sealed partial class MainWindow : Window
         CrashesPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", Output.Device);
 
         Build.Log = Output.To(Output.Build);
-        Build.SignIn = _ => AccountMenu.SignInAsync();
+        Build.SignIn = _ =>
+        {
+            // From the command line, no one may be at the window to sign in: say so instead of waiting.
+            if (_commandLine is not { } report) return AccountMenu.SignInAsync();
+            report("Sign in with your Apple ID in iOS Dev Setup (the account menu at the top right), then run this again.");
+            return Task.FromResult(false);
+        };
         Build.ConsoleLauncher = AppConsole.LaunchAsync;
         Build.Attach(DispatcherQueue);
         Build.Changed += (_, _) => UpdateBuildUi();
@@ -453,6 +459,7 @@ public sealed partial class MainWindow : Window
     /// <summary>A message above the view, with the buttons that act on it (or a link to the output that explains it).</summary>
     private void ShowNotice(InfoBarSeverity severity, string title, string message, string? channel, params Button[] actions)
     {
+        _commandLine?.Invoke(message.Length > 0 ? $"{title}: {message}" : title);
         NoticeBar.Severity = severity;
         NoticeBar.Title = title;
         NoticeBar.Message = message;
@@ -907,17 +914,22 @@ public sealed partial class MainWindow : Window
     public void BringToFront() => WindowChrome.BringToFront(Hwnd);
 
     /// <summary>
-    /// Makes <paramref name="folder"/> the open project, for the command line: true when it is one (or
-    /// already open). Doesn't ask anything; a running command keeps the current project.
+    /// Makes <paramref name="folder"/> the open project, for the command line: null when it is open, or
+    /// why it isn't. A running command keeps the current project, and so do unsaved tabs unless
+    /// <paramref name="canAsk"/> (someone is at the window to answer the question about them).
     /// </summary>
-    public async Task<bool> OpenFromCommandLineAsync(string folder)
+    public async Task<string?> OpenFromCommandLineAsync(string folder, bool canAsk = false)
     {
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        if (Ws.IsOpen && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Ws.Path)), folder, StringComparison.OrdinalIgnoreCase)) return true;
-        if (!File.Exists(Path.Combine(folder, "Package.swift")) || !File.Exists(Path.Combine(folder, "xtool.yml"))) return false;
-        if (Build.IsRunning) return false;
+        bool IsOpen() => Ws.IsOpen && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Ws.Path)), folder, StringComparison.OrdinalIgnoreCase);
+        if (IsOpen()) return null;
+        if (!File.Exists(Path.Combine(folder, "Package.swift")) || !File.Exists(Path.Combine(folder, "xtool.yml")))
+            return $"{folder} isn't an xtool project (no Package.swift and xtool.yml).";
+        if (Build.IsRunning) return $"iOS Dev Setup is busy ({Build.Command}) with another project.";
+        if (!canAsk && _code.HasUnsaved)
+            return "The Code view has unsaved changes in the project open now: save or close them in iOS Dev Setup first.";
         await OpenProjectAsync(folder);
-        return Ws.IsOpen;
+        return IsOpen() ? null : $"{folder} couldn't be opened.";
     }
 
     private async Task OpenProjectAsync(string folder)
@@ -1002,17 +1014,32 @@ public sealed partial class MainWindow : Window
         if ((sender as FrameworkElement)?.Tag is string id) await RunCommandAsync(id);
     }
 
-    /// <summary>Runs a command by id; the entry point for menus, buttons, shortcuts, the palette and the command line.</summary>
-    public async Task RunCommandAsync(string id)
+    // While a command from the command line runs: its notices are written there too.
+    private Action<string>? _commandLine;
+
+    /// <summary>Runs a command by id; the entry point for menus, buttons, shortcuts and the palette.</summary>
+    public Task RunCommandAsync(string id) => RunCommandAsync(id, null);
+
+    /// <summary>Runs a command for the command line: notices also go to <paramref name="report"/>, since no
+    /// one may be looking at the window, and nothing waits for an answer in a dialog.</summary>
+    public Task RunFromCommandLineAsync(string id, Action<string> report) => RunCommandAsync(id, report);
+
+    private async Task RunCommandAsync(string id, Action<string>? commandLine)
     {
+        var previous = _commandLine;
+        if (commandLine != null) _commandLine = commandLine;
         try
         {
-            await RunCommandCoreAsync(id);
+            await RunCommandCoreAsync(id, fromCommandLine: commandLine != null);
         }
         catch (Exception ex)
         {
             App.LogCrash(ex);
             ShowNotice(InfoBarSeverity.Error, "Something went wrong", ex.Message, null);
+        }
+        finally
+        {
+            if (commandLine != null) _commandLine = previous;
         }
     }
 
@@ -1037,7 +1064,7 @@ public sealed partial class MainWindow : Window
         return saved;
     }
 
-    private async Task RunCommandCoreAsync(string id)
+    private async Task RunCommandCoreAsync(string id, bool fromCommandLine)
     {
         if (id.StartsWith("view:", StringComparison.Ordinal)) { Navigate(id[5..]); return; }
         if (id is "run" or "build" or "ipa" or "test" && !await SaveBeforeCommandAsync()) return;
@@ -1052,7 +1079,8 @@ public sealed partial class MainWindow : Window
             case "stop": await Build.StopAsync(); break;
             case "clean":
                 if (!RequireProject() || !await RequireIdleAsync("clean")) return;
-                if (!await Ui.ConfirmAsync(Root.XamlRoot, "Clean build folder",
+                // Typed as a command, it is meant: the window may not even be in front to answer.
+                if (!fromCommandLine && !await Ui.ConfirmAsync(Root.XamlRoot, "Clean build folder",
                         "Deletes the project's .build and xtool folders. The next build compiles everything again.", "Clean")) return;
                 ShowDock("output", Output.Build);
                 await Build.CleanAsync();
@@ -1239,6 +1267,8 @@ public sealed partial class MainWindow : Window
         if (!Ws.IsOpen) { RequireProject(); return; }
         var verb = id switch { "run" => "run again", "ipa" => "export", "test" => "test", _ => "build again" };
         if (!await RequireIdleAsync(verb)) return;
+        // Just started, or checking: wait for the status rather than refuse (the command line starts the app and builds at once).
+        if (!Build.CanBuild && (State.Status == null || State.IsRefreshing)) await State.RefreshAsync();
         if (!Build.CanBuild)
         {
             var blockers = Build.Blockers();

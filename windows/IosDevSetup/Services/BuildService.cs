@@ -43,6 +43,8 @@ public sealed partial class BuildService
 
     public bool IsRunning => _cts != null;
     public BuildPhase Phase { get; private set; }
+    /// <summary>How many commands have finished (Finished raised): tells whether one ran at all.</summary>
+    public int Finishes { get; private set; }
     /// <summary>The command running or last run, e.g. "Build and run".</summary>
     public string? Command { get; private set; }
     /// <summary>The id of that command ("run", "build", ...).</summary>
@@ -283,6 +285,7 @@ public sealed partial class BuildService
         _cts = null;
         _project = null;
         Raise();
+        Finishes++;
         Finished?.Invoke(this, EventArgs.Empty);
         _ = State.RefreshAsync();
     }
@@ -355,6 +358,7 @@ public sealed partial class BuildService
                 Command = title;
                 CommandId = id;
                 Raise();
+                Finishes++;
                 Finished?.Invoke(this, EventArgs.Empty);
                 return;
             }

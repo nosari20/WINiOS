@@ -17,4 +17,11 @@ public static class CommandChannel
     /// <summary>One app per data folder (a test copy with IOSDEVSETUP_DATA is another app), per user.</summary>
     public static string PipeName { get; } = "iOSDevSetup-" + Convert.ToHexString(
         SHA256.HashData(Encoding.UTF8.GetBytes(AppSettings.DataDir.ToLowerInvariant())))[..16];
+
+    /// <summary>The exit code of a command run from the command line: 0 succeeded, 1 failed, 5 didn't run
+    /// (a notice, which the output repeats, says why). 2 (not a project), 3 (the app didn't start) and
+    /// 4 (busy) are answered before a command runs.</summary>
+    /// <param name="ran">The command ran to an end (success or failure) rather than being refused.</param>
+    public static int ExitCode(string command, bool ran, bool succeeded) =>
+        command == "stop" ? 0 : !ran ? 5 : succeeded ? 0 : 1;
 }
