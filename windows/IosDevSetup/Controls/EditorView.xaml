@@ -19,7 +19,18 @@
             IsAddTabButtonVisible="False"
             SelectionChanged="Tabs_SelectionChanged"
             TabCloseRequested="Tabs_TabCloseRequested"
-            TabWidthMode="SizeToContent" />
+            TabWidthMode="SizeToContent">
+            <TabView.TabStripFooter>
+                <Button
+                    x:Name="OpenExternalButton"
+                    Margin="8,0,8,0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Center"
+                    Click="OpenExternal_Click"
+                    Content="Open in VS Code"
+                    Visibility="Collapsed" />
+            </TabView.TabStripFooter>
+        </TabView>
 
         <InfoBar
             x:Name="Bar"

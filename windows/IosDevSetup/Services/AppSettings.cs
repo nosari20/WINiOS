@@ -29,6 +29,8 @@ public sealed class AppSettings
     public string EditorArgs { get; set; } = "";
     /// <summary>Where files open: "builtin" (the Code view) or "external" (the editor above).</summary>
     public string OpenFilesIn { get; set; } = "builtin";
+    /// <summary>Text size in the built-in editor (8 to 32); Ctrl+= and Ctrl+- change it there too.</summary>
+    public int EditorFontSize { get; set; } = 14;
     /// <summary>Show the device log, filtered to the app, once Run has opened it.</summary>
     public bool LogOnRun { get; set; } = true;
 

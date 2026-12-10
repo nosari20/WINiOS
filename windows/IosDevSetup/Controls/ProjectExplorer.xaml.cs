@@ -53,6 +53,10 @@ public sealed partial class ProjectExplorer : UserControl
     }
 
     // ------------------------------------------------------------------ loading
+    /// <summary>Puts the keyboard focus in the file tree (F6).</summary>
+    public bool FocusTree() =>
+        Tree.Visibility == Visibility.Visible ? Tree.Focus(FocusState.Keyboard) : EditorButton.Focus(FocusState.Keyboard);
+
     private void Load()
     {
         var ws = Workspace.Current;

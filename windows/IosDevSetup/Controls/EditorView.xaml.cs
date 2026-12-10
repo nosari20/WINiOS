@@ -35,7 +35,12 @@ public sealed partial class EditorView : UserControl
         _bridge.Received += OnReceived;
         _bridge.Failed += (_, _) => OnStopped();
         ActualThemeChanged += (_, _) => { if (_start != null) _bridge.Post(EditorProtocol.Theme(ThemeName)); };
-        Loaded += (_, _) => { if (Current is { InPage: false } doc) Load(doc, 0, 0); };
+        Loaded += (_, _) =>
+        {
+            // Out of the window (another view shown), the view misses theme changes: catch up.
+            if (_start != null) _bridge.Post(EditorProtocol.Theme(ThemeName));
+            if (Current is { InPage: false } doc) Load(doc, 0, 0);
+        };
         ShowEmpty();
     }
 
@@ -51,7 +56,52 @@ public sealed partial class EditorView : UserControl
     public bool HasUnsaved => _docs.Any(d => d.IsDirty);
 
     /// <summary>The app's shortcuts, passed on from the page while it has the focus.</summary>
-    public IReadOnlyList<(DomChord Chord, string Command)> Keys { get; set; } = [];
+    public IReadOnlyList<(DomChord Chord, string Command)> Keys
+    {
+        get => _keys;
+        set
+        {
+            _keys = value;
+            if (_start != null) _bridge.Post(EditorProtocol.Keys(value));
+        }
+    }
+    private IReadOnlyList<(DomChord Chord, string Command)> _keys = [];
+
+    /// <summary>The editor's text size (Settings, or zoomed in the editor).</summary>
+    public int EditorFontSize
+    {
+        get => _fontSize;
+        set
+        {
+            value = EditorProtocol.ClampFontSize(value);
+            if (value == _fontSize) return;
+            _fontSize = value;
+            if (_start != null) _bridge.Post(EditorProtocol.FontSize(value));
+        }
+    }
+    private int _fontSize = EditorProtocol.DefaultFontSize;
+
+    /// <summary>Compact mode: a lower tab strip.</summary>
+    public bool Compact
+    {
+        get => _compact;
+        set
+        {
+            _compact = value;
+            Tabs.Height = value ? 32 : double.NaN;
+        }
+    }
+    private bool _compact;
+
+    /// <summary>The shortcut shown on "Open in VS Code".</summary>
+    public string? OpenExternalShortcut
+    {
+        set => ToolTipService.SetToolTip(OpenExternalButton,
+            "Open this file in VS Code at the cursor" + (value is { Length: > 0 } ? $" ({value})" : ""));
+    }
+
+    /// <summary>The user zoomed in the editor (Ctrl+= / Ctrl+-): the new size, to keep.</summary>
+    public event EventHandler<int>? Zoomed;
 
     /// <summary>Where to show the "Save changes?" dialog (the window's root, even when this view is hidden).</summary>
     public Func<XamlRoot?>? DialogRoot { get; set; }
@@ -233,8 +283,9 @@ public sealed partial class EditorView : UserControl
     {
         View.Visibility = Visibility.Visible;
         EmptyText.Visibility = Visibility.Collapsed;
+        OpenExternalButton.Visibility = Visibility.Visible;
         if (_start != null) return;
-        _bridge.Post(EditorProtocol.Init(ThemeName, 14, Keys));
+        _bridge.Post(EditorProtocol.Init(ThemeName, EditorFontSize, Keys));
         _start = StartAsync();
     }
 
@@ -471,8 +522,30 @@ public sealed partial class EditorView : UserControl
     {
         View.Visibility = Visibility.Collapsed;
         EmptyText.Visibility = Visibility.Visible;
+        OpenExternalButton.Visibility = Visibility.Collapsed;
         Bar.IsOpen = false;
     }
+
+    // ------------------------------------------------------------------ focus and hand-off
+
+    /// <summary>Puts the caret in the editor (F6, or after opening a file).</summary>
+    public void FocusEditor()
+    {
+        if (_start == null || Current == null) return;
+        _bridge.Focus();
+        _bridge.Post(EditorProtocol.Focus());
+    }
+
+    /// <summary>Opens the current file in VS Code (the editor set in Settings) at the cursor, saving it first.</summary>
+    public async Task OpenExternalAsync()
+    {
+        if (Current is not { } doc) return;
+        if (doc.IsDirty && !await SaveAsync(doc)) return;  // the save said why
+        if (!EditorLauncher.OpenExternal(doc.Path, doc.Line, doc.Column))
+            Notice?.Invoke(this, ($"Couldn't open {doc.FileName} in VS Code", "Check the code editor in Settings."));
+    }
+
+    private void OpenExternal_Click(object sender, RoutedEventArgs e) => _ = OpenExternalAsync();
 
     private async void Tabs_TabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
     {
@@ -583,6 +656,7 @@ public sealed partial class EditorView : UserControl
         if (doc.Format.MixedLineEndings)
             tip += $"\nMixed line endings: saving writes {(doc.Format.LineEnding == "\r\n" ? "CRLF" : "LF")} everywhere.";
         ToolTipService.SetToolTip(tab, tip);
+        AutomationProperties.SetHelpText(tab, tip);  // screen readers get the path and the reason too
     }
 
     // ------------------------------------------------------------------ page events
@@ -615,6 +689,10 @@ public sealed partial class EditorView : UserControl
             case EditorEvent.Cursor cursor when Find(cursor.Id) is { } doc:
                 doc.Line = cursor.Line;
                 doc.Column = cursor.Column;
+                break;
+            case EditorEvent.FontSizeChanged zoom:
+                _fontSize = EditorProtocol.ClampFontSize(zoom.Size);
+                Zoomed?.Invoke(this, _fontSize);
                 break;
         }
     }

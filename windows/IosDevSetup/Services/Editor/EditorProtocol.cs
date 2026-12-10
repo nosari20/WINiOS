@@ -32,10 +32,22 @@ public static class EditorProtocol
 {
     private const int MaxMessageChars = 8 * 1024 * 1024;
 
+    public const int DefaultFontSize = 14, MinFontSize = 8, MaxFontSize = 32;
+
+    public static int ClampFontSize(int size) => Math.Clamp(size, MinFontSize, MaxFontSize);
+
     public static string Init(string theme, int fontSize, IReadOnlyList<(DomChord Chord, string Command)> keys) => Write("init", w =>
     {
         w.WriteString("theme", theme);
         w.WriteNumber("fontSize", fontSize);
+        WriteKeys(w, keys);
+    });
+
+    /// <summary>The app's shortcuts changed (keybindings.json): the page passes these to the app from now on.</summary>
+    public static string Keys(IReadOnlyList<(DomChord Chord, string Command)> keys) => Write("keys", w => WriteKeys(w, keys));
+
+    private static void WriteKeys(Utf8JsonWriter w, IReadOnlyList<(DomChord Chord, string Command)> keys)
+    {
         w.WriteStartArray("keys");
         foreach (var (chord, command) in keys)
         {
@@ -49,7 +61,7 @@ public static class EditorProtocol
             w.WriteEndObject();
         }
         w.WriteEndArray();
-    });
+    }
 
     public static string Open(string id, string text, string language, bool readOnly, int line, int column) => Write("open", w =>
     {
@@ -104,6 +116,9 @@ public static class EditorProtocol
     public static string Theme(string theme) => Write("theme", w => w.WriteString("theme", theme));
 
     public static string FontSize(int size) => Write("fontSize", w => w.WriteNumber("size", size));
+
+    /// <summary>Put the caret back in the editor (after the app moved the focus to the page).</summary>
+    public static string Focus() => Write("focus", _ => { });
 
     /// <summary>Show the tab's text side by side with the file's text on disk.</summary>
     public static string Compare(string id, string diskText) => Write("compare", w =>

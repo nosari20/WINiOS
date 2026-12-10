@@ -81,6 +81,7 @@ public sealed partial class SettingsPage : Page
         BuildOnSaveSwitch.IsOn = Settings.BuildOnSave;
         NotificationsSwitch.IsOn = Settings.Notifications;
         CompactSwitch.IsOn = Settings.Compact;
+        EditorFontSizeBox.Value = Services.EditorProtocol.ClampFontSize(Settings.EditorFontSize);
         Select(ThemeBox, Settings.Theme);
         Select(VsCodeModeBox, Settings.VsCodeMode);
         UpdateVsCodeMode();
@@ -124,6 +125,18 @@ public sealed partial class SettingsPage : Page
     {
         if (_loading) return;
         Save(s => s.Compact = CompactSwitch.IsOn);
+        AppearanceChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void EditorFontSize_Changed(NumberBox sender, NumberBoxValueChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (double.IsNaN(e.NewValue))
+        {
+            sender.Value = Services.EditorProtocol.ClampFontSize(Settings.EditorFontSize);  // emptied: back to the size in use
+            return;
+        }
+        Save(s => s.EditorFontSize = Services.EditorProtocol.ClampFontSize((int)Math.Round(e.NewValue)));
         AppearanceChanged?.Invoke(this, EventArgs.Empty);
     }
 

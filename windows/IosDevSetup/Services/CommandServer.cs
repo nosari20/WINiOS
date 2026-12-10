@@ -115,6 +115,15 @@ public static class CommandServer
                 Send("E", "0");
                 return;
             }
+            // Which area and element have the keyboard focus (F6 checks).
+            case "editor-focused" when Environment.GetEnvironmentVariable("IOSDEVSETUP_EDITOR_TEST") == "1":
+            {
+                var answer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                queue.TryEnqueue(() => answer.TrySetResult(window.DescribeFocus()));
+                Send("L", await answer.Task);
+                Send("E", "0");
+                return;
+            }
             // Opens a file the way the Issues panel does (file, line, column), without the mouse.
             case "editor-open" when parts.Length >= 4 && Environment.GetEnvironmentVariable("IOSDEVSETUP_EDITOR_TEST") == "1":
             {

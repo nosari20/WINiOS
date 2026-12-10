@@ -231,6 +231,29 @@
                                 AutomationProperties.Name="Compact"
                                 Toggled="Compact_Toggled" />
                         </Grid>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Editor font size" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="Text size in the Code view, 8 to 32. Ctrl+= and Ctrl+- change it there too." />
+                            </StackPanel>
+                            <NumberBox
+                                x:Name="EditorFontSizeBox"
+                                Grid.Column="1"
+                                MinWidth="120"
+                                AutomationProperties.Name="Editor font size"
+                                Maximum="32"
+                                Minimum="8"
+                                SmallChange="1"
+                                SpinButtonPlacementMode="Inline"
+                                ValueChanged="EditorFontSize_Changed" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 

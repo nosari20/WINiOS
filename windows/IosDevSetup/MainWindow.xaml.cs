@@ -108,6 +108,11 @@ public sealed partial class MainWindow : Window
             ShowNotice(InfoBarSeverity.Warning, notice.Title, notice.Message, null);
         };
         _code.DialogRoot = () => Root.XamlRoot;
+        _code.Zoomed += (_, size) =>
+        {
+            Settings.EditorFontSize = size;
+            Settings.Save();
+        };
         _code.DocumentsChanged += (_, _) => SaveTabs();
         _code.Saved += (_, doc) =>
         {
@@ -274,6 +279,8 @@ public sealed partial class MainWindow : Window
         var existing = merged.FirstOrDefault(d => d.Source?.OriginalString == density);
         if (compact && existing == null) merged.Add(new ResourceDictionary { Source = new Uri(density) });
         else if (!compact && existing != null) merged.Remove(existing);
+        _code.Compact = compact;
+        _code.EditorFontSize = Settings.EditorFontSize;
     }
 
     // ------------------------------------------------------------------ layout
@@ -954,6 +961,11 @@ public sealed partial class MainWindow : Window
         new("view:device", "View: Device and apps", ""),
         new("view:environment", "View: Environment", ""),
         new("view:code", "View: Code", "\uE943"),
+        new("save", "File: Save", "\uE74E"),
+        new("save-all", "File: Save all", ""),
+        new("close-tab", "File: Close tab", ""),
+        new("open-external", "File: Open in VS Code at the cursor", ""),
+        new("focus-next-area", "View: Move to the next area (editor, explorer, panel)", ""),
         new("view:settings", "View: Settings", ""),
         new("toggle-explorer", "View: Show or hide the explorer", ""),
         new("toggle-panel", "View: Show or hide the panel", ""),
@@ -1116,10 +1128,41 @@ public sealed partial class MainWindow : Window
                 if (_code.Current is { } current) await _code.SaveAsync(current);
                 break;
             case "save-all": await _code.SaveAllAsync(); break;
+            case "open-external":
+                if (_view == "code") await _code.OpenExternalAsync();
+                break;
+            case "focus-next-area": FocusNextArea(); break;
             case "close-tab":
                 if (_view == "code" && _code.Current is { } open) await _code.CloseTabAsync(open);
                 break;
         }
+    }
+
+    /// <summary>F6: the editor, the explorer, the panel, and around (those shown).</summary>
+    private void FocusNextArea()
+    {
+        var areas = new List<(UIElement Area, Action Focus)>();
+        if (_view == "code" && _code.Current != null) areas.Add((_code, _code.FocusEditor));
+        if (Explorer.Visibility == Visibility.Visible) areas.Add((Explorer, () => Explorer.FocusTree()));
+        if (Dock.Visibility == Visibility.Visible) areas.Add((Dock, FocusPanel));
+        if (areas.Count == 0) return;
+        var focused = Root.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
+        var at = areas.FindIndex(a => IsWithin(focused, a.Area));
+        areas[(at + 1) % areas.Count].Focus();
+    }
+
+    private void FocusPanel()
+    {
+        var visible = DockContent.Children.OfType<UIElement>().FirstOrDefault(c => c.Visibility == Visibility.Visible);
+        if (visible != null && FocusManager.FindFirstFocusableElement(visible) is UIElement first && first.Focus(FocusState.Keyboard)) return;
+        DockTabs.Focus(FocusState.Keyboard);
+    }
+
+    private static bool IsWithin(DependencyObject? element, DependencyObject area)
+    {
+        for (var e = element; e != null; e = VisualTreeHelper.GetParent(e))
+            if (ReferenceEquals(e, area)) return true;
+        return false;
     }
 
     /// <summary>The build's issues and the tests' failures, as squiggles in the editor.</summary>
@@ -1152,6 +1195,15 @@ public sealed partial class MainWindow : Window
 #if DEBUG
     /// <summary>Runs script in the editor page: checks only (CommandServer's editor-eval, IOSDEVSETUP_EDITOR_TEST=1).</summary>
     public Task<string> EvalInEditorAsync(string script) => _code.EvalAsync(script);
+
+    /// <summary>Which area has the keyboard focus, and the element (checks only).</summary>
+    public string DescribeFocus()
+    {
+        var focused = Root.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
+        var area = IsWithin(focused, _code) ? "editor" : IsWithin(focused, Explorer) ? "explorer" : IsWithin(focused, Dock) ? "panel" : "other";
+        var name = focused is FrameworkElement fe ? fe.GetType().Name + (fe.Name.Length > 0 ? "#" + fe.Name : "") : focused?.GetType().Name ?? "none";
+        return area + " " + name;
+    }
 #endif
 
     private bool RequireProject()
@@ -1400,6 +1452,8 @@ public sealed partial class MainWindow : Window
         }
         catch { }
         _keys = Keybindings.Create(json);
+        _code.Keys = _keys.ForEditor();
+        _code.OpenExternalShortcut = _keys.ShortcutFor("open-external");
         if (_keys.Problems.Count > 0)
             ShowNotice(InfoBarSeverity.Warning, "Some keyboard shortcuts were skipped", string.Join(" ", _keys.Problems.Take(3)), null);
     }

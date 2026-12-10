@@ -38,6 +38,30 @@ public class EditorProtocolTests
     }
 
     [Fact]
+    public void Keys_message_replaces_the_keys()
+    {
+        using var doc = JsonDocument.Parse(EditorProtocol.Keys([(new DomChord(null, "F5", false, false, false), "run")]));
+        var root = doc.RootElement;
+        Assert.Equal("keys", root.GetProperty("type").GetString());
+        var key = root.GetProperty("keys")[0];
+        Assert.Equal("F5", key.GetProperty("code").GetString());
+        Assert.Equal("run", key.GetProperty("command").GetString());
+    }
+
+    [Fact]
+    public void Focus_message_has_only_its_type() =>
+        Assert.Equal("{\"type\":\"focus\"}", EditorProtocol.Focus());
+
+    [Theory]
+    [InlineData(4, 8)]
+    [InlineData(8, 8)]
+    [InlineData(14, 14)]
+    [InlineData(32, 32)]
+    [InlineData(40, 32)]
+    public void Font_size_stays_between_8_and_32(int asked, int used) =>
+        Assert.Equal(used, EditorProtocol.ClampFontSize(asked));
+
+    [Fact]
     public void Other_host_messages_carry_their_fields()
     {
         using var markers = JsonDocument.Parse(EditorProtocol.Markers("2", [new EditorMarker(8, 16, 43, 0, "no member")]));

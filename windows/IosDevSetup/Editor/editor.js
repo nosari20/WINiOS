@@ -92,6 +92,11 @@
         document.body.classList.toggle('dark', theme === 'vs-dark');
         break;
       case 'fontSize': setFontSize(message.size); break;
+      case 'keys': keys = Array.isArray(message.keys) ? message.keys : []; break;
+      case 'focus':
+        if (compare) compare.diffEditor.getModifiedEditor().focus();
+        else if (editor) editor.focus();
+        break;
       case 'compare': openCompare(message.id, message.diskText); break;
       case 'requestTexts': texts(message.requestId, message.ids); break;
     }
