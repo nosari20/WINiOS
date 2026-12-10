@@ -80,7 +80,7 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
 | ![The Environment checklist: WSL, build tools, Apple Mobile Device Support, the Xcode download, the iOS SDK and the Apple ID, each marked done](docs/images/environment.png) | ![The project's Info and permissions tab: orientation checkboxes for iPhone and iPad, permission texts and URL schemes](docs/images/project-settings.png) |
 | **Environment**: the one-time setup as a checklist | **Project settings**: orientations, permissions, URL schemes, without plists |
 
-![The Code view after a failed build: two tabs, one with unsaved changes, the line with the error underlined in red, and the Issues panel below with the same error](docs/images/quick-edit.png)
+![The Code view after a failed build: two tabs, one with unsaved changes, the line with the error underlined in red, the cursor's line and column in the status bar, and the Issues panel below with the same error](docs/images/quick-edit.png)
 
 ## Requirements
 
