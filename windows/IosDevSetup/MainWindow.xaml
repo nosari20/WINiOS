@@ -87,6 +87,25 @@
                         Text="Close project" />
                     <MenuFlyoutSeparator />
                     <MenuFlyoutItem
+                        AccessKey="S"
+                        Click="Command_Click"
+                        Tag="save"
+                        Text="Save">
+                        <MenuFlyoutItem.Icon>
+                            <FontIcon Glyph="&#xE74E;" />
+                        </MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem
+                        AccessKey="L"
+                        Click="Command_Click"
+                        Tag="save-all"
+                        Text="Save all" />
+                    <MenuFlyoutItem
+                        Click="Command_Click"
+                        Tag="close-tab"
+                        Text="Close tab" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem
                         x:Name="EditorMenuItem"
                         AccessKey="E"
                         Click="Command_Click"

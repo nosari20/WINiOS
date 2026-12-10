@@ -34,6 +34,10 @@ public sealed partial class MainWindow : Window
     private readonly ScreenPage _screen = new();
     private readonly SettingsPage _settings = new();
     private readonly EditorView _code = new();
+    private bool _closeConfirmed;           // the user said what to do with unsaved editor changes
+    private bool _savingBeforeCommand;      // editor saves made by Build/Run don't trigger build-on-save
+    private bool _keepTabState = true;      // off while tabs close for a project switch
+    private string? _lastEditorProblem;
     private Window? _screenWindow;
 
     private readonly Dictionary<string, ConsoleView> _consoles = [];
@@ -98,8 +102,28 @@ public sealed partial class MainWindow : Window
             return true;
         };
         _code.CommandRequested += (_, id) => _ = RunCommandAsync(id);
-        _code.Notice += (_, notice) => ShowNotice(InfoBarSeverity.Warning, notice.Title, notice.Message, null);
+        _code.Notice += (_, notice) =>
+        {
+            _lastEditorProblem = notice.Message;
+            ShowNotice(InfoBarSeverity.Warning, notice.Title, notice.Message, null);
+        };
+        _code.DialogRoot = () => Root.XamlRoot;
+        _code.DocumentsChanged += (_, _) => SaveTabs();
+        _code.Saved += (_, doc) =>
+        {
+            // Saves made before a build or run don't start another one.
+            if (_savingBeforeCommand || !Settings.BuildOnSave || !doc.Path.EndsWith(".swift", StringComparison.OrdinalIgnoreCase)) return;
+            if (!Build.IsRunning && Build.CanBuild) _ = RunCommandAsync("build");
+        };
         _settings.EditorRuntimeMissing = () => _code.RuntimeMissing;
+        AppWindow.Closing += async (_, args) =>
+        {
+            if (_closeConfirmed || !_code.HasUnsaved) return;
+            args.Cancel = true;
+            if (!await _code.ConfirmUnsavedAsync()) return;
+            _closeConfirmed = true;
+            Close();
+        };
         DeviceMenu.Navigate = Navigate;
         DeviceMenu.Failed += (title, message) => ShowNotice(InfoBarSeverity.Error, title, message, Output.Device);
         AccountMenu.Navigate = Navigate;
@@ -138,6 +162,7 @@ public sealed partial class MainWindow : Window
         };
 
         Ws.Init();
+        if (Ws.IsOpen) _code.Restore(Settings.For(Ws.Path).OpenFiles);
         Ws.Changed += (_, _) => { UpdateProjectUi(); DeviceLog.ProjectChanged(); _ = UpdateGitAsync(); };
         State.StatusChanged += (_, _) => OnStatus();
         State.RefreshingChanged += (_, _) =>
@@ -171,6 +196,7 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            SaveTabs();
             SavePlacement();
             Build.Stop();
             DeviceLog.Stop();
@@ -328,7 +354,7 @@ public sealed partial class MainWindow : Window
     {
         Settings.ExplorerVisible = !Settings.ExplorerVisible;
         Settings.Save();
-        if (Settings.ExplorerVisible && _view != "project") Navigate("project");
+        if (Settings.ExplorerVisible && _view is not ("project" or "code")) Navigate("project");
         ApplyExplorer();
     }
 
@@ -890,10 +916,12 @@ public sealed partial class MainWindow : Window
             ShowNotice(InfoBarSeverity.Warning, "Folder not found", folder, null);
             return;
         }
+        if (!await CloseTabsAsync()) return;
         NoticeBar.IsOpen = false;
         Build.Issues.Clear();
         TestsPanel.Clear();
         await Ws.OpenAsync(folder);
+        _code.Restore(Settings.For(Ws.Path).OpenFiles);
         Navigate("project");
     }
 
@@ -969,6 +997,27 @@ public sealed partial class MainWindow : Window
     private async Task RunCommandCoreAsync(string id)
     {
         if (id.StartsWith("view:", StringComparison.Ordinal)) { Navigate(id[5..]); return; }
+        if (id is "run" or "build" or "ipa" or "test")
+        {
+            // What's built is what's on screen: save the editor's tabs first.
+            _lastEditorProblem = null;
+            _savingBeforeCommand = true;
+            bool saved;
+            try
+            {
+                saved = await _code.SaveAllAsync();
+            }
+            finally
+            {
+                _savingBeforeCommand = false;
+            }
+            if (!saved)
+            {
+                ShowNotice(InfoBarSeverity.Warning, "Not saved", (_lastEditorProblem is { } problem ? problem + " " : "") +
+                    "Fix the save problem, then try again.", null);
+                return;
+            }
+        }
         switch (id)
         {
             case "run":
@@ -1003,6 +1052,7 @@ public sealed partial class MainWindow : Window
             case "open-folder": await OpenFolderAsync(); break;
             case "close-project":
                 if (!await RequireIdleAsync("close the project")) return;
+                if (!await CloseTabsAsync()) return;
                 Build.Issues.Clear();
                 TestsPanel.Clear();
                 await Ws.CloseAsync();
@@ -1050,7 +1100,46 @@ public sealed partial class MainWindow : Window
                 Ui.Open(AppSettings.DataDir);
                 break;
             case "about": await ShowAboutAsync(); break;
-            case "exit": Close(); break;
+            case "exit":
+                // Close() doesn't raise AppWindow.Closing: ask here.
+                if (!_code.HasUnsaved || await _code.ConfirmUnsavedAsync())
+                {
+                    _closeConfirmed = true;
+                    Close();
+                }
+                break;
+
+            case "save":
+                if (_code.Current is { } current) await _code.SaveAsync(current);
+                break;
+            case "save-all": await _code.SaveAllAsync(); break;
+            case "close-tab":
+                if (_view == "code" && _code.Current is { } open) await _code.CloseTabAsync(open);
+                break;
+        }
+    }
+
+    /// <summary>Remembers the project's open tabs for its next opening.</summary>
+    private void SaveTabs()
+    {
+        if (!_keepTabState || !Ws.IsOpen) return;
+        Settings.For(Ws.Path).OpenFiles = _code.TabState().ToList();
+        Settings.Save();
+    }
+
+    /// <summary>Closes the editor's tabs before another project opens (asking about changes), keeping
+    /// them in the project's settings. False when cancelled.</summary>
+    private async Task<bool> CloseTabsAsync()
+    {
+        SaveTabs();
+        _keepTabState = false;
+        try
+        {
+            return await _code.CloseAllAsync();
+        }
+        finally
+        {
+            _keepTabState = true;
         }
     }
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using IosDevSetup.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
 namespace IosDevSetup.Controls;
@@ -9,15 +10,20 @@ namespace IosDevSetup.Controls;
 /// <summary>
 /// The Code view: open files as tabs over one Monaco editor in a WebView2. Project files are editable; build
 /// output and files elsewhere open read-only; what the editor can't show goes to the external editor.
-/// WebView2 and Monaco start with the first file, not before.
+/// WebView2 and Monaco start with the first file shown, not before. Unsaved changes are never dropped
+/// without asking.
 /// </summary>
 public sealed partial class EditorView : UserControl
 {
+    private static readonly TimeSpan PageTimeout = TimeSpan.FromSeconds(5);
+
     private readonly EditorBridge _bridge;
+    private readonly PendingRequests _requests = new();
     private readonly List<EditorDocument> _docs = [];
     private int _nextId;
     private Task<bool>? _start;
     private bool _selecting;
+    private bool _asking;
 
     public EditorView()
     {
@@ -26,6 +32,7 @@ public sealed partial class EditorView : UserControl
         _bridge.Received += OnReceived;
         _bridge.Failed += (_, _) => OnStopped();
         ActualThemeChanged += (_, _) => { if (_start != null) _bridge.Post(EditorProtocol.Theme(ThemeName)); };
+        Loaded += (_, _) => { if (Current is { InPage: false } doc) Load(doc, 0, 0); };
         ShowEmpty();
     }
 
@@ -37,8 +44,14 @@ public sealed partial class EditorView : UserControl
 
     public IReadOnlyList<EditorDocument> Documents => _docs;
 
+    /// <summary>Some tab has changes that aren't saved.</summary>
+    public bool HasUnsaved => _docs.Any(d => d.IsDirty);
+
     /// <summary>The app's shortcuts, passed on from the page while it has the focus.</summary>
     public IReadOnlyList<(DomChord Chord, string Command)> Keys { get; set; } = [];
+
+    /// <summary>Where to show the "Save changes?" dialog (the window's root, even when this view is hidden).</summary>
+    public Func<XamlRoot?>? DialogRoot { get; set; }
 
     /// <summary>An app shortcut pressed in the editor: the command to run.</summary>
     public event EventHandler<string>? CommandRequested;
@@ -46,9 +59,14 @@ public sealed partial class EditorView : UserControl
     /// <summary>A tab opened, closed, was selected, or its unsaved state changed.</summary>
     public event EventHandler? DocumentsChanged;
 
+    /// <summary>A file was written from the editor.</summary>
+    public event EventHandler<EditorDocument>? Saved;
+
     public event EventHandler<(string Title, string Message)>? Notice;
 
     private string ThemeName => ActualTheme == ElementTheme.Dark ? "vs-dark" : "vs";
+
+    // ------------------------------------------------------------------ opening
 
     /// <summary>
     /// Shows a file at a line (1-based; 0 keeps the tab's place). Decides at once: false means the built-in
@@ -70,37 +88,65 @@ public sealed partial class EditorView : UserControl
         if (_docs.FirstOrDefault(d => d.Key == key) is { } open)
         {
             Select(open);
-            if (line > 0) _bridge.Post(EditorProtocol.Show(open.Id, line, column));
+            if (!open.InPage) Load(open, line, column);
+            else if (line > 0) _bridge.Post(EditorProtocol.Show(open.Id, line, column));
             _bridge.Focus();
             return true;
         }
 
-        var decision = EditorPolicy.Decide(path, Workspace.Current.IsOpen ? Workspace.Current.Path : null);
-        if (decision.Mode is OpenMode.Refused or OpenMode.External) return false;
-        TextFileContent? content;
-        try
-        {
-            if (!File.Exists(path) || !TextFile.TryRead(path, out content, out _)) return false;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-
-        var doc = new EditorDocument((++_nextId).ToString(CultureInfo.InvariantCulture), path, content!, decision)
-        {
-            Line = Math.Max(line, 1),
-            Column = Math.Max(column, 1),
-        };
-        _docs.Add(doc);
-        EnsureStarted();
-        _bridge.Post(EditorProtocol.Open(doc.Id, content!.Text, EditorProtocol.LanguageFor(path), doc.IsReadOnly, line, column));
-        var tab = new TabViewItem { Tag = doc };
-        UpdateHeader(doc, tab);
-        Tabs.TabItems.Add(tab);
+        if (Create(path) is not { } doc) return false;
+        AddTab(doc);
+        Load(doc, line, column);
         Select(doc);
         _bridge.Focus();
         return true;
+    }
+
+    /// <summary>A document for a file the editor can show, or null.</summary>
+    private EditorDocument? Create(string path)
+    {
+        var decision = EditorPolicy.Decide(path, Workspace.Current.IsOpen ? Workspace.Current.Path : null);
+        if (decision.Mode is OpenMode.Refused or OpenMode.External) return null;
+        if (Read(path) is not { } content) return null;
+        return new EditorDocument((++_nextId).ToString(CultureInfo.InvariantCulture), path, content, decision);
+    }
+
+    private static TextFileContent? Read(string path)
+    {
+        try
+        {
+            return File.Exists(path) && TextFile.TryRead(path, out var content, out _) ? content : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private void AddTab(EditorDocument doc)
+    {
+        _docs.Add(doc);
+        var tab = new TabViewItem { Tag = doc };
+        UpdateHeader(doc, tab);
+        Tabs.TabItems.Add(tab);
+    }
+
+    /// <summary>Puts a document's text in the page (read again now: a restored tab may be old).</summary>
+    private void Load(EditorDocument doc, int line, int column)
+    {
+        if (Read(doc.Path) is not { } content)
+        {
+            Close(doc);
+            Notice?.Invoke(this, ($"Couldn't open {doc.FileName}", "It was moved, deleted, or can't be read any more."));
+            return;
+        }
+        doc.Format = content.Format;
+        (doc.StampTime, doc.StampLength) = (content.LastWriteUtc, content.Length);
+        if (line > 0) (doc.Line, doc.Column) = (line, Math.Max(column, 1));
+        EnsureStarted();
+        _bridge.Post(EditorProtocol.Open(doc.Id, content.Text, EditorProtocol.LanguageFor(doc.Path), doc.IsReadOnly, doc.Line, doc.Column));
+        doc.InPage = true;
+        UpdateHeader(doc);
     }
 
     private void EnsureStarted()
@@ -149,6 +195,177 @@ public sealed partial class EditorView : UserControl
             : $"Unsaved changes to {string.Join(", ", unsaved)} were lost. Files open in your editor until iOS Dev Setup restarts."));
     }
 
+    // ------------------------------------------------------------------ restoring
+
+    /// <summary>The open tabs, in order, for the next start.</summary>
+    public IReadOnlyList<OpenFileState> TabState() =>
+        Tabs.TabItems.OfType<TabViewItem>().Select(t => t.Tag).OfType<EditorDocument>()
+            .Select(d => new OpenFileState { Path = d.Path, Line = d.Line, Column = d.Column }).ToList();
+
+    /// <summary>Brings back a project's tabs. Nothing loads until the Code view shows one.</summary>
+    public void Restore(IReadOnlyList<OpenFileState> tabs)
+    {
+        if (RuntimeMissing) return;
+        foreach (var state in tabs)
+        {
+            if (!LocalPath.IsSafe(state.Path) || _docs.Any(d => d.Key == EditorPolicy.Key(state.Path))) continue;
+            if (Create(state.Path) is not { } doc) continue;
+            (doc.Line, doc.Column) = (Math.Max(state.Line, 1), Math.Max(state.Column, 1));
+            AddTab(doc);
+        }
+        if (Current == null && _docs.Count > 0)
+        {
+            _selecting = true;
+            Tabs.SelectedIndex = 0;
+            _selecting = false;
+            if (IsLoaded) OnSelected();
+            UpdateBar();
+        }
+        DocumentsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    /// <summary>Saves one tab. False keeps it unsaved (and says why in a notice).</summary>
+    public async Task<bool> SaveAsync(EditorDocument doc)
+    {
+        if (doc.IsReadOnly || !doc.IsDirty) return true;
+        var texts = await RequestTextsAsync([doc.Id]);
+        return texts != null && texts.TryGetValue(doc.Id, out var text) && Write(doc, text);
+    }
+
+    /// <summary>Saves every tab with changes. True when all of them were written.</summary>
+    public async Task<bool> SaveAllAsync()
+    {
+        var dirty = _docs.Where(d => d.IsDirty && !d.IsReadOnly).ToList();
+        if (dirty.Count == 0) return true;
+        var texts = await RequestTextsAsync(dirty.Select(d => d.Id).ToList());
+        if (texts == null) return false;
+        var ok = true;
+        foreach (var doc in dirty) ok &= texts.TryGetValue(doc.Id, out var text) && Write(doc, text);
+        return ok;
+    }
+
+    private async Task<IReadOnlyDictionary<string, string>?> RequestTextsAsync(IReadOnlyList<string> ids)
+    {
+        var (id, result) = _requests.Start(PageTimeout);
+        _bridge.Post(EditorProtocol.RequestTexts(id, ids));
+        var texts = await result;
+        if (texts == null) Notice?.Invoke(this, ("Couldn't save", "The editor didn't answer. Try again."));
+        return texts;
+    }
+
+    /// <summary>Writes a tab's text to its file. The tab turns clean when the page confirms nothing was typed since.</summary>
+    private bool Write(EditorDocument doc, string text)
+    {
+        if (doc.IsReadOnly) return false;
+        try
+        {
+            TextFile.Save(doc.Path, text, doc.Format);
+            if (TextFile.Stamp(doc.Path) is { } stamp) (doc.StampTime, doc.StampLength) = stamp;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Notice?.Invoke(this, ($"Couldn't save {doc.FileName}", e.Message));
+            return false;
+        }
+        _bridge.Post(EditorProtocol.Saved(doc.Id));
+        Announce($"Saved {doc.FileName}");
+        Saved?.Invoke(this, doc);
+        return true;
+    }
+
+    private void Announce(string text) =>
+        FrameworkElementAutomationPeer.FromElement(this)?.RaiseNotificationEvent(
+            AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent, text, "EditorSaved");
+
+    // ------------------------------------------------------------------ closing
+
+    private enum Answer { Save, DontSave, Cancel }
+
+    /// <summary>Asks to save the tabs with changes, and saves them when told to. True to go on (saved or
+    /// discarded), false when cancelled or a save failed.</summary>
+    public async Task<bool> ConfirmUnsavedAsync() => await ConfirmAsync(_docs.Where(d => d.IsDirty).ToList());
+
+    private async Task<bool> ConfirmAsync(List<EditorDocument> dirty)
+    {
+        if (dirty.Count == 0) return true;
+        switch (await AskAsync(dirty))
+        {
+            case Answer.Cancel:
+                return false;
+            case Answer.Save:
+                var ok = true;
+                var texts = await RequestTextsAsync(dirty.Select(d => d.Id).ToList());
+                if (texts == null) return false;
+                foreach (var doc in dirty) ok &= texts.TryGetValue(doc.Id, out var text) && Write(doc, text);
+                return ok;
+            default:
+                return true;
+        }
+    }
+
+    private async Task<Answer> AskAsync(List<EditorDocument> dirty)
+    {
+        var root = DialogRoot?.Invoke() ?? XamlRoot;
+        if (root == null || _asking) return Answer.Cancel;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = dirty.Count == 1 ? $"Save changes to {dirty[0].FileName}?" : $"Save changes to {dirty.Count} files?",
+            Content = new TextBlock
+            {
+                Text = (dirty.Count == 1 ? "" : string.Join("\n", dirty.Select(d => d.FileName)) + "\n\n") +
+                       "Your changes are lost if you don't save them.",
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = "Save",
+            SecondaryButtonText = "Don't save",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        _asking = true;
+        try
+        {
+            return await dialog.ShowAsync() switch
+            {
+                ContentDialogResult.Primary => Answer.Save,
+                ContentDialogResult.Secondary => Answer.DontSave,
+                _ => Answer.Cancel,
+            };
+        }
+        finally
+        {
+            _asking = false;
+        }
+    }
+
+    /// <summary>Closes a tab, asking first when it has changes. False when cancelled.</summary>
+    public async Task<bool> CloseTabAsync(EditorDocument doc)
+    {
+        if (doc.IsDirty && !await ConfirmAsync([doc])) return false;
+        Close(doc);
+        return true;
+    }
+
+    /// <summary>Closes every tab, asking first about changes. False when cancelled.</summary>
+    public async Task<bool> CloseAllAsync()
+    {
+        if (!await ConfirmUnsavedAsync()) return false;
+        foreach (var doc in _docs.ToList()) Close(doc);
+        return true;
+    }
+
+    /// <summary>Closes a tab now (its unsaved changes are dropped).</summary>
+    private void Close(EditorDocument doc)
+    {
+        if (TabFor(doc) is { } tab) Tabs.TabItems.Remove(tab);
+        _docs.Remove(doc);
+        if (doc.InPage) _bridge.Post(EditorProtocol.Close(doc.Id));
+        if (_docs.Count == 0) ShowEmpty();
+        DocumentsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void RemoveAll()
     {
         _docs.Clear();
@@ -164,20 +381,12 @@ public sealed partial class EditorView : UserControl
         Bar.IsOpen = false;
     }
 
-    /// <summary>Closes a tab (its unsaved changes are dropped).</summary>
-    public void Close(EditorDocument doc)
+    private async void Tabs_TabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
     {
-        if (TabFor(doc) is { } tab) Tabs.TabItems.Remove(tab);
-        _docs.Remove(doc);
-        _bridge.Post(EditorProtocol.Close(doc.Id));
-        if (_docs.Count == 0) ShowEmpty();
-        DocumentsChanged?.Invoke(this, EventArgs.Empty);
+        if (args.Tab.Tag is EditorDocument doc) await CloseTabAsync(doc);
     }
 
-    private void Tabs_TabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
-    {
-        if (args.Tab.Tag is EditorDocument doc) Close(doc);
-    }
+    // ------------------------------------------------------------------ tabs
 
     private void Select(EditorDocument doc)
     {
@@ -185,18 +394,21 @@ public sealed partial class EditorView : UserControl
         _selecting = true;
         Tabs.SelectedItem = tab;
         _selecting = false;
-        OnSelected(postShow: true);
+        OnSelected();
     }
 
     private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_selecting) OnSelected(postShow: true);
+        if (!_selecting) OnSelected();
     }
 
-    private void OnSelected(bool postShow)
+    private void OnSelected()
     {
-        var doc = Current;
-        if (doc != null && postShow) _bridge.Post(EditorProtocol.Show(doc.Id, 0, 0));
+        if (Current is { } doc)
+        {
+            if (!doc.InPage) Load(doc, 0, 0);
+            else _bridge.Post(EditorProtocol.Show(doc.Id, 0, 0));
+        }
         UpdateBar();
         DocumentsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -235,6 +447,8 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(tab, tip);
     }
 
+    // ------------------------------------------------------------------ page events
+
     private void OnReceived(object? sender, EditorEvent e)
     {
         switch (e)
@@ -243,6 +457,12 @@ public sealed partial class EditorView : UserControl
                 doc.IsDirty = changed.Dirty;
                 UpdateHeader(doc);
                 DocumentsChanged?.Invoke(this, EventArgs.Empty);
+                break;
+            case EditorEvent.Save save when Find(save.Id) is { } doc:
+                Write(doc, save.Text);
+                break;
+            case EditorEvent.Texts texts:
+                _requests.Complete(texts.RequestId, texts.ById);
                 break;
             case EditorEvent.Key key:
                 CommandRequested?.Invoke(this, key.Command);

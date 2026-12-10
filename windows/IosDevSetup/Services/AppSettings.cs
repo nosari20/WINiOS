@@ -118,6 +118,16 @@ public sealed class ProjectPrefs
     /// <summary>bash commands run in the project folder (in WSL) before and after each build.</summary>
     public string PreBuild { get; set; } = "";
     public string PostBuild { get; set; } = "";
+    /// <summary>Tabs open in the Code view, in order, brought back when the project opens.</summary>
+    public List<OpenFileState> OpenFiles { get; set; } = [];
+}
+
+/// <summary>A tab of the Code view: its file and caret.</summary>
+public sealed class OpenFileState
+{
+    public string Path { get; set; } = "";
+    public int Line { get; set; }
+    public int Column { get; set; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

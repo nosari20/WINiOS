@@ -27,6 +27,9 @@ public sealed class EditorDocument
     public bool IsReadOnly { get; }
     public string? ReadOnlyReason { get; }
 
+    /// <summary>The page has this file's text. A restored tab gets it when first shown.</summary>
+    public bool InPage { get; set; }
+
     /// <summary>The page has text that isn't saved.</summary>
     public bool IsDirty { get; set; }
 
