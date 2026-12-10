@@ -10,6 +10,9 @@ public sealed partial class SettingsPage : Page
     /// <summary>Runs a window command ("run", "view:device"...): one home per command.</summary>
     public Action<string>? Execute { get; set; }
 
+    /// <summary>True when the built-in editor couldn't start (no WebView2 runtime).</summary>
+    public Func<bool>? EditorRuntimeMissing { get; set; }
+
     private static AppState State => AppState.Current;
     private static AppSettings Settings => State.Settings;
 
@@ -81,7 +84,24 @@ public sealed partial class SettingsPage : Page
         Select(ThemeBox, Settings.Theme);
         Select(VsCodeModeBox, Settings.VsCodeMode);
         UpdateVsCodeMode();
+        Select(OpenFilesInBox, Settings.OpenFilesIn);
+        UpdateOpenFilesIn();
         _loading = false;
+    }
+
+    private void OpenFilesIn_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (SelectedTag(OpenFilesInBox) is { } where) Save(s => s.OpenFilesIn = where);
+        UpdateOpenFilesIn();
+    }
+
+    private void UpdateOpenFilesIn()
+    {
+        OpenFilesInText.Text = EditorRuntimeMissing?.Invoke() == true
+            ? "The built-in editor needs the WebView2 runtime. Files open in your editor instead."
+            : SelectedTag(OpenFilesInBox) == "builtin"
+                ? "Files from the explorer, issues, tests and crashes open in the Code view. Files it can't show (over 2 MB, binary) open in the editor above."
+                : "Files open in the editor above.";
     }
 
     private static void Select(ComboBox box, string tag) =>

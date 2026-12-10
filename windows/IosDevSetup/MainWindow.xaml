@@ -678,6 +678,15 @@
                         <InfoBadge x:Name="SetupBadge" Visibility="Collapsed" />
                     </NavigationViewItem.InfoBadge>
                 </NavigationViewItem>
+                <NavigationViewItem
+                    x:Name="CodeItem"
+                    Content="Code"
+                    Tag="code"
+                    ToolTipService.ToolTip="Code (Ctrl+5)">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE943;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
 
             <Grid x:Name="Body">

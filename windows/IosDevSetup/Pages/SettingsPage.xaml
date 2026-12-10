@@ -57,6 +57,24 @@
                             VerticalAlignment="Bottom"
                             Click="SaveEditorArgs_Click"
                             Content="Save" />
+                        <StackPanel
+                            Grid.Row="2"
+                            Grid.ColumnSpan="2"
+                            Spacing="4">
+                            <ComboBox
+                                x:Name="OpenFilesInBox"
+                                MinWidth="260"
+                                Header="Open files in"
+                                SelectionChanged="OpenFilesIn_Changed">
+                                <ComboBoxItem Content="Built-in editor" Tag="builtin" />
+                                <ComboBoxItem Content="VS Code / the editor set above" Tag="external" />
+                            </ComboBox>
+                            <TextBlock
+                                x:Name="OpenFilesInText"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
                     </Grid>
                 </Border>
 

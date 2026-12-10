@@ -103,12 +103,23 @@ public static class EditorLauncher
         };
     }
 
-    /// <summary>Opens a file at a line (1-based; 0 = top). Without an editor it opens in Notepad: the
-    /// path comes from build output, so it is never handed to the shell (it could name a program).
-    /// Returns false when nothing could be started.</summary>
+    /// <summary>The built-in editor (Code view), when the window has one: false when it won't take the file.</summary>
+    public static Func<string, int, int, bool>? InApp { get; set; }
+
+    /// <summary>Opens a file at a line (1-based; 0 = top): in the built-in editor unless Settings say
+    /// otherwise or it can't show the file, else in the external editor. Returns false when nothing could be started.</summary>
     public static bool OpenFile(string file, int line = 0, int column = 0)
     {
         // Paths come from tool output, debug info and project files: never one on another computer.
+        if (!LocalPath.IsSafe(file)) return false;
+        if (Settings.OpenFilesIn == "builtin" && InApp is { } inApp && inApp(file, line, column)) return true;
+        return OpenExternal(file, line, column);
+    }
+
+    /// <summary>Opens a file at a line in the external editor. Without one it opens in Notepad: the
+    /// path comes from build output, so it is never handed to the shell (it could name a program).</summary>
+    public static bool OpenExternal(string file, int line = 0, int column = 0)
+    {
         if (!LocalPath.IsSafe(file)) return false;
         var exe = FindEditor();
         if (exe != null && UseWsl()

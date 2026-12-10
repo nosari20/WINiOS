@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
     private readonly DevicePage _device = new();
     private readonly ScreenPage _screen = new();
     private readonly SettingsPage _settings = new();
+    private readonly EditorView _code = new();
     private Window? _screenWindow;
 
     private readonly Dictionary<string, ConsoleView> _consoles = [];
@@ -90,6 +91,15 @@ public sealed partial class MainWindow : Window
                 ShowNotice(InfoBarSeverity.Informational, "Theme changed",
                     "A few colors (log levels, status icons) switch when iOS Dev Setup restarts.", null);
         };
+        EditorLauncher.InApp = (file, line, column) =>
+        {
+            if (!_code.TryOpen(file, line, column)) return false;
+            Navigate("code");
+            return true;
+        };
+        _code.CommandRequested += (_, id) => _ = RunCommandAsync(id);
+        _code.Notice += (_, notice) => ShowNotice(InfoBarSeverity.Warning, notice.Title, notice.Message, null);
+        _settings.EditorRuntimeMissing = () => _code.RuntimeMissing;
         DeviceMenu.Navigate = Navigate;
         DeviceMenu.Failed += (title, message) => ShowNotice(InfoBarSeverity.Error, title, message, Output.Device);
         AccountMenu.Navigate = Navigate;
@@ -275,7 +285,7 @@ public sealed partial class MainWindow : Window
     private void ApplyExplorer()
     {
         var wanted = Settings.ExplorerVisible;
-        var show = wanted && _view == "project" && (Body.ActualWidth == 0 || Body.ActualWidth >= 720);
+        var show = wanted && _view is "project" or "code" &&(Body.ActualWidth == 0 || Body.ActualWidth >= 720);
         Explorer.Visibility = ExplorerSplitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         ExplorerColumn.Width = show ? new GridLength(Math.Clamp(Settings.ExplorerWidth, 160, Math.Max(160, Body.ActualWidth / 3))) : new GridLength(0);
         ExplorerMenuItem.IsChecked = wanted;
@@ -451,6 +461,7 @@ public sealed partial class MainWindow : Window
             "screen" => _screenWindow == null ? _screen : ScreenElsewhere(),
             "device" => _device,
             "environment" => _setup,
+            "code" => _code,
             _ => _project,
         };
         ApplyExplorer();
@@ -912,6 +923,7 @@ public sealed partial class MainWindow : Window
         new("screen-window", "View: Screen in its own window", ""),
         new("view:device", "View: Device and apps", ""),
         new("view:environment", "View: Environment", ""),
+        new("view:code", "View: Code", "\uE943"),
         new("view:settings", "View: Settings", ""),
         new("toggle-explorer", "View: Show or hide the explorer", ""),
         new("toggle-panel", "View: Show or hide the panel", ""),
@@ -1041,6 +1053,11 @@ public sealed partial class MainWindow : Window
             case "exit": Close(); break;
         }
     }
+
+#if DEBUG
+    /// <summary>Runs script in the editor page: checks only (CommandServer's editor-eval, IOSDEVSETUP_EDITOR_TEST=1).</summary>
+    public Task<string> EvalInEditorAsync(string script) => _code.EvalAsync(script);
+#endif
 
     private bool RequireProject()
     {
@@ -1308,7 +1325,8 @@ public sealed partial class MainWindow : Window
     {
         Directory.CreateDirectory(AppSettings.DataDir);
         if (!File.Exists(KeybindingsPath)) File.WriteAllText(KeybindingsPath, Keybindings.Template());
-        if (!EditorLauncher.OpenFile(KeybindingsPath)) Ui.Open(KeybindingsPath);
+        // Outside any project, the built-in editor would show it read-only: it opens in the external editor.
+        if (!EditorLauncher.OpenExternal(KeybindingsPath)) Ui.Open(KeybindingsPath);
     }
 
     private void SetUpShortcuts()

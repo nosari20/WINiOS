@@ -27,6 +27,8 @@ public sealed class AppSettings
     public string EditorPath { get; set; } = "";
     /// <summary>Its arguments, with {file}, {line} and {col}; empty means VS Code's --goto.</summary>
     public string EditorArgs { get; set; } = "";
+    /// <summary>Where files open: "builtin" (the Code view) or "external" (the editor above).</summary>
+    public string OpenFilesIn { get; set; } = "builtin";
     /// <summary>Show the device log, filtered to the app, once Run has opened it.</summary>
     public bool LogOnRun { get; set; } = true;
 

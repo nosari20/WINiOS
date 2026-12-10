@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="IosDevSetup.Controls.EditorView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <TabView
+            x:Name="Tabs"
+            AutomationProperties.Name="Open files"
+            CanDragTabs="False"
+            CanReorderTabs="True"
+            IsAddTabButtonVisible="False"
+            SelectionChanged="Tabs_SelectionChanged"
+            TabCloseRequested="Tabs_TabCloseRequested"
+            TabWidthMode="SizeToContent" />
+
+        <InfoBar
+            x:Name="Bar"
+            Grid.Row="1"
+            Margin="8,4,8,4"
+            IsClosable="False"
+            IsOpen="False" />
+
+        <Grid Grid.Row="2">
+            <WebView2 x:Name="View" AutomationProperties.Name="Editor" />
+            <TextBlock
+                x:Name="EmptyText"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Open a file from the explorer, an issue or a test."
+                TextWrapping="Wrap" />
+        </Grid>
+    </Grid>
+</UserControl>

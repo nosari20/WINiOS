@@ -87,6 +87,31 @@ public static class CommandServer
                 return;
             case "run" when parts.Length >= 4 && CommandChannel.Commands.Contains(parts[1]):
                 break;
+#if DEBUG
+            // Checks of the built-in editor drive the page without the keyboard (Debug builds, IOSDEVSETUP_EDITOR_TEST=1).
+            case "editor-eval" when parts.Length >= 2 && Environment.GetEnvironmentVariable("IOSDEVSETUP_EDITOR_TEST") == "1":
+            {
+                var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                queue.TryEnqueue(async () =>
+                {
+                    try { result.TrySetResult(await window.EvalInEditorAsync(parts[1])); }
+                    catch (Exception ex) { result.TrySetResult("error: " + ex.Message); }
+                });
+                Send("L", await result.Task);
+                Send("E", "0");
+                return;
+            }
+            // Opens a file the way the Issues panel does (file, line, column), without the mouse.
+            case "editor-open" when parts.Length >= 4 && Environment.GetEnvironmentVariable("IOSDEVSETUP_EDITOR_TEST") == "1":
+            {
+                var opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                queue.TryEnqueue(() => opened.TrySetResult(
+                    EditorLauncher.OpenFile(parts[1], int.TryParse(parts[2], out var l) ? l : 0, int.TryParse(parts[3], out var c) ? c : 0)));
+                Send("L", await opened.Task ? "opened" : "not opened");
+                Send("E", "0");
+                return;
+            }
+#endif
             default:
                 Send("L", "Unknown request.");
                 Send("E", "2");
