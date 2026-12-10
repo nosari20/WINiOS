@@ -10,8 +10,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\IosDevSetup\Services\PathMap.cs" Link="App\PathMap.cs" />
-    <Compile Include="..\IosDevSetup\Services\IssueParser.cs" Link="App\IssueParser.cs" />
+    <!-- Everything in Services\Parsing is pure .NET (no WinUI, no app state), so it is tested here. -->
+    <Compile Include="..\IosDevSetup\Services\Parsing\**\*.cs" Link="App\Parsing\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
