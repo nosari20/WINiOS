@@ -229,20 +229,26 @@ public sealed partial class ScreenPage : Page
         }
     }
 
-    /// <summary>The ScreenCast project: the saved one, else ios/ScreenCast found next to the exe
-    /// (when run from a clone of the repository), else ask.</summary>
+    /// <summary>The ScreenCast project: the saved one, else ios/ScreenCast of the repository clone the
+    /// exe runs from, else ask.</summary>
     private async Task<string?> FindProjectAsync()
     {
         static bool IsProject(string? dir) => !string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "xtool.yml"));
 
         var saved = State.Settings.ScreenCastPath;
         if (IsProject(saved)) return saved;
-        // The exe's own folder: in a single-file build AppContext.BaseDirectory is the extraction folder.
+
+        // Only inside the repository the exe was built in (out\publish, bin\...): its root is the
+        // first parent holding IosDevSetup.slnx. Never look further up: building a project runs its
+        // Package.swift, and any user can create folders such as C:\ios (but not files in C:\).
+        // In a single-file build AppContext.BaseDirectory is the extraction folder, hence ProcessPath.
         var exeDir = Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
         for (var dir = new DirectoryInfo(exeDir); dir != null; dir = dir.Parent)
         {
+            if (!File.Exists(Path.Combine(dir.FullName, "IosDevSetup.slnx"))) continue;
             var candidate = Path.Combine(dir.FullName, "ios", "ScreenCast");
             if (IsProject(candidate)) return Remember(candidate);
+            break;
         }
 
         await Ui.MessageAsync(XamlRoot, "Find ScreenCast",
