@@ -79,17 +79,45 @@ mode.
 
 Opening takes about 4 seconds, plus about 6 seconds the first time after a device restart (mount).
 
+- `launch-app.sh console <bundle ID> [--env K=V]... [args...]` (Settings > Run > Open the app with
+  its console): starts the app with `developer dvt launch --stream`, which keeps the app's standard
+  output and error coming back to the PC. The script prints `@@pid <n>` once the app runs, then its
+  output; a watcher polls `processes ps` every 3 seconds and prints `@@exited <n>` when the process
+  is gone. The Console panel shows the output; on exit the window pulls new crash reports for the
+  app and says whether it crashed or closed.
+- Launch arguments and environment variables from the project's Run options are passed to
+  `dvt launch` in all three modes (each argument quoted with `printf %q`).
+
 ## Device tools
 
 `Scripts/device-tools.sh` wraps more of pymobiledevice3 for the Device view, through the same
 bridge: `apps` (the apps you installed, as `bundle ID<TAB>name<TAB>version` lines), `uninstall`,
 `crashes` (copies crash reports into a Windows folder, optionally only those whose name matches
-the project's process) and `screenshot` (needs the developer disk image, like opening an app).
+the project's process), `screenshot` (needs the developer disk image, like opening an app) and
+`profiles` (installed provisioning profiles as `app ID<TAB>expiry` lines: the status bar counts
+down to the expiry of the newest one for the project's app; a free Apple ID's last 7 days).
 
 The Device log follows the app and its extensions with `pymobiledevice3 syslog live --regex`, keeping
 lines whose process name starts with the product name (a broadcast extension runs as
 `<Product>Broadcast`), or the whole device with `idevicesyslog`. iOS sends `os_log`, `Logger` and
-`NSLog` messages there; an app's standard output (`print`) goes nowhere unless a debugger is attached.
+`NSLog` messages there; an app's standard output (`print`) only reaches the PC through the console
+mode above. `Services/Parsing/LogLineParser.cs` splits each line into time, process, image, level
+and message; the panel keeps the last 50,000 entries in a ring buffer (`LogBuffer`) and filters
+them (`LogFilter`) by level, text (`!text` hides) and image, per project.
+
+### Crash reports
+
+`.ips` files copied from the device are parsed by `Services/Parsing/CrashReportParser.cs` (a JSON
+header line, then a JSON body with the exception, threads and loaded images). For the frames of
+the crashed thread (or the exception backtrace) that fall in the app's own binary,
+`CrashSymbolicator` builds one `lldb --batch` command against the last build
+(`xtool/<App>.app/<App>`), with each address made relative to the image's load address, and reads
+`file:line` back from `image lookup -a`. Release builds have no line info for lldb to find.
+
+### Monitor
+
+`developer dvt sysmon process monitor` (filtered on the app's process name, every second) gives
+CPU, memory footprint, threads and disk I/O as JSON lines; the panel keeps two minutes.
 
 ## The IDE shell
 
@@ -101,11 +129,11 @@ the command palette.
   or close the app) in this order for Run: Apple ID check, `EnsureDeviceAsync`, `launch-app.sh
   stop`, `xtool dev run`, `launch-app.sh launch`, and one retry after signing in again if xtool
   says the session expired. Its output goes to the Build channel of the Output panel.
-- `Services/IssueParser.cs` reads that output line by line. Swift prints diagnostics as
+- `Services/Parsing/IssueParser.cs` reads that output line by line. Swift prints diagnostics as
   `/mnt/c/.../File.swift:6:9: error: message` (with a source excerpt below, which is skipped);
   xtool and the linker print `error: ...` without a location. Summaries of errors already listed
   (`... failed with a nonzero exit code`, `Build failed`) are left out, duplicates are dropped and
-  `note:` lines are attached to the issue above. `Services/PathMap.cs` turns `/mnt/c/...` into
+  `note:` lines are attached to the issue above. `Services/Parsing/PathMap.cs` turns `/mnt/c/...` into
   `C:\...` and other Linux paths into `\\wsl.localhost\<distro>\...`.
 - `Services/EditorLauncher.cs` opens a file at a line: VS Code (`--goto file:line:col`), found in
   its usual install folders or through `code.cmd` on PATH, or the program chosen in Settings. It
@@ -114,7 +142,41 @@ the command palette.
 - `Services/Workspace.cs` keeps the open project and the recent list (in `settings.json`).
 - The explorer (`Controls/ProjectExplorer`) reads folders when they are expanded and follows the
   disk with a `FileSystemWatcher`, ignoring build output (`.build`, `xtool`) so a build doesn't
-  refresh it.
+  refresh it. With "Build when a Swift file is saved", a save starts a build after 700 ms.
+- `Services/ProjectConfig.cs` reads and writes what the Project page edits: `xtool.yml`, the
+  Info.plist and entitlements it names (`Parsing/Plist.cs` reads and writes XML plists, keeping
+  keys it doesn't know), and `Package.swift` (only the `.iOS(...)` platform line is changed;
+  packages are read from it and `Package.resolved`). Paths in `xtool.yml` that leave the project
+  folder are refused.
+- The status bar's branch comes from git for Windows when installed. A repository's own config
+  can make `git status` run commands (`core.fsmonitor`, clean filters, `include`), and the project
+  is read as soon as it's opened: fsmonitor is forced off on the command line, and a repository
+  whose config has filters or includes is read from `.git/HEAD` only (branch, no change count).
+
+### Tests
+
+`swift test` runs in WSL in the project folder (`COLUMNS=200`, `--filter` for "Run failed" or one
+test). `Parsing/TestOutputParser.cs` reads both XCTest (`Test Case '-[Suite test]' passed`) and
+Swift Testing (`✔ Test name() passed`, `✘ Test name() recorded an issue at File.swift:12:5`)
+output. Linux has no UIKit or SwiftUI, so the new-project template puts the app's views in
+`#if canImport(SwiftUI)` and the logic in a `<Name>Core` target with a `<Name>CoreTests` target.
+
+### Command line and single instance
+
+`Program.cs` replaces the generated entry point. With a command (`build`, `run`, `test`, `stop`,
+`ipa`, `clean`) the exe attaches to the calling console and sends `run<TAB>command<TAB>folder` to
+the window over a named pipe (`iOSDevSetup-<hash of the data folder>`, current user only); the
+window runs it like the toolbar would and streams each output line back (`L<TAB>line`), then the
+exit code (`E<TAB>code`: 0 succeeded, 1 failed, 2 not a project, 4 busy). Without a command, a
+second start hands its folder to the running window (`open<TAB>folder`) and exits. `--paths wsl`
+prints `/mnt/c/...` paths for VS Code's problem matcher when VS Code runs in WSL.
+
+`Services/VsCodeSetup.cs` writes `.vscode/tasks.json` (process tasks calling the exe, with a
+problem matcher for `file:line:col: error|warning: message`), `extensions.json` (Swift, WSL) and
+`settings.json` (build output excluded from search and the file watcher). Files without its
+"Written by iOS Dev Setup" marker are left alone. When the WSL extension is installed, VS Code is
+started with `--remote wsl+<distro>` so the Swift extension's language server runs with the Linux
+toolchain.
 
 ## Screen
 

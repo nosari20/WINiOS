@@ -6,7 +6,8 @@ iOS Dev Setup is an IDE without the text editor: you write code in VS Code (or a
 does the rest, like Xcode would. It is a single Windows app (one `.exe`, nothing to install) that
 sets up and drives [xtool](https://github.com/xtool-org/xtool) in WSL: it installs the toolchain,
 signs you in with your Apple ID, connects your device over USB, builds, signs and installs your app,
-opens it, lists the compiler's errors, follows the device log and shows the device screen.
+opens it, lists the compiler's errors, runs your tests, follows the device log and the app's output,
+reads crash reports and shows the device screen.
 
 > Not affiliated with Apple. iPhone, iPad and Xcode are trademarks of Apple Inc.
 
@@ -22,33 +23,54 @@ The window is laid out like an IDE:
 | S  | v Sources          |                                                   |
 | D  |   v MyApp          |                                                   |
 | E  |     MyAppApp.swift +---------------------------------------------------+
-|    |     ContentView.sw | Output | Issues (1) | Device log                  |
+|    |     ContentView.sw | Output Issues Tests Device log Console Crashes ... |
 | *  | Package.swift      | x ContentView.swift:6:9  cannot find 'x' in scope |
 |    | xtool.yml          |   (double-click opens VS Code at that line)       |
 +----+--------------------+---------------------------------------------------+
- x 1  ! 0                                 Debug   * iPad - iOS 27   Apple ID
+ x 1  ! 0  Tests 4/4                  main*   MyApp opened 10:02   Expires in 6 d
 ```
 
 - **Projects**: open a folder, reopen a recent one, or create a new SwiftUI app (`xtool new`) with
-  your bundle ID. The explorer shows the project's files (without build output) and follows changes
-  on disk; double-click opens a file in your editor.
+  your bundle ID, optionally with a tested core library, a git repository and VS Code set up. The
+  explorer shows the project's files (without build output) and follows changes on disk;
+  double-click opens a file in your editor.
+- **Project settings** without editing plists: bundle ID, display name, version, minimum iOS, icon,
+  orientations, permission texts, URL schemes, entitlements, Swift packages (resolve and update),
+  launch arguments, environment variables and pre/post-build scripts.
 - **Run (F5), Build (Ctrl+B), Stop (Shift+F5)**, Debug or Release, export a signed `.ipa`, clean
   the build folder. Run builds, signs, installs and opens the app on the device, closing the old one
   first. Progress shows in the toolbar's activity area, like Xcode's.
 - **Issues**: compiler errors and warnings are listed with file and line; double-click (or F8 for
   the next one) opens the file at that line in VS Code. Any other editor can be set in Settings.
-- **Output** per channel (Build, Device, Apple ID and tools) and a **Device log** that follows your
-  app and its extensions (os_log, Logger, NSLog), started automatically when Run opens it.
+- **Tests (Ctrl+U)**: `swift test` in WSL for the package's test targets (XCTest and Swift
+  Testing), results per test, failures open at their line; run the failed ones or one test again.
+  Code that needs UIKit or SwiftUI can't run there (no simulator), so keep logic in its own target:
+  the new-project template does.
+- **Output** per channel and a **Device log** that follows your app and its extensions (os_log,
+  Logger, NSLog), started automatically when Run opens it, with level chips, text and image
+  filters, saved per project.
+- **Console** (opt-in): Run opens the app attached to the panel, which then shows `print()` output,
+  and tells a crash from a normal exit.
+- **Crashes**: crash reports copied from the device, with the line of your code where it crashed
+  (lldb on the last build); a crash right after Run is shown by itself.
+- **Monitor**: CPU and memory of your app while it runs.
+- **Command line and VS Code tasks**: `iOSDevSetup.exe build|run|test|stop` runs the command in the
+  open window and prints its output. Setting up VS Code writes a `tasks.json` (Ctrl+Shift+B builds,
+  errors go to VS Code's Problems) and opens projects in WSL when the WSL extension is installed, so
+  the Swift extension completes code with the Linux toolchain.
 - **Device**: the device menu in the toolbar shows its state and the one action that fixes it
   (Pair, Start service...). The Device view lists the apps you installed (open, close, uninstall),
   takes screenshots and copies crash reports.
 - **Screen**: live view of the device screen over the USB cable, sent by the companion app
   [ScreenCast](ios/ScreenCast) (installed from the same view).
-- **Apple ID sign-in** built in, including the two-factor code and team choice. A free Apple ID works.
+- **Apple ID sign-in** built in, including the two-factor code and team choice. A free Apple ID
+  works; the status bar counts down the 7 days before the app needs a new Run.
 - **Environment**: a checklist of the one-time prerequisites (WSL, Swift and xtool, Apple Mobile
-  Device Support, the iOS SDK from an Xcode `.xip`), each with a button that fixes it. It opens by
-  itself on first run.
-- **Keyboard first**: menus with shortcuts, and every command in a palette (Ctrl+Shift+P).
+  Device Support, the iOS SDK from an Xcode `.xip`) and first steps (Apple ID, device trust,
+  Developer Mode, a first app), each with a button that fixes it. It opens by itself on first run.
+- **Keyboard first**: menus with shortcuts, every command in a palette (Ctrl+Shift+P), shortcuts
+  editable in `keybindings.json`. Light, dark and compact themes; notifications when a long build
+  ends in the background.
 
 ## Requirements
 
@@ -104,9 +126,11 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
   Apple limits how many apps and app IDs you can register per week.
 - **Keep the app open** while you use xtool from a terminal: the bridge to the device lives in it.
 - No Simulator: apps run on a real device only.
-- No debugger: breakpoints need `debugserver` on the device, which Apple only offers to Xcode on
-  iOS 17 and later. Use `Logger`/`os_log` and the Device log instead; `print()` output isn't sent
-  anywhere by iOS when no debugger is attached.
+- No debugger yet: breakpoints need `debugserver` on the device, which Apple only offers to Xcode
+  on iOS 17 and later. Use `Logger`/`os_log` and the Device log, the Console for `print()`, the
+  Monitor and crash reports instead.
+- Tests run on Linux in WSL: only code that doesn't need UIKit or SwiftUI can be tested.
+- One device at a time.
 - No SwiftUI previews or Interface Builder (they need macOS).
 - **Screen** is view only (no touch or keyboard from the PC) and needs the broadcast started on the
   device; iOS shows a red indicator while it runs. It can't show DRM-protected video.
@@ -175,12 +199,17 @@ Notes for contributors:
 
 ```
 windows/IosDevSetup/   Windows app (WinUI 3, .NET 10)
+  Program              Entry point: command line, single instance, then the window
   MainWindow           IDE shell: menus, toolbar, views, explorer, panel, status bar, commands
   Pages/               Project, Screen, Device, Environment (SetupPage), Settings
-  Controls/            Explorer, Issues, Device log, device and Apple ID menus, console, splitter
+  Controls/            Explorer, Issues, Tests, Device log, Console, Crashes, Monitor, device and
+                       Apple ID menus, console, splitter
   Dialogs/             Apple ID sign-in, new project
-  Services/            Build service, issue parser, workspace, editor launcher, status checks,
-                       actions, WSL and process helpers, usbmux bridge and client
+  Services/            Build service, workspace, project config, editor launcher, VS Code setup,
+                       command line server, status checks, actions, WSL and process helpers,
+                       usbmux bridge and client
+  Services/Parsing/    Parsers without UI (build issues, test results, device log, crash reports,
+                       plists, Package.swift), unit tested
   Scripts/             Helpers run inside WSL (status, install, open/close apps, device tools,
                        usbmux-bridge.py)
 windows/IosDevSetup.Tests/  Unit tests for the parts without UI
