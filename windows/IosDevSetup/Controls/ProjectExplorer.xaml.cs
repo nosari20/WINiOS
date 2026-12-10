@@ -34,6 +34,11 @@ public sealed partial class ProjectExplorer : UserControl
     /// <summary>A message for the status line, e.g. when no editor could be started.</summary>
     public event EventHandler<string>? Notice;
 
+    /// <summary>A source file of the project was saved (debounced): for Settings > Build on save.</summary>
+    public event EventHandler? SourceSaved;
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _savedTimer;
+
     public ProjectExplorer()
     {
         InitializeComponent();
@@ -129,8 +134,9 @@ public sealed partial class ProjectExplorer : UserControl
             _watcher = new FileSystemWatcher(root)
             {
                 IncludeSubdirectories = true,
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite,
             };
+            _watcher.Changed += OnSourceChanged;
             _watcher.Created += OnDiskChange;
             _watcher.Deleted += OnDiskChange;
             _watcher.Renamed += OnDiskChange;
@@ -147,6 +153,26 @@ public sealed partial class ProjectExplorer : UserControl
     {
         _watcher?.Dispose();
         _watcher = null;
+    }
+
+    // Any thread: a write to a Swift file outside the build folders. Editors write several times per save.
+    private void OnSourceChanged(object sender, FileSystemEventArgs e)
+    {
+        var relative = e.Name ?? "";
+        if (!relative.EndsWith(".swift", StringComparison.OrdinalIgnoreCase)) return;
+        if (Hidden.Contains(relative.Split(Path.DirectorySeparatorChar, 2)[0])) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_savedTimer == null)
+            {
+                _savedTimer = DispatcherQueue.CreateTimer();
+                _savedTimer.Interval = TimeSpan.FromMilliseconds(700);
+                _savedTimer.IsRepeating = false;
+                _savedTimer.Tick += (_, _) => SourceSaved?.Invoke(this, EventArgs.Empty);
+            }
+            _savedTimer.Stop();
+            _savedTimer.Start();
+        });
     }
 
     // Any thread. Changes under hidden folders (the build) are ignored.

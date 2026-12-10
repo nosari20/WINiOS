@@ -3,55 +3,136 @@
     x:Class="IosDevSetup.Controls.IssuesView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:IosDevSetup.Controls"
-    xmlns:services="using:IosDevSetup.Services">
+    xmlns:local="using:IosDevSetup.Controls">
 
     <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel
+            Padding="8,2"
+            Orientation="Horizontal"
+            Spacing="6">
+            <TextBox
+                x:Name="FilterBox"
+                Width="260"
+                MinHeight="28"
+                Padding="8,3"
+                AutomationProperties.Name="Filter issues"
+                PlaceholderText="Filter (text or file name)"
+                TextChanged="Filter_Changed" />
+            <ToggleButton
+                x:Name="ErrorsToggle"
+                AutomationProperties.Name="Show errors"
+                Click="Filter_Changed"
+                IsChecked="True"
+                Style="{StaticResource ChipToggle}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon
+                        FontSize="12"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Glyph="&#xEA39;" />
+                    <TextBlock x:Name="ErrorsLabel" Text="Errors" />
+                </StackPanel>
+            </ToggleButton>
+            <ToggleButton
+                x:Name="WarningsToggle"
+                AutomationProperties.Name="Show warnings"
+                Click="Filter_Changed"
+                IsChecked="True"
+                Style="{StaticResource ChipToggle}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon
+                        FontSize="12"
+                        Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                        Glyph="&#xE7BA;" />
+                    <TextBlock x:Name="WarningsLabel" Text="Warnings" />
+                </StackPanel>
+            </ToggleButton>
+            <ToggleButton
+                x:Name="GroupToggle"
+                AutomationProperties.Name="Group by file"
+                Click="Filter_Changed"
+                IsChecked="True"
+                Style="{StaticResource ChipToggle}"
+                ToolTipService.ToolTip="Group by file">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="12" Glyph="&#xE8A5;" />
+                    <TextBlock Text="By file" />
+                </StackPanel>
+            </ToggleButton>
+        </StackPanel>
         <TextBlock
             x:Name="EmptyText"
+            Grid.Row="1"
             Margin="14,10"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-            Text="No issues. Errors and warnings from the last build appear here; double-click one to open the file at that line." />
+            Text="No issues. Errors and warnings from the last build appear here; double-click one (or F8) to open the file at that line."
+            TextWrapping="Wrap" />
         <ListView
             x:Name="List"
+            Grid.Row="1"
+            AutomationProperties.Name="Issues"
             ContextRequested="List_ContextRequested"
             DoubleTapped="List_DoubleTapped"
             IsItemClickEnabled="False"
-            ItemsSource="{x:Bind Items}"
             KeyDown="List_KeyDown"
             SelectionMode="Single">
             <ListView.ItemContainerStyle>
                 <Style BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
-                    <Setter Property="MinHeight" Value="28" />
+                    <Setter Property="MinHeight" Value="26" />
                     <Setter Property="Padding" Value="12,2" />
                 </Style>
             </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
-                <DataTemplate x:DataType="services:Issue">
-                    <Grid
-                        ColumnSpacing="10"
-                        ToolTipService.ToolTip="{x:Bind Details}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <FontIcon
-                            FontSize="14"
-                            Foreground="{x:Bind local:IssuesView.SeverityBrush(Severity)}"
-                            Glyph="{x:Bind local:IssuesView.SeverityGlyph(Severity)}" />
-                        <TextBlock
-                            Grid.Column="1"
-                            VerticalAlignment="Center"
-                            Text="{x:Bind Message}"
-                            TextTrimming="CharacterEllipsis" />
-                        <TextBlock
-                            Grid.Column="2"
-                            VerticalAlignment="Center"
-                            FontFamily="Cascadia Mono, Consolas"
-                            FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="{x:Bind Location}" />
+                <DataTemplate x:DataType="local:IssueRow">
+                    <Grid AutomationProperties.Name="{x:Bind SpokenText}" ToolTipService.ToolTip="{x:Bind Tooltip}">
+                        <!--  A file header  -->
+                        <StackPanel
+                            Orientation="Horizontal"
+                            Spacing="8"
+                            Visibility="{x:Bind HeaderVisibility}">
+                            <FontIcon FontSize="13" Glyph="&#xE8A5;" />
+                            <TextBlock FontWeight="SemiBold" Text="{x:Bind Header}" />
+                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind HeaderDetail}" />
+                        </StackPanel>
+                        <!--  An issue  -->
+                        <Grid
+                            Margin="{x:Bind IssueMargin}"
+                            ColumnSpacing="10"
+                            Visibility="{x:Bind IssueVisibility}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon
+                                VerticalAlignment="Top"
+                                Margin="0,3,0,0"
+                                FontSize="14"
+                                Foreground="{x:Bind Brush}"
+                                Glyph="{x:Bind Glyph}" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock
+                                    Text="{x:Bind Message}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="{x:Bind NotesText}"
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind NotesVisibility}" />
+                            </StackPanel>
+                            <TextBlock
+                                Grid.Column="2"
+                                VerticalAlignment="Top"
+                                Margin="0,2,0,0"
+                                FontFamily="Cascadia Mono, Consolas"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind Location}" />
+                        </Grid>
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>

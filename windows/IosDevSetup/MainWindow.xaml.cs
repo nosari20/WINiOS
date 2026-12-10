@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using IosDevSetup.Controls;
 using IosDevSetup.Models;
 using IosDevSetup.Pages;
@@ -7,6 +6,8 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -19,9 +20,10 @@ namespace IosDevSetup;
 
 /// <summary>
 /// The IDE shell: menus and toolbar on top, views on the left rail (Project, Screen, Device,
-/// Environment, Settings), the project explorer, a bottom panel (Output, Issues, Device log) and a
-/// status bar. Every command has an id and runs through <see cref="RunCommandAsync"/>, whether it
-/// comes from a menu, a button, a shortcut or the command palette.
+/// Environment, Settings), the project explorer, a bottom panel (Output, Issues, Tests, Device log,
+/// Console, Crashes, Monitor) and a status bar. Every command has an id and runs through
+/// <see cref="RunCommandAsync"/>, whether it comes from a menu, a button, a shortcut, the command
+/// palette or the command line.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -31,20 +33,28 @@ public sealed partial class MainWindow : Window
     private readonly DevicePage _device = new();
     private readonly ScreenPage _screen = new();
     private readonly SettingsPage _settings = new();
+    private Window? _screenWindow;
 
     private readonly Dictionary<string, ConsoleView> _consoles = [];
     private readonly DispatcherQueueTimer _clock;
-    private readonly List<CommandInfo> _commands;
+    private readonly DispatcherQueueTimer _gitTimer;
+    private List<CommandInfo> _commands = [];
+    private Keybindings _keys = Keybindings.Create(null);
+    private DateTime _keysWritten;
+    private string _view = "project";
     private bool _firstStatus = true;
     private bool _appsListed;
-    private int _nextIssue;
+    private int _issueIndex = -1;
+    private DateTime? _stallNoticeFor;
 
     private static AppState State => AppState.Current;
     private static AppSettings Settings => State.Settings;
     private static BuildService Build => BuildService.Current;
     private static Workspace Ws => Workspace.Current;
 
-    private sealed record CommandInfo(string Id, string Title, string? Shortcut = null);
+    private nint Hwnd => WinRT.Interop.WindowNative.GetWindowHandle(this);
+
+    private sealed record CommandInfo(string Id, string Title, string Glyph = "");
 
     public MainWindow()
     {
@@ -53,89 +63,165 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         SystemBackdrop = new MicaBackdrop();
+        ApplyTheme();
 
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
         if (File.Exists(icon)) AppWindow.SetIcon(icon);
-        var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
-        AppWindow.Resize(new SizeInt32((int)(1360 * scale), (int)(880 * scale)));
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.PreferredMinimumWidth = (int)(980 * scale);
-            presenter.PreferredMinimumHeight = (int)(640 * scale);
-        }
-        CenterOnScreen();
+        PlaceWindow();
 
+        LoadKeybindings();
         _commands = BuildCommandList();
         SetUpOutput();
         SetUpLayout();
         SetUpShortcuts();
+        LabelMenus();
 
         // Pages and controls talk to the window through these.
         _project.Execute = id => _ = RunCommandAsync(id);
         _project.OpenRecent = OpenProjectAsync;
+        _setup.Execute = id => _ = RunCommandAsync(id);
+        _device.Execute = id => _ = RunCommandAsync(id);
+        _screen.Execute = id => _ = RunCommandAsync(id);
+        _settings.Execute = id => _ = RunCommandAsync(id);
         DeviceMenu.Navigate = Navigate;
         DeviceMenu.Failed += (title, message) => ShowNotice(InfoBarSeverity.Error, title, message, Output.Device);
-        DeviceMenu.Summary += (text, tone) =>
-        {
-            StatusDeviceText.Text = text;
-            StatusDeviceDot.Fill = DeviceMenu.ToneBrush(tone);
-        };
         AccountMenu.Navigate = Navigate;
         AccountMenu.Failed += (title, message) => ShowNotice(InfoBarSeverity.Error, title, message, Output.General);
         Explorer.OpenRequested += (_, _) => _ = RunCommandAsync("open-folder");
         Explorer.NewRequested += (_, _) => _ = RunCommandAsync("new-project");
         Explorer.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "Choose the code editor in Settings.", null);
-        IssuesPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
+        Explorer.SourceSaved += (_, _) => { if (Settings.BuildOnSave && !Build.IsRunning && Build.CanBuild) _ = RunCommandAsync("build"); };
         IssuesPanel.CountsChanged += (_, _) => UpdateIssueCounts();
-        DeviceLog.RunningChanged += (_, _) => LogTab.Text = DeviceLog.IsRunning ? "Device log ●" : "Device log";
+        DeviceLog.RunningChanged += (_, _) => { LogTab.Text = DeviceLog.IsRunning ? "Device log ●" : "Device log"; UpdateAppStatus(); };
+        AppConsole.RunningChanged += (_, _) => { ConsoleTab.Text = AppConsole.IsRunning ? "Console ●" : "Console"; UpdateAppStatus(); };
+        AppConsole.AppQuit += (_, product) => { Build.AppEnded(); _ = ShowAppQuitAsync(product); };
+        TestsPanel.RunRequested += (_, filter) => _ = RunTestsAsync(filter);
+        TestsPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
+        IssuesPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
+        TestsPanel.SummaryChanged += (_, _) => UpdateTestsStatus();
+        CrashesPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", Output.Device);
 
         Build.Log = Output.To(Output.Build);
         Build.SignIn = _ => AccountMenu.SignInAsync();
+        Build.ConsoleLauncher = AppConsole.LaunchAsync;
         Build.Attach(DispatcherQueue);
         Build.Changed += (_, _) => UpdateBuildUi();
-        Build.AppOpened += (_, _) =>
+        Build.Finished += (_, _) => OnFinished();
+        Build.AppOpened += (_, product) =>
         {
-            if (!Settings.LogOnRun) return;
-            ShowDock("log");
-            DeviceLog.FollowApp();
+            if (Settings.LogOnRun)
+            {
+                if (!Settings.ConsoleOnRun) ShowDock("log");
+                DeviceLog.FollowApp();
+            }
+            if (Settings.ConsoleOnRun) ShowDock("console");
+            MonitorPanel.Follow(product);
+            UpdateAppStatus();
         };
 
         Ws.Init();
-        Ws.Changed += (_, _) => UpdateProjectUi();
+        Ws.Changed += (_, _) => { UpdateProjectUi(); DeviceLog.ProjectChanged(); _ = UpdateGitAsync(); };
         State.StatusChanged += (_, _) => OnStatus();
         State.RefreshingChanged += (_, _) =>
         {
             CheckingRing.IsActive = State.IsRefreshing;
-            CheckingText.Text = State.IsRefreshing ? "Checking..." : "";
+            CheckingText.Text = State.IsRefreshing ? "Checking..."
+                : State.Status is { } s ? $"Checked {s.CheckedAt:HH:mm}" : "";
         };
 
         _clock = DispatcherQueue.CreateTimer();
         _clock.Interval = TimeSpan.FromSeconds(1);
         _clock.Tick += (_, _) => UpdateActivity();
+        _gitTimer = DispatcherQueue.CreateTimer();
+        _gitTimer.Interval = TimeSpan.FromSeconds(20);
+        _gitTimer.Tick += (_, _) => _ = UpdateGitAsync();
+        _gitTimer.Start();
+
+        Notifier.Clicked += () => DispatcherQueue.TryEnqueue(() => WindowChrome.BringToFront(Hwnd));
+        Activated += (_, args) =>
+        {
+            if (args.WindowActivationState == WindowActivationState.Deactivated) return;
+            if (Build.Phase is not BuildPhase.Running) WindowChrome.SetProgress(Hwnd, WindowChrome.Progress.None);
+            ReloadKeybindingsIfChanged();
+        };
 
         ConfigBox.SelectedIndex = Settings.Configuration == "release" ? 1 : 0;
         Nav.SelectedItem = ProjectItem;
         UpdateProjectUi();
         UpdateBuildUi();
+        _ = UpdateGitAsync();
 
         Closed += (_, _) =>
         {
+            SavePlacement();
             Build.Stop();
             DeviceLog.Stop();
+            AppConsole.Stop();
+            MonitorPanel.Stop();
             _screen.StopViewing();
+            _screenWindow?.Close();
             UsbmuxBridge.Stop();
+            Notifier.Unregister();
+            CommandServer.Stop();
         };
         State.Start(DispatcherQueue);
     }
 
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(nint hwnd);
-
-    private void CenterOnScreen()
+    /// <summary>Called once the window is shown: maximize if it was, and start the command server.</summary>
+    public void OnShown()
     {
+        if (Settings.WindowMaximized && AppWindow.Presenter is OverlappedPresenter presenter) presenter.Maximize();
+        CommandServer.Start(this);
+        // Keep keyboard focus off the menu bar at start (no focus rectangle on "File").
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => Nav.Focus(FocusState.Programmatic));
+    }
+
+    // ------------------------------------------------------------------ window placement
+    private void PlaceWindow()
+    {
+        var scale = WindowChrome.GetDpiForWindow(Hwnd) / 96.0;
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = (int)(760 * scale);
+            presenter.PreferredMinimumHeight = (int)(520 * scale);
+        }
+        if (Settings.WindowBounds is [var x, var y, var w, var h] && w > 200 && h > 200)
+        {
+            var rect = new RectInt32(x, y, w, h);
+            // Only where a display still is (a monitor may have been unplugged).
+            if (DisplayArea.GetFromRect(rect, DisplayAreaFallback.None) is { } display)
+            {
+                var work = display.WorkArea;
+                rect.Width = Math.Min(rect.Width, work.Width);
+                rect.Height = Math.Min(rect.Height, work.Height);
+                AppWindow.MoveAndResize(rect);
+                return;
+            }
+        }
+        // First run: 1360x880, but never larger than 92% of the screen (laptops at 150%).
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        var size = AppWindow.Size;
-        AppWindow.Move(new PointInt32(area.X + Math.Max(0, (area.Width - size.Width) / 2), area.Y + Math.Max(0, (area.Height - size.Height) / 2)));
+        var width = Math.Min((int)(1360 * scale), (int)(area.Width * 0.92));
+        var height = Math.Min((int)(880 * scale), (int)(area.Height * 0.92));
+        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+    }
+
+    private void SavePlacement()
+    {
+        if (WindowChrome.GetPlacement(Hwnd) is not { } p) return;
+        Settings.WindowBounds = [p.X, p.Y, p.Width, p.Height];
+        Settings.WindowMaximized = p.Maximized;
+        Settings.Save();
+    }
+
+    public void ApplyTheme()
+    {
+        Root.RequestedTheme = Settings.Theme switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
+        var compact = Settings.Compact;
+        const string density = "ms-appx:///Microsoft.UI.Xaml/DensityStyles/Compact.xaml";
+        var merged = Root.Resources.MergedDictionaries;
+        var existing = merged.FirstOrDefault(d => d.Source?.OriginalString == density);
+        if (compact && existing == null) merged.Add(new ResourceDictionary { Source = new Uri(density) });
+        else if (!compact && existing != null) merged.Remove(existing);
     }
 
     // ------------------------------------------------------------------ layout
@@ -148,12 +234,16 @@ public sealed partial class MainWindow : Window
             ExplorerColumn.Width = new GridLength(Math.Clamp(ExplorerColumn.ActualWidth + delta, 160, Math.Max(200, Body.ActualWidth - 360)));
         ExplorerSplitter.DragCompleted += () => { Settings.ExplorerWidth = ExplorerColumn.ActualWidth; Settings.Save(); };
         DockSplitter.Dragged += delta =>
-            DockRow.Height = new GridLength(Math.Clamp(DockRow.ActualHeight - delta, 100, Math.Max(140, Main.ActualHeight - 160)));
+            DockRow.Height = new GridLength(Math.Clamp(DockRow.ActualHeight - delta, 100, MaxDockHeight()));
         DockSplitter.DragCompleted += () => { Settings.DockHeight = DockRow.ActualHeight; Settings.Save(); };
 
         // The menu bar sits in the title bar: let clicks through to it.
         Menus.SizeChanged += (_, _) => UpdateTitleBarRegions();
         AppTitleBar.SizeChanged += (_, _) => UpdateTitleBarRegions();
+        // Small windows: the page keeps room, the explorer folds away, the toolbar gets compact.
+        Main.SizeChanged += (_, _) => FitDock();
+        Body.SizeChanged += (_, _) => ApplyExplorer();
+        Toolbar.SizeChanged += (_, _) => FitToolbar();
     }
 
     private void UpdateTitleBarRegions()
@@ -166,26 +256,54 @@ public sealed partial class MainWindow : Window
         InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(NonClientRegionKind.Passthrough, [rect]);
     }
 
+    /// <summary>The explorer shows the project's files: only on the Project view, and only when there's room.</summary>
     private void ApplyExplorer()
     {
-        var show = Settings.ExplorerVisible;
+        var wanted = Settings.ExplorerVisible;
+        var show = wanted && _view == "project" && (Body.ActualWidth == 0 || Body.ActualWidth >= 720);
         Explorer.Visibility = ExplorerSplitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        ExplorerColumn.Width = show ? new GridLength(Math.Clamp(Settings.ExplorerWidth, 160, 700)) : new GridLength(0);
-        ExplorerMenuItem.IsChecked = show;
+        ExplorerColumn.Width = show ? new GridLength(Math.Clamp(Settings.ExplorerWidth, 160, Math.Max(160, Body.ActualWidth / 3))) : new GridLength(0);
+        ExplorerMenuItem.IsChecked = wanted;
     }
 
     private void ApplyDock()
     {
         var show = Settings.DockVisible;
         Dock.Visibility = DockSplitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        DockRow.Height = show ? new GridLength(Math.Clamp(Settings.DockHeight, 100, 900)) : new GridLength(0);
         PanelMenuItem.IsChecked = show;
+        FitDock();
+    }
+
+    /// <summary>Views need this much height above the panel (the Screen view more).</summary>
+    private double MinPageHeight => _view switch { "screen" => 320, "project" => 180, _ => 220 };
+
+    private double MaxDockHeight() => Math.Max(100, Main.ActualHeight - MinPageHeight - NoticeBar.ActualHeight);
+
+    private void FitDock()
+    {
+        if (!Settings.DockVisible) { DockRow.Height = new GridLength(0); return; }
+        var height = Math.Clamp(Settings.DockHeight, 100, 900);
+        if (Main.ActualHeight > 0) height = Math.Min(height, MaxDockHeight());
+        DockRow.Height = new GridLength(height);
+    }
+
+    private void FitToolbar()
+    {
+        var width = Toolbar.ActualWidth;
+        ProjectText.Visibility = width < 980 ? Visibility.Collapsed : Visibility.Visible;
+        ProjectText.MaxWidth = width < 1200 ? 130 : 220;
+        ConfigBox.Width = width < 1100 ? 96 : 112;
+        DeviceMenu.Compact = width < 1150;
+        AccountMenu.Compact = width < 1150;
+        DeviceChevron.Visibility = width < 900 ? Visibility.Collapsed : Visibility.Visible;
+        ActivityBorder.Margin = new Thickness(width < 1000 ? 4 : 12, 0, width < 1000 ? 4 : 12, 0);
     }
 
     private void ToggleExplorer()
     {
         Settings.ExplorerVisible = !Settings.ExplorerVisible;
         Settings.Save();
+        if (Settings.ExplorerVisible && _view != "project") Navigate("project");
         ApplyExplorer();
     }
 
@@ -196,29 +314,48 @@ public sealed partial class MainWindow : Window
         ApplyDock();
     }
 
-    /// <summary>Shows the panel on a tab: "output", "issues", "log".</summary>
+    /// <summary>Shows the panel on a tab: "output", "issues", "tests", "log", "console", "crashes", "monitor".</summary>
     private void ShowDock(string tab, string? channel = null)
     {
         if (!Settings.DockVisible) { Settings.DockVisible = true; Settings.Save(); ApplyDock(); }
-        DockTabs.SelectedItem = tab switch { "issues" => IssuesTab, "log" => LogTab, _ => OutputTab };
+        DockTabs.SelectedItem = tab switch
+        {
+            "issues" => IssuesTab,
+            "tests" => TestsTab,
+            "log" => LogTab,
+            "console" => ConsoleTab,
+            "crashes" => CrashesTab,
+            "monitor" => MonitorTab,
+            _ => OutputTab,
+        };
         if (channel != null && _consoles.ContainsKey(channel)) ChannelBox.SelectedItem = channel;
     }
 
+    private string DockTab => DockTabs.SelectedItem?.Tag as string ?? "output";
+
     private void DockTabs_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (OutputHost == null || ChannelBox == null || IssuesPanel == null || DeviceLog == null) return;  // while loading
-        var tab = sender.SelectedItem?.Tag as string ?? "output";
+        if (DockContent == null || ChannelBox == null) return;  // while loading
+        var tab = DockTab;
         OutputHost.Visibility = ChannelBox.Visibility = tab == "output" ? Visibility.Visible : Visibility.Collapsed;
         IssuesPanel.Visibility = tab == "issues" ? Visibility.Visible : Visibility.Collapsed;
+        TestsPanel.Visibility = tab == "tests" ? Visibility.Visible : Visibility.Collapsed;
         DeviceLog.Visibility = tab == "log" ? Visibility.Visible : Visibility.Collapsed;
+        AppConsole.Visibility = tab == "console" ? Visibility.Visible : Visibility.Collapsed;
+        CrashesPanel.Visibility = tab == "crashes" ? Visibility.Visible : Visibility.Collapsed;
+        MonitorPanel.Visibility = tab == "monitor" ? Visibility.Visible : Visibility.Collapsed;
+        ClearDockButton.Visibility = tab is "crashes" or "monitor" ? Visibility.Collapsed : Visibility.Visible;
+        if (tab == "crashes") CrashesPanel.Shown();
     }
 
     private void ClearDock_Click(object sender, RoutedEventArgs e)
     {
-        switch (DockTabs.SelectedItem?.Tag as string)
+        switch (DockTab)
         {
             case "issues": Build.Issues.Clear(); break;
+            case "tests": TestsPanel.Clear(); break;
             case "log": DeviceLog.Clear(); break;
+            case "console": AppConsole.Clear(); break;
             default:
                 if (ChannelBox.SelectedItem is string channel && _consoles.TryGetValue(channel, out var console)) console.Clear();
                 break;
@@ -230,7 +367,7 @@ public sealed partial class MainWindow : Window
     {
         foreach (var channel in Output.Channels)
         {
-            var console = new ConsoleView { ShowClearButton = false };  // the panel has Clear
+            var console = new ConsoleView { ShowToolbar = true, OpenFile = OpenFileFromOutput };
             _consoles[channel] = console;
             Output.Attach(channel, console.Append);
             ChannelBox.Items.Add(channel);
@@ -239,25 +376,43 @@ public sealed partial class MainWindow : Window
         Output.Reveal = channel => DispatcherQueue.TryEnqueue(() => ShowDock("output", channel));
     }
 
+    private void OpenFileFromOutput(string file, int line, int column)
+    {
+        if (!EditorLauncher.OpenFile(file, line, column))
+            ShowNotice(InfoBarSeverity.Warning, $"Couldn't open {Path.GetFileName(file)}", "Choose the code editor in Settings.", null);
+    }
+
     private void ChannelBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (ChannelBox.SelectedItem is string channel && _consoles.TryGetValue(channel, out var console))
             OutputHost.Content = console;
     }
 
-    /// <summary>A message above the view, with a link to the output channel that explains it.</summary>
-    private void ShowNotice(InfoBarSeverity severity, string title, string message, string? channel, Button? action = null)
+    /// <summary>A message above the view, with the buttons that act on it (or a link to the output that explains it).</summary>
+    private void ShowNotice(InfoBarSeverity severity, string title, string message, string? channel, params Button[] actions)
     {
         NoticeBar.Severity = severity;
         NoticeBar.Title = title;
         NoticeBar.Message = message;
-        if (action == null && channel != null)
+        var buttons = actions.ToList();
+        if (channel != null)
         {
-            action = new Button { Content = "Show output" };
-            action.Click += (_, _) => { NoticeBar.IsOpen = false; ShowDock("output", channel); };
+            var output = new Button { Content = "Show output" };
+            output.Click += (_, _) => { NoticeBar.IsOpen = false; ShowDock("output", channel); };
+            buttons.Add(output);
         }
-        NoticeBar.ActionButton = action;
+        NoticeBar.ActionButton = buttons.Count > 0 ? buttons[0] : null;
+        NoticeBar.Content = buttons.Count > 1 ? new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 8), Children = { } } : null;
+        if (NoticeBar.Content is StackPanel more) foreach (var b in buttons.Skip(1)) more.Children.Add(b);
         NoticeBar.IsOpen = true;
+    }
+
+    /// <summary>A notice button that runs a command and closes the notice.</summary>
+    private Button CommandButton(string label, string command)
+    {
+        var button = new Button { Content = label };
+        button.Click += (_, _) => { NoticeBar.IsOpen = false; _ = RunCommandAsync(command); };
+        return button;
     }
 
     // ------------------------------------------------------------------ views
@@ -272,15 +427,18 @@ public sealed partial class MainWindow : Window
 
     private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        var tag = args.IsSettingsSelected ? "settings" : (args.SelectedItem as NavigationViewItem)?.Tag as string;
+        var tag = args.IsSettingsSelected ? "settings" : (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "project";
+        _view = tag;
         PageHost.Content = tag switch
         {
             "settings" => _settings,
-            "screen" => _screen,
+            "screen" => _screenWindow == null ? _screen : ScreenElsewhere(),
             "device" => _device,
             "environment" => _setup,
             _ => _project,
         };
+        ApplyExplorer();
+        FitDock();
         if (tag == "device" && !_appsListed && State.Status is { DeviceReady: true, LauncherInstalled: true })
         {
             _appsListed = true;
@@ -295,14 +453,12 @@ public sealed partial class MainWindow : Window
         SetupBadge.Value = todo;
         SetupBadge.Visibility = todo > 0 ? Visibility.Visible : Visibility.Collapsed;
         StatusEnvironment.Visibility = todo > 0 ? Visibility.Visible : Visibility.Collapsed;
-        EnvironmentText.Text = todo == 1 ? "1 setup step to do" : $"{todo} setup steps to do";
-
-        var s = State.Status;
-        StatusAccountText.Text = s?.SignedIn == true ? s.AuthField("Apple ID") ?? "Signed in" : s?.Xtool == null ? "No build tools" : "Signed out";
-        ToolTipService.SetToolTip(StatusAccount, s?.SignedIn == true ? "Apple ID used to sign apps" : "Sign in with your Apple ID");
+        EnvironmentText.Text = todo == 1 ? "1 step to do" : $"{todo} steps to do";
+        AutomationProperties.SetName(StatusEnvironment, "Environment: " + EnvironmentText.Text);
+        CheckingText.Text = State.IsRefreshing ? "Checking..." : State.Status is { } st ? $"Checked {st.CheckedAt:HH:mm}" : "";
 
         // First run, or tools missing: start on the checklist.
-        if (_firstStatus && s != null)
+        if (_firstStatus && State.Status != null)
         {
             _firstStatus = false;
             if (todo > 0 && !Ws.IsProject) Navigate("environment");
@@ -315,10 +471,10 @@ public sealed partial class MainWindow : Window
     {
         var name = Ws.IsOpen ? Ws.Name : "No project";
         ProjectText.Text = name;
-        ToolTipService.SetToolTip(ProjectButton, Ws.IsOpen ? Ws.Path : "Open or create a project");
+        ToolTipService.SetToolTip(ProjectButton, Ws.IsOpen ? $"{name}\n{Ws.Path}" : "Open or create a project");
+        AutomationProperties.SetName(ProjectButton, "Project: " + name);
         WindowTitle.Text = Ws.IsOpen ? $"{name} - iOS Dev Setup" : "iOS Dev Setup";
         AppWindow.Title = WindowTitle.Text;
-        CloseProjectItem.IsEnabled = Ws.IsOpen;
         EditorMenuItem.Text = EditorLauncher.EditorName() is { } editor ? $"Open in {editor}" : "Open in editor";
 
         RecentMenu.Items.Clear();
@@ -336,17 +492,43 @@ public sealed partial class MainWindow : Window
             clear.Click += (_, _) => Ws.ClearRecent();
             RecentMenu.Items.Add(clear);
         }
-        RecentMenu.IsEnabled = RecentMenu.Items.Count > 0;
+        UpdateSwitching();
+    }
+
+    /// <summary>No switching project while a command runs: it would act on the other project's app.</summary>
+    private void UpdateSwitching()
+    {
+        var idle = !Build.IsRunning;
+        ProjectButton.IsEnabled = idle;
+        RecentMenu.IsEnabled = idle && RecentMenu.Items.Count > 0;
+        CloseProjectItem.IsEnabled = idle && Ws.IsOpen;
     }
 
     private void UpdateBuildUi()
     {
-        RunButton.IsEnabled = BuildButton.IsEnabled = !Build.IsRunning;
-        StopButton.IsEnabled = Build.IsRunning;
-        StatusConfig.Text = Settings.Configuration == "release" ? "Release" : "Debug";
-        StatusApp.Text = Build.AppOpenedAt is { } at ? $"App opened at {at:HH:mm}" : "";
-        if (Build.IsRunning) _clock.Start(); else _clock.Stop();
+        var running = Build.IsRunning;
+        RunButton.IsEnabled = BuildButton.IsEnabled = !running;
+        StopButton.IsEnabled = Build.CanStop;
+        var stopTip = running ? $"Stop {Build.Command} ({_keys.AllShortcutsFor("stop")})"
+            : Build.AppOpenedAt != null ? $"Close the app on the device ({_keys.AllShortcutsFor("stop")})" : "Stop";
+        ToolTipService.SetToolTip(StopButton, stopTip);
+        AutomationProperties.SetName(StopButton, running ? "Stop" : Build.AppOpenedAt != null ? "Close the app" : "Stop");
+        if (running) _clock.Start(); else _clock.Stop();
+        UpdateSwitching();
+        UpdateAppStatus();
         UpdateActivity();
+    }
+
+    private void UpdateAppStatus()
+    {
+        var parts = new List<string>();
+        if (Build.AppOpenedAt is { } at) parts.Add($"{State.Status?.ProductName ?? "App"} opened at {at:HH:mm}");
+        if (AppConsole.IsRunning) parts.Add("console");
+        if (DeviceLog.IsRunning) parts.Add("log streaming");
+        StatusApp.Visibility = parts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        StatusAppText.Text = string.Join(" · ", parts);
+        AutomationProperties.SetName(StatusApp, StatusAppText.Text);
+        ToolTipService.SetToolTip(StatusApp, "Show the device log");
     }
 
     private void UpdateActivity()
@@ -356,15 +538,31 @@ public sealed partial class MainWindow : Window
         {
             ActivityIcon.Visibility = Visibility.Collapsed;
             var seconds = Build.StartedAt is { } start ? (int)(DateTime.Now - start).TotalSeconds : 0;
-            ActivityText.Text = $"{Build.Step ?? Build.Command}...  {seconds} s";
-            ToolTipService.SetToolTip(ActivityButton, $"{Build.Command}: show the output");
+            var progress = Build.ProgressTotal is > 0 and var total ? $" {Build.ProgressDone}/{total}" : "";
+            ActivityText.Text = $"{Build.Step ?? Build.Command}{progress}...  {seconds} s";
+            ToolTipService.SetToolTip(ActivityButton, $"{Build.Command}: click to show the output");
+            if (Build.ProgressTotal is > 0)
+            {
+                ActivityProgress.IsIndeterminate = false;
+                ActivityProgress.Value = (double)Build.ProgressDone!.Value / Build.ProgressTotal.Value;
+                WindowChrome.SetProgress(Hwnd, WindowChrome.Progress.Normal, ActivityProgress.Value);
+            }
+            else
+            {
+                ActivityProgress.IsIndeterminate = true;
+                WindowChrome.SetProgress(Hwnd, WindowChrome.Progress.Indeterminate);
+            }
+            ActivityProgress.Visibility = Visibility.Visible;
+            CheckStall();
             return;
         }
+        ActivityProgress.Visibility = Visibility.Collapsed;
         if (Build.ResultTitle == null)
         {
             ActivityIcon.Visibility = Visibility.Collapsed;
-            ActivityText.Text = Ws.IsOpen ? $"{Ws.Name} | Ready" : "Ready";
+            ActivityText.Text = "Ready";
             ToolTipService.SetToolTip(ActivityButton, null);
+            AutomationProperties.SetName(ActivityButton, "Activity: ready");
             return;
         }
         (string glyph, string brush) = Build.ResultKind switch
@@ -377,22 +575,148 @@ public sealed partial class MainWindow : Window
         ActivityIcon.Glyph = glyph;
         ActivityIcon.Foreground = (Brush)Application.Current.Resources[brush];
         ActivityIcon.Visibility = Visibility.Visible;
-        ActivityText.Text = Build.ResultTitle;
-        ToolTipService.SetToolTip(ActivityButton, Build.ResultMessage);
+        var ended = Build.StartedAt + Build.Duration;
+        ActivityText.Text = ended is { } t ? $"{Build.ResultTitle}  |  {t:HH:mm}" : Build.ResultTitle;
+        var timings = Build.Timings.Count > 0
+            ? "\n" + string.Join(" · ", Build.Timings.Select(x => $"{x.Stage} {x.Time.TotalSeconds:0} s")) : "";
+        ToolTipService.SetToolTip(ActivityButton, Build.ResultMessage + timings);
+        AutomationProperties.SetName(ActivityButton, "Activity: " + Build.ResultTitle);
+    }
+
+    /// <summary>A command that prints nothing for a long time may be stuck: offer a way out.</summary>
+    private void CheckStall()
+    {
+        if (_stallNoticeFor == Build.StartedAt) return;
+        var quiet = DateTime.Now - Build.LastOutputAt;
+        var limit = Build.Stage is RunStage.Install or RunStage.Open or RunStage.Device ? 45 : 120;
+        if (quiet.TotalSeconds < limit) return;
+        _stallNoticeFor = Build.StartedAt;
+        var buttons = new List<Button> { CommandButton("Stop", "stop") };
+        if (Build.Stage is RunStage.Install or RunStage.Open or RunStage.Device)
+            buttons.Add(CommandButton("Restart connection", "restart-connection"));
+        ShowNotice(InfoBarSeverity.Warning, "Taking longer than usual",
+            $"\"{Build.Step}\" printed nothing for {quiet.TotalSeconds:0} s. If the device is locked, unlock it. " +
+            "Otherwise stop, restart the connection to the device and run again.", Output.Build, [.. buttons]);
+    }
+
+    private void OnFinished()
+    {
+        _stallNoticeFor = null;
+        if (NoticeBar.IsOpen && NoticeBar.Title == "Taking longer than usual") NoticeBar.IsOpen = false;
+        var failed = Build.ResultKind is ResultKind.Error or ResultKind.Warning;
+        if (failed && Build.ResultTitle != null)
+        {
+            var buttons = Build.ResultAction != null ? [CommandButton(Build.ResultActionLabel ?? "Fix", Build.ResultAction)] : Array.Empty<Button>();
+            ShowNotice(Build.ResultKind == ResultKind.Error ? InfoBarSeverity.Error : InfoBarSeverity.Warning,
+                Build.ResultTitle, Build.ResultMessage ?? "", Build.ResultAction == "show-output" ? null : Output.Build, buttons);
+        }
+        else if (NoticeBar.IsOpen && NoticeBar.Severity == InfoBarSeverity.Error) NoticeBar.IsOpen = false;
+
+        // Like an IDE: after a failed build, show what failed.
+        if (Build.Phase == BuildPhase.Failed && Build.Issues.Counts().Errors > 0) ShowDock("issues");
+
+        // The user is probably in the editor: tell them there.
+        var hwnd = Hwnd;
+        if (Build.Phase != BuildPhase.Stopped && WindowChrome.IsInBackground(hwnd) && Settings.Notifications)
+        {
+            WindowChrome.Flash(hwnd);
+            Notifier.Show(Build.ResultTitle ?? Build.Command ?? "Done", Build.ResultMessage ?? "");
+            WindowChrome.SetProgress(hwnd, failed ? WindowChrome.Progress.Error : WindowChrome.Progress.None, 1);
+        }
+        else WindowChrome.SetProgress(hwnd, WindowChrome.Progress.None);
+
+        // Screen readers: say how it ended.
+        var peer = FrameworkElementAutomationPeer.FromElement(ActivityButton) ?? FrameworkElementAutomationPeer.CreatePeerForElement(ActivityButton);
+        peer?.RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.ImportantMostRecent,
+            Build.ResultTitle ?? "Done", "command-result");
+        _ = UpdateGitAsync();
+    }
+
+    /// <summary>
+    /// The app ended while its console was attached: a crash when iOS wrote a report for it just now
+    /// (copied from the device to check), otherwise it was closed (swiped away, or it exited).
+    /// </summary>
+    private async Task ShowAppQuitAsync(string product)
+    {
+        if (Build.IsRunning) return;
+        var since = DateTime.Now.AddSeconds(-10);
+        var crash = await CrashesPanel.FindNewCrashAsync(product, since);
+        if (crash == null)
+        {
+            ShowNotice(InfoBarSeverity.Informational, $"{product} closed", "It ended without a crash report (closed on the device, or it exited).", null);
+            return;
+        }
+        var where = crash.KeyFrame is { } frame ? " in " + frame.DisplayName : "";
+        ShowNotice(InfoBarSeverity.Error, $"{product} crashed", $"{crash.ExceptionType ?? crash.Signal ?? "Crash"}{where}.", null,
+            CommandButton("Show crash report", "show-crashes"));
+        CrashesPanel.Select(crash);
+        if (WindowChrome.IsInBackground(Hwnd) && Settings.Notifications)
+        {
+            WindowChrome.Flash(Hwnd);
+            Notifier.Show($"{product} crashed", $"{crash.ExceptionType ?? crash.Signal ?? "Crash"}{where}");
+        }
+    }
+
+    /// <summary>Product > Test, or the Tests panel's Run failed / Run this test (a swift test --filter).</summary>
+    private async Task RunTestsAsync(string? filter)
+    {
+        if (!RequireProject() || !await RequireIdleAsync("run the tests")) return;
+        ShowDock("tests");
+        TestsPanel.Start(Ws.Path);
+        await Build.TestAsync(TestsPanel.Feed, filter);
+        TestsPanel.Finish(Build.Phase == BuildPhase.Succeeded);
     }
 
     private void UpdateIssueCounts()
     {
-        ErrorsText.Text = IssuesPanel.Errors.ToString();
-        WarningsText.Text = IssuesPanel.Warnings.ToString();
-        var total = IssuesPanel.Errors + IssuesPanel.Warnings;
+        var (errors, warnings) = (IssuesPanel.Errors, IssuesPanel.Warnings);
+        ErrorsText.Text = errors.ToString();
+        WarningsText.Text = warnings.ToString();
+        var total = errors + warnings;
         IssuesTab.Text = total > 0 ? $"Issues ({total})" : "Issues";
-        _nextIssue = 0;
+        AutomationProperties.SetName(StatusIssues, $"Issues: {errors} error{(errors == 1 ? "" : "s")}, {warnings} warning{(warnings == 1 ? "" : "s")}");
+        _issueIndex = -1;
+    }
+
+    private void UpdateTestsStatus()
+    {
+        var summary = TestsPanel.SummaryText;
+        StatusTests.Visibility = summary == null ? Visibility.Collapsed : Visibility.Visible;
+        StatusTestsText.Text = summary ?? "";
+        StatusTestsIcon.Foreground = (Brush)Application.Current.Resources[TestsPanel.Passed switch
+        {
+            true => "SystemFillColorSuccessBrush",
+            false => "SystemFillColorCriticalBrush",
+            _ => "TextFillColorSecondaryBrush",
+        }];
+        TestsTab.Text = TestsPanel.FailedCount > 0 ? $"Tests ({TestsPanel.FailedCount} failed)" : "Tests";
+        AutomationProperties.SetName(StatusTests, "Tests: " + summary);
+    }
+
+    private async Task UpdateGitAsync()
+    {
+        if (!Ws.IsOpen) { StatusBranch.Visibility = Visibility.Collapsed; return; }
+        var path = Ws.Path;
+        var info = await GitInfo.ReadAsync(path);
+        if (path != Ws.Path) return;
+        if (info is not { } git) { StatusBranch.Visibility = Visibility.Collapsed; return; }
+        StatusBranch.Visibility = Visibility.Visible;
+        StatusBranchText.Text = git.Changed is > 0 ? $"{git.Branch}*" : git.Branch;
+        var tip = git.Changed switch
+        {
+            null => $"Branch {git.Branch}",
+            0 => $"Branch {git.Branch}: no changes",
+            1 => $"Branch {git.Branch}: 1 changed file",
+            var n => $"Branch {git.Branch}: {n} changed files",
+        };
+        ToolTipService.SetToolTip(StatusBranch, tip + " (click for a terminal)");
+        AutomationProperties.SetName(StatusBranch, tip);
     }
 
     private void Activity_Click(object sender, RoutedEventArgs e)
     {
         if (!Build.IsRunning && Build.ResultKind == ResultKind.Error && IssuesPanel.Errors > 0) ShowDock("issues");
+        else if (!Build.IsRunning && Build.CommandId == "test") ShowDock("tests");
         else ShowDock("output", Output.Build);
     }
 
@@ -410,8 +734,8 @@ public sealed partial class MainWindow : Window
     private void ProjectMenu_Opening(object sender, object e)
     {
         ProjectMenu.Items.Clear();
-        ProjectMenu.Items.Add(MenuItem("Open folder...", "open-folder", "", "Ctrl+O"));
-        ProjectMenu.Items.Add(MenuItem("New project...", "new-project", "", "Ctrl+Shift+N"));
+        ProjectMenu.Items.Add(MenuItem("Open folder...", "open-folder", ""));
+        ProjectMenu.Items.Add(MenuItem("New project...", "new-project", ""));
         if (Ws.Recent.Count > 0)
         {
             ProjectMenu.Items.Add(new MenuFlyoutSeparator());
@@ -432,23 +756,55 @@ public sealed partial class MainWindow : Window
         if (Ws.IsOpen)
         {
             ProjectMenu.Items.Add(new MenuFlyoutSeparator());
-            ProjectMenu.Items.Add(MenuItem(EditorMenuItem.Text, "editor", "", "Ctrl+Shift+O"));
-            ProjectMenu.Items.Add(MenuItem("Reveal in File Explorer", "reveal", ""));
-            ProjectMenu.Items.Add(MenuItem("Open Ubuntu terminal here", "terminal", ""));
+            ProjectMenu.Items.Add(MenuItem("Project settings", "project-settings", ""));
             ProjectMenu.Items.Add(MenuItem("Close project", "close-project", ""));
         }
     }
 
-    private MenuFlyoutItem MenuItem(string text, string command, string glyph, string? shortcut = null)
+    private MenuFlyoutItem MenuItem(string text, string command, string glyph)
     {
         var item = new MenuFlyoutItem { Text = text, Tag = command, Icon = new FontIcon { Glyph = glyph } };
-        if (shortcut != null) item.KeyboardAcceleratorTextOverride = shortcut;
+        if (_keys.ShortcutFor(command) is { } shortcut) item.KeyboardAcceleratorTextOverride = shortcut;
         item.Click += Command_Click;
         return item;
     }
 
+    /// <summary>Menu items show the shortcut of their command (from keybindings.json too).</summary>
+    private void LabelMenus()
+    {
+        foreach (var bar in Menus.Items)
+            foreach (var item in bar.Items.OfType<MenuFlyoutItem>())
+                if (item.Tag is string id && id != "exit")
+                    item.KeyboardAcceleratorTextOverride = _keys.ShortcutFor(id) ?? "";
+        ToolTipService.SetToolTip(RunButton, $"Build, install on the device and open the app ({_keys.AllShortcutsFor("run")})");
+        ToolTipService.SetToolTip(BuildButton, $"Build only ({_keys.AllShortcutsFor("build")})");
+        ToolTipService.SetToolTip(PaletteButton, $"All commands ({_keys.AllShortcutsFor("palette")})");
+    }
+
+    /// <summary>Brings the window forward (a second start of the app, a toast).</summary>
+    public void BringToFront() => WindowChrome.BringToFront(Hwnd);
+
+    /// <summary>
+    /// Makes <paramref name="folder"/> the open project, for the command line: true when it is one (or
+    /// already open). Doesn't ask anything; a running command keeps the current project.
+    /// </summary>
+    public async Task<bool> OpenFromCommandLineAsync(string folder)
+    {
+        folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        if (Ws.IsOpen && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Ws.Path)), folder, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!File.Exists(Path.Combine(folder, "Package.swift")) || !File.Exists(Path.Combine(folder, "xtool.yml"))) return false;
+        if (Build.IsRunning) return false;
+        await OpenProjectAsync(folder);
+        return Ws.IsOpen;
+    }
+
     private async Task OpenProjectAsync(string folder)
     {
+        if (Build.IsRunning)
+        {
+            ShowNotice(InfoBarSeverity.Informational, "A command is running", $"Stop {Build.Command} before opening another project.", null, CommandButton("Stop", "stop"));
+            return;
+        }
         if (!Directory.Exists(folder))
         {
             ShowNotice(InfoBarSeverity.Warning, "Folder not found", folder, null);
@@ -456,6 +812,7 @@ public sealed partial class MainWindow : Window
         }
         NoticeBar.IsOpen = false;
         Build.Issues.Clear();
+        TestsPanel.Clear();
         await Ws.OpenAsync(folder);
         Navigate("project");
     }
@@ -463,38 +820,50 @@ public sealed partial class MainWindow : Window
     // ------------------------------------------------------------------ commands
     private List<CommandInfo> BuildCommandList() =>
     [
-        new("run", "Run: build, install and open the app", "F5"),
-        new("build", "Build", "Ctrl+B"),
-        new("stop", "Stop", "Shift+F5"),
-        new("ipa", "Export signed .ipa"),
-        new("clean", "Clean build folder", "Ctrl+Shift+K"),
-        new("open-app", "Open the app on the device"),
-        new("close-app", "Close the app on the device"),
-        new("next-issue", "Go to next issue", "F8"),
-        new("new-project", "New project", "Ctrl+Shift+N"),
-        new("open-folder", "Open folder", "Ctrl+O"),
-        new("close-project", "Close project"),
-        new("editor", "Open the project in the editor", "Ctrl+Shift+O"),
-        new("reveal", "Reveal the project in File Explorer"),
-        new("terminal", "Open an Ubuntu terminal in the project"),
-        new("view:project", "View: Project"),
-        new("view:screen", "View: Screen"),
-        new("view:device", "View: Device details and apps"),
-        new("view:environment", "View: Environment (setup checklist)"),
-        new("view:settings", "View: Settings", "Ctrl+,"),
-        new("toggle-explorer", "View: Show or hide the explorer", "Ctrl+Shift+E"),
-        new("toggle-panel", "View: Show or hide the panel", "Ctrl+J"),
-        new("show-output", "View: Output", "Ctrl+Shift+U"),
-        new("show-issues", "View: Issues", "Ctrl+Shift+M"),
-        new("show-log", "View: Device log", "Ctrl+Shift+Y"),
-        new("start-log", "Device log: start or stop"),
-        new("screenshot", "Device: Take a screenshot"),
-        new("crashes", "Device: Get crash reports"),
-        new("restart-connection", "Device: Restart connection"),
-        new("pair", "Device: Pair (Trust this computer)"),
-        new("sign-in", "Apple ID: Sign in"),
-        new("shortcuts", "Help: Keyboard shortcuts"),
-        new("data-folder", "Help: Open the data folder"),
+        new("run", "Run: build, install and open the app", ""),
+        new("build", "Build", ""),
+        new("test", "Test: run the Swift package tests in Ubuntu", ""),
+        new("stop", "Stop (or close the app opened from here)", ""),
+        new("ipa", "Export signed .ipa", ""),
+        new("clean", "Clean build folder", ""),
+        new("open-app", "Open the app on the device", ""),
+        new("close-app", "Close the app on the device", ""),
+        new("next-issue", "Next issue", ""),
+        new("prev-issue", "Previous issue", ""),
+        new("project-settings", "Project settings (version, icon, privacy, signing, packages)", ""),
+        new("new-project", "New project", ""),
+        new("open-folder", "Open folder", ""),
+        new("close-project", "Close project", ""),
+        new("editor", "Open the project in the editor", ""),
+        new("vscode-setup", "Set up VS Code for this project (language server, tasks)", ""),
+        new("reveal", "Reveal the project in File Explorer", ""),
+        new("terminal", "Open a terminal in the project", ""),
+        new("view:project", "View: Project", ""),
+        new("view:screen", "View: Screen", ""),
+        new("screen-window", "View: Screen in its own window", ""),
+        new("view:device", "View: Device and apps", ""),
+        new("view:environment", "View: Environment", ""),
+        new("view:settings", "View: Settings", ""),
+        new("toggle-explorer", "View: Show or hide the explorer", ""),
+        new("toggle-panel", "View: Show or hide the panel", ""),
+        new("show-output", "View: Output", ""),
+        new("show-issues", "View: Issues", ""),
+        new("show-tests", "View: Tests", ""),
+        new("show-log", "View: Device log", ""),
+        new("show-console", "View: App console (print output)", ""),
+        new("show-crashes", "View: Crashes", ""),
+        new("show-monitor", "View: App monitor (CPU and memory)", ""),
+        new("start-log", "Device log: start or stop", ""),
+        new("screenshot", "Device: Take a screenshot", ""),
+        new("crashes", "Device: Get crash reports", ""),
+        new("restart-connection", "Device: Restart connection", ""),
+        new("pair", "Device: Pair (Trust this computer)", ""),
+        new("sign-in", "Apple ID: Sign in", ""),
+        new("palette", "Show all commands", ""),
+        new("shortcuts", "Help: Keyboard shortcuts", ""),
+        new("edit-keybindings", "Help: Edit keyboard shortcuts", ""),
+        new("data-folder", "Help: Open the data folder", ""),
+        new("about", "Help: About iOS Dev Setup", ""),
     ];
 
     private async void Command_Click(object sender, RoutedEventArgs e)
@@ -502,7 +871,8 @@ public sealed partial class MainWindow : Window
         if ((sender as FrameworkElement)?.Tag is string id) await RunCommandAsync(id);
     }
 
-    private async Task RunCommandAsync(string id)
+    /// <summary>Runs a command by id; the entry point for menus, buttons, shortcuts, the palette and the command line.</summary>
+    public async Task RunCommandAsync(string id)
     {
         try
         {
@@ -523,11 +893,12 @@ public sealed partial class MainWindow : Window
             case "run":
             case "build":
             case "ipa":
+            case "test":
                 await BuildCommandAsync(id);
                 break;
-            case "stop": Build.Stop(); break;
+            case "stop": await Build.StopAsync(); break;
             case "clean":
-                if (!RequireProject()) return;
+                if (!RequireProject() || !await RequireIdleAsync("clean")) return;
                 if (!await Ui.ConfirmAsync(Root.XamlRoot, "Clean build folder",
                         "Deletes the project's .build and xtool folders. The next build compiles everything again.", "Clean")) return;
                 ShowDock("output", Output.Build);
@@ -535,24 +906,33 @@ public sealed partial class MainWindow : Window
                 break;
             case "open-app":
             case "close-app":
-                if (!RequireProject()) return;
+                if (!RequireProject() || !await RequireIdleAsync(id)) return;
                 ShowDock("output", Output.Build);
                 await (id == "open-app" ? Build.OpenAppAsync() : Build.CloseAppAsync());
                 break;
-            case "next-issue": GoToNextIssue(); break;
+            case "next-issue": GoToIssue(+1); break;
+            case "prev-issue": GoToIssue(-1); break;
+            case "project-settings":
+                if (!RequireProject()) return;
+                Navigate("project");
+                _project.ShowTab("general");
+                break;
 
             case "new-project": await NewProjectAsync(); break;
             case "open-folder": await OpenFolderAsync(); break;
             case "close-project":
+                if (!await RequireIdleAsync("close the project")) return;
                 Build.Issues.Clear();
+                TestsPanel.Clear();
                 await Ws.CloseAsync();
                 Navigate("project");
                 break;
             case "editor":
                 if (!RequireProject()) return;
                 if (!EditorLauncher.OpenFolder(Ws.Path))
-                    ShowNotice(InfoBarSeverity.Warning, "Couldn't open the editor", "Choose the code editor in Settings.", null);
+                    ShowNotice(InfoBarSeverity.Warning, "Couldn't open the editor", "Choose the code editor in Settings.", null, CommandButton("Settings", "view:settings"));
                 break;
+            case "vscode-setup": await SetUpVsCodeAsync(); break;
             case "reveal":
                 if (RequireProject()) Ui.Open(Ws.Path);
                 break;
@@ -564,24 +944,31 @@ public sealed partial class MainWindow : Window
             case "toggle-panel": ToggleDock(); break;
             case "show-output": ShowDock("output"); break;
             case "show-issues": ShowDock("issues"); break;
+            case "show-tests": ShowDock("tests"); break;
             case "show-log": ShowDock("log"); break;
+            case "show-console": ShowDock("console"); break;
+            case "show-crashes": ShowDock("crashes"); break;
+            case "show-monitor": ShowDock("monitor"); break;
             case "start-log":
                 ShowDock("log");
                 if (DeviceLog.IsRunning) DeviceLog.Stop(); else _ = DeviceLog.StartAsync();
                 break;
             case "palette": OpenPalette(); break;
+            case "screen-window": PopOutScreen(); break;
 
             case "screenshot": Navigate("device"); await _device.TakeScreenshotAsync(); break;
-            case "crashes": Navigate("device"); await _device.GetCrashReportsAsync(); break;
+            case "crashes": ShowDock("crashes"); await CrashesPanel.PullAsync(); break;
             case "restart-connection": ShowDock("output", Output.Device); await DeviceMenu.Restart(); break;
             case "pair": ShowDock("output", Output.Device); await DeviceMenu.Pair(); break;
             case "sign-in": await AccountMenu.SignInAsync(); break;
 
             case "shortcuts": await ShowShortcutsAsync(); break;
+            case "edit-keybindings": EditKeybindings(); break;
             case "data-folder":
                 Directory.CreateDirectory(AppSettings.DataDir);
                 Ui.Open(AppSettings.DataDir);
                 break;
+            case "about": await ShowAboutAsync(); break;
             case "exit": Close(); break;
         }
     }
@@ -589,43 +976,67 @@ public sealed partial class MainWindow : Window
     private bool RequireProject()
     {
         if (Ws.IsOpen) return true;
-        ShowNotice(InfoBarSeverity.Informational, "No project open", "Open a project folder or create one first (File menu).", null);
+        ShowNotice(InfoBarSeverity.Informational, "No project open", "Open a project folder or create one first.", null,
+            CommandButton("Open folder", "open-folder"), CommandButton("New project", "new-project"));
         return false;
+    }
+
+    /// <summary>When a command is running: asks whether to stop it first (like Xcode's "replace the running build?").</summary>
+    private async Task<bool> RequireIdleAsync(string what)
+    {
+        if (!Build.IsRunning) return true;
+        if (!await Ui.ConfirmAsync(Root.XamlRoot, $"{Build.Command} is running",
+                $"Stop it and {what} instead?", "Stop and continue")) return false;
+        Build.Stop();
+        for (var i = 0; i < 100 && Build.IsRunning; i++) await Task.Delay(100);
+        return !Build.IsRunning;
     }
 
     private async Task BuildCommandAsync(string id)
     {
-        if (Build.IsRunning) return;
         if (!Ws.IsOpen) { RequireProject(); return; }
+        var verb = id switch { "run" => "run again", "ipa" => "export", "test" => "test", _ => "build again" };
+        if (!await RequireIdleAsync(verb)) return;
         if (!Build.CanBuild)
         {
-            var missing = Build.Missing();
+            var blockers = Build.Blockers();
             ShowNotice(InfoBarSeverity.Warning, "Can't build yet",
-                missing.Count > 0 ? "Missing: " + string.Join("; ", missing) + "." : "Wait for the status check to finish.", null);
+                blockers.Count > 0 ? "Missing: " + string.Join("; ", blockers) + "." : "Wait for the status check to finish.", null,
+                blockers.Count > 0 && State.Status?.SdkInstalled == false ? [CommandButton("Environment", "view:environment")] : []);
             return;
         }
         NoticeBar.IsOpen = false;
-        ShowDock("output", Output.Build);
         switch (id)
         {
-            case "run": await Build.RunAsync(); break;
-            case "build": await Build.BuildAsync(); break;
+            case "run":
+                ShowDock("output", Output.Build);
+                await Build.RunAsync();
+                break;
+            case "build":
+                ShowDock("output", Output.Build);
+                await Build.BuildAsync();
+                break;
             case "ipa":
+                ShowDock("output", Output.Build);
                 if (await Build.ExportIpaAsync() && Directory.Exists(Path.Combine(Ws.Path, "xtool")))
                     Ui.Open(Path.Combine(Ws.Path, "xtool"));
                 break;
+            case "test":
+                await RunTestsAsync(null);
+                break;
         }
-        // Like an IDE: after a failed build, show what failed.
-        if (Build.Phase == BuildPhase.Failed && Build.Issues.Counts().Errors > 0) ShowDock("issues");
     }
 
-    private void GoToNextIssue()
+    /// <summary>F8 / Shift+F8: the next or previous issue, selected in the list and opened in the editor.</summary>
+    private void GoToIssue(int step)
     {
-        var issues = Build.Issues.Snapshot().Where(i => i.File != null)
-            .OrderBy(i => i.IsError ? 0 : 1).ToList();
+        var issues = IssuesPanel.Ordered().Where(i => i.File != null).ToList();
         if (issues.Count == 0) { ShowDock("issues"); return; }
-        var issue = issues[_nextIssue % issues.Count];
-        _nextIssue++;
+        _issueIndex = (_issueIndex + step + issues.Count) % issues.Count;
+        if (_issueIndex < 0) _issueIndex = issues.Count - 1;
+        var issue = issues[_issueIndex];
+        ShowDock("issues");
+        IssuesPanel.Select(issue);
         if (!EditorLauncher.OpenFile(issue.File!, issue.Line, issue.Column))
             ShowNotice(InfoBarSeverity.Warning, $"Couldn't open {issue.FileName}", "Choose the code editor in Settings.", null);
     }
@@ -643,80 +1054,209 @@ public sealed partial class MainWindow : Window
     {
         if (State.Status?.Xtool == null)
         {
-            ShowNotice(InfoBarSeverity.Warning, "Build tools needed", "Install the build tools from the Environment checklist first.", null);
-            Navigate("environment");
+            ShowNotice(InfoBarSeverity.Warning, "Build tools needed", "Install the build tools from the Environment checklist first.", null,
+                CommandButton("Environment", "view:environment"));
             return;
         }
+        if (!await RequireIdleAsync("create a project")) return;
         if (await Dialogs.NewProjectDialog.AskAsync(Root.XamlRoot) is not { } answer) return;
         ShowDock("output", Output.General);
         var log = Output.To(Output.General);
         log("");
         log($"===== New project {answer.ProjectName}  {DateTime.Now:HH:mm:ss} =====");
-        var folder = await Actions.NewProjectAsync(answer.Location, answer.ProjectName, answer.BundleId, log);
+        var folder = await Actions.NewProjectAsync(answer.Location, answer.ProjectName, answer.BundleId, log, answer.TemplateId, answer.InitGit);
         if (folder == null)
         {
             ShowNotice(InfoBarSeverity.Error, "Couldn't create the project", "See the output below.", Output.General);
             return;
         }
         await OpenProjectAsync(folder);
-        var open = new Button { Content = EditorLauncher.EditorName() is { } editor ? $"Open in {editor}" : "Open folder" };
-        open.Click += (_, _) => { NoticeBar.IsOpen = false; EditorLauncher.OpenFolder(folder); };
+        if (answer.SetUpVsCode) VsCodeSetup.Write(folder, log);
         ShowNotice(InfoBarSeverity.Success, $"{answer.ProjectName} created",
-            "Edit Sources in your editor, then press F5 to build and run it on the device.", null, open);
+            $"Edit Sources in your editor, then press {_keys.ShortcutFor("run") ?? "F5"} to build and run it on the device.", null,
+            CommandButton(EditorLauncher.EditorName() is { } editor ? $"Open in {editor}" : "Open folder", "editor"),
+            CommandButton("Run", "run"));
+    }
+
+    private async Task SetUpVsCodeAsync()
+    {
+        if (!RequireProject()) return;
+        var log = Output.To(Output.General);
+        ShowDock("output", Output.General);
+        var written = VsCodeSetup.Write(Ws.Path, log);
+        var remote = await EditorLauncher.HasWslExtensionAsync();
+        ShowNotice(InfoBarSeverity.Success, "VS Code is set up for this project",
+            $"{written}. Ctrl+Shift+B in VS Code builds with iOS Dev Setup; errors show in VS Code's Problems." +
+            (remote ? "" : " For Swift completion and live errors, install VS Code's WSL extension and choose WSL in Settings."),
+            null, CommandButton("Open in VS Code", "editor"));
     }
 
     private async Task ShowShortcutsAsync()
     {
-        var text = string.Join("\n", _commands.Where(c => c.Shortcut != null).Select(c => $"{c.Shortcut,-14} {c.Title}"));
+        var names = _commands.ToDictionary(c => c.Id, c => c.Title);
+        var lines = _keys.Bindings
+            .GroupBy(b => b.Command)
+            .Select(g => (Keys: string.Join(", ", g.Select(b => b.Key.ToString())), Title: names.GetValueOrDefault(g.Key, g.Key)))
+            .Select(x => $"{x.Keys,-22} {x.Title}");
         var dialog = new ContentDialog
         {
             XamlRoot = Root.XamlRoot,
             Title = "Keyboard shortcuts",
-            Content = new TextBlock
+            Content = new ScrollViewer
             {
-                Text = text + "\n\nIn the explorer and the Issues list: Enter or double-click opens the file.",
-                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-                IsTextSelectionEnabled = true,
-                TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 480,
+                Content = new TextBlock
+                {
+                    Text = string.Join("\n", lines) + "\n\nIn the explorer and the Issues list: Enter or double-click opens the file." +
+                           "\nAlt opens the menus (Alt+F File, Alt+P Product, Alt+D Device, Alt+V View, Alt+H Help)." +
+                           "\nHelp > Edit keyboard shortcuts changes them.",
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                    IsTextSelectionEnabled = true,
+                    TextWrapping = TextWrapping.Wrap,
+                },
             },
+            PrimaryButtonText = "Edit shortcuts",
             CloseButtonText = "Close",
         };
-        await dialog.ShowAsync();
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary) EditKeybindings();
+    }
+
+    private async Task ShowAboutAsync()
+    {
+        var s = State.Status;
+        var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "?";
+        var text =
+            $"iOS Dev Setup {version}\n" +
+            $"Windows {Environment.OSVersion.Version}, .NET {Environment.Version}\n" +
+            $"WSL distribution: {Settings.Distro}{(s?.WslUser is { } u ? $" (user {u})" : "")}\n" +
+            $"Swift: {s?.Swift ?? "not installed"}\n" +
+            $"xtool: {s?.Xtool ?? "not installed"}\n" +
+            $"iOS SDK: {s?.Sdk ?? "unknown"}\n" +
+            $"pymobiledevice3: {(s?.LauncherInstalled == true ? "installed" : "not installed")}\n" +
+            $"Apple Mobile Device Service: {(s?.AppleServiceRunning == true ? "running" : s?.AppleServiceInstalled == true ? "stopped" : "not installed")}\n" +
+            $"Device: {(s?.DeviceReady == true ? $"{s.DeviceModel} with iOS {s.DeviceOs}" : "none")}\n" +
+            $"Data folder: {AppSettings.DataDir}";
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            Title = "About iOS Dev Setup",
+            Content = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock { Text = "An IDE for iOS apps on Windows, without the text editor: write code in VS Code, build with xtool in Ubuntu (WSL), run on your iPhone or iPad.", TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = text, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap },
+                },
+            },
+            PrimaryButtonText = "Copy diagnostics",
+            CloseButtonText = "Close",
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            // Diagnostics for a bug report: versions and states only, no paths or names.
+            package.SetText(string.Join("\n", text.Split('\n').Where(l => !l.StartsWith("Data folder", StringComparison.Ordinal))
+                .Select(l => l.StartsWith("WSL distribution", StringComparison.Ordinal) ? $"WSL distribution: {Settings.Distro}" : l)));
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+        }
+    }
+
+    // ------------------------------------------------------------------ screen in its own window
+    private UIElement ScreenElsewhere()
+    {
+        var back = new Button { Content = "Bring the screen back here", HorizontalAlignment = HorizontalAlignment.Center };
+        back.Click += (_, _) => _screenWindow?.Close();
+        return new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 12,
+            Children =
+            {
+                new TextBlock { Text = "The screen is in its own window.", HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] },
+                back,
+            },
+        };
+    }
+
+    /// <summary>Moves the Screen view into a window of its own (always on top), to watch the app while reading the log.</summary>
+    private void PopOutScreen()
+    {
+        if (_screenWindow != null) { _screenWindow.Activate(); return; }
+        if (ReferenceEquals(PageHost.Content, _screen)) PageHost.Content = null;
+        var window = new Window { Title = "Screen - iOS Dev Setup", SystemBackdrop = new MicaBackdrop() };
+        window.Content = _screen;
+        var scale = WindowChrome.GetDpiForWindow(Hwnd) / 96.0;
+        window.AppWindow.Resize(new SizeInt32((int)(520 * scale), (int)(860 * scale)));
+        if (window.AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
+        var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+        if (File.Exists(icon)) window.AppWindow.SetIcon(icon);
+        window.Closed += (_, _) =>
+        {
+            window.Content = null;
+            _screenWindow = null;
+            if (_view == "screen") PageHost.Content = _screen;
+        };
+        _screenWindow = window;
+        _screen.PoppedOut = true;
+        window.Activate();
+        if (_view == "screen") PageHost.Content = ScreenElsewhere();
     }
 
     // ------------------------------------------------------------------ shortcuts
+    private static string KeybindingsPath => Path.Combine(AppSettings.DataDir, "keybindings.json");
+
+    private void LoadKeybindings()
+    {
+        string? json = null;
+        try
+        {
+            if (File.Exists(KeybindingsPath))
+            {
+                json = File.ReadAllText(KeybindingsPath);
+                _keysWritten = File.GetLastWriteTimeUtc(KeybindingsPath);
+            }
+        }
+        catch { }
+        _keys = Keybindings.Create(json);
+        if (_keys.Problems.Count > 0)
+            ShowNotice(InfoBarSeverity.Warning, "Some keyboard shortcuts were skipped", string.Join(" ", _keys.Problems.Take(3)), null);
+    }
+
+    private void ReloadKeybindingsIfChanged()
+    {
+        try
+        {
+            if (!File.Exists(KeybindingsPath) || File.GetLastWriteTimeUtc(KeybindingsPath) == _keysWritten) return;
+        }
+        catch { return; }
+        LoadKeybindings();
+        SetUpShortcuts();
+        LabelMenus();
+    }
+
+    private void EditKeybindings()
+    {
+        Directory.CreateDirectory(AppSettings.DataDir);
+        if (!File.Exists(KeybindingsPath)) File.WriteAllText(KeybindingsPath, Keybindings.Template());
+        if (!EditorLauncher.OpenFile(KeybindingsPath)) Ui.Open(KeybindingsPath);
+    }
+
     private void SetUpShortcuts()
     {
-        void Add(VirtualKey key, VirtualKeyModifiers modifiers, string command)
+        Root.KeyboardAccelerators.Clear();
+        foreach (var (key, command) in _keys.Bindings)
         {
-            var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
+            var accelerator = new KeyboardAccelerator { Key = (VirtualKey)key.Key, Modifiers = (VirtualKeyModifiers)(int)key.Mods };
+            var id = command;
             accelerator.Invoked += (sender, args) =>
             {
                 args.Handled = true;
                 if (DialogOpen()) return;
-                _ = RunCommandAsync(command);
+                _ = RunCommandAsync(id);
             };
             Root.KeyboardAccelerators.Add(accelerator);
         }
-        const VirtualKeyModifiers Ctrl = VirtualKeyModifiers.Control;
-        const VirtualKeyModifiers CtrlShift = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift;
-
-        Add(VirtualKey.F5, VirtualKeyModifiers.None, "run");
-        Add(VirtualKey.F5, VirtualKeyModifiers.Shift, "stop");
-        Add(VirtualKey.B, Ctrl, "build");
-        Add(VirtualKey.K, CtrlShift, "clean");
-        Add(VirtualKey.F8, VirtualKeyModifiers.None, "next-issue");
-        Add(VirtualKey.N, CtrlShift, "new-project");
-        Add(VirtualKey.O, Ctrl, "open-folder");
-        Add(VirtualKey.O, CtrlShift, "editor");
-        Add(VirtualKey.P, CtrlShift, "palette");
-        Add(VirtualKey.F1, VirtualKeyModifiers.None, "palette");
-        Add(VirtualKey.E, CtrlShift, "toggle-explorer");
-        Add(VirtualKey.J, Ctrl, "toggle-panel");
-        Add(VirtualKey.U, CtrlShift, "show-output");
-        Add(VirtualKey.M, CtrlShift, "show-issues");
-        Add(VirtualKey.Y, CtrlShift, "show-log");
-        Add((VirtualKey)188, Ctrl, "view:settings");  // Ctrl+, (VK_OEM_COMMA)
         // Accelerators would otherwise show tooltips on the root grid.
         Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
     }
@@ -728,25 +1268,67 @@ public sealed partial class MainWindow : Window
     private void OpenPalette() => PaletteFlyout.ShowAt(PaletteButton);
 
     // A search box over a list that is always shown (like VS Code's): type to filter, Up/Down to
-    // choose, Enter or a click to run.
-    private List<CommandInfo> _paletteItems = [];
+    // choose, Enter or a click to run. Commands, recent projects and the project's files.
+    private List<PaletteEntry> _paletteItems = [];
+    private List<string>? _projectFiles;
 
     private void PaletteFlyout_Opened(object sender, object e)
     {
         PaletteBox.Text = "";
+        _projectFiles = null;
         FilterPalette();
         PaletteBox.Focus(FocusState.Programmatic);
     }
 
-    private static string Label(CommandInfo c) => c.Shortcut != null ? $"{c.Title}    ({c.Shortcut})" : c.Title;
+    private IEnumerable<PaletteEntry> PaletteCandidates(bool withFiles)
+    {
+        foreach (var c in _commands)
+            yield return new PaletteEntry { Title = c.Title, Shortcut = _keys.ShortcutFor(c.Id) ?? "", Glyph = c.Glyph, Kind = "command", Key = c.Id };
+        foreach (var path in Ws.Recent.Where(p => !string.Equals(p, Ws.Path, StringComparison.OrdinalIgnoreCase)))
+            yield return new PaletteEntry { Title = "Open recent: " + Path.GetFileName(path), Detail = path, Glyph = "", Kind = "project", Key = path };
+        if (!withFiles || !Ws.IsOpen) yield break;
+        _projectFiles ??= ListProjectFiles(Ws.Path);
+        foreach (var file in _projectFiles)
+            yield return new PaletteEntry { Title = Path.GetFileName(file), Detail = Path.GetRelativePath(Ws.Path, file), Glyph = "", Kind = "file", Key = file };
+    }
+
+    private static List<string> ListProjectFiles(string root)
+    {
+        var files = new List<string>();
+        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".build", "xtool", ".git", ".swiftpm", ".vscode", "node_modules" };
+        var pending = new Stack<string>([root]);
+        while (pending.Count > 0 && files.Count < 5000)
+        {
+            var dir = pending.Pop();
+            try
+            {
+                foreach (var sub in Directory.EnumerateDirectories(dir))
+                    if (!skip.Contains(Path.GetFileName(sub))) pending.Push(sub);
+                files.AddRange(Directory.EnumerateFiles(dir));
+            }
+            catch { }
+        }
+        return files;
+    }
 
     private void FilterPalette()
     {
-        var words = PaletteBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        _paletteItems = _commands
-            .Where(c => words.All(w => c.Title.Contains(w, StringComparison.OrdinalIgnoreCase) || c.Id.Contains(w, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
-        PaletteList.ItemsSource = _paletteItems.Select(Label).ToList();
+        var query = PaletteBox.Text.Trim();
+        var recent = Settings.RecentCommands;
+        var items = new List<PaletteEntry>();
+        foreach (var entry in PaletteCandidates(withFiles: query.Length >= 2))
+        {
+            var score = query.Length == 0 ? 1 : FuzzyMatch.Score(query, entry.Title);
+            if (score == 0 && entry.Kind == "file" && query.Contains('/') ) score = FuzzyMatch.Score(query, entry.Detail);
+            if (score == 0) continue;
+            var position = entry.Kind == "command" ? recent.IndexOf(entry.Key) : -1;
+            entry.Score = score + (position >= 0 ? 500 - position * 40 : 0) + (entry.Kind == "file" ? -50 : 0);
+            items.Add(entry);
+        }
+        _paletteItems = query.Length == 0
+            ? items.OrderByDescending(e => e.Score).ThenBy(e => e.Kind == "command" ? 0 : 1).ToList()
+            : items.OrderByDescending(e => e.Score).Take(80).ToList();
+        PaletteList.ItemsSource = _paletteItems;
         if (_paletteItems.Count > 0) PaletteList.SelectedIndex = 0;
     }
 
@@ -769,15 +1351,28 @@ public sealed partial class MainWindow : Window
 
     private void PaletteList_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (PaletteList.ItemsSource is List<string> labels && e.ClickedItem is string label)
-            RunPaletteItem(labels.IndexOf(label));
+        if (e.ClickedItem is PaletteEntry entry) RunPaletteItem(_paletteItems.IndexOf(entry));
     }
 
     private void RunPaletteItem(int index)
     {
         if (index < 0 || index >= _paletteItems.Count) return;
-        var id = _paletteItems[index].Id;
+        var entry = _paletteItems[index];
         PaletteFlyout.Hide();
-        _ = RunCommandAsync(id);
+        switch (entry.Kind)
+        {
+            case "project": _ = OpenProjectAsync(entry.Key); break;
+            case "file":
+                if (!EditorLauncher.OpenFile(entry.Key))
+                    ShowNotice(InfoBarSeverity.Warning, $"Couldn't open {entry.Title}", "Choose the code editor in Settings.", null);
+                break;
+            default:
+                Settings.RecentCommands.Remove(entry.Key);
+                Settings.RecentCommands.Insert(0, entry.Key);
+                if (Settings.RecentCommands.Count > 8) Settings.RecentCommands.RemoveRange(8, Settings.RecentCommands.Count - 8);
+                Settings.Save();
+                _ = RunCommandAsync(entry.Key);
+                break;
+        }
     }
 }

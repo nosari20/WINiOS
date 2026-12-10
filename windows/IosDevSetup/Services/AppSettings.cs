@@ -30,7 +30,35 @@ public sealed class AppSettings
     /// <summary>Show the device log, filtered to the app, once Run has opened it.</summary>
     public bool LogOnRun { get; set; } = true;
 
+    /// <summary>How VS Code opens projects: "wsl" (Remote - WSL: Swift language server with the iOS SDK),
+    /// "windows" (plain Windows VS Code) or "auto" (WSL when the WSL extension is installed).</summary>
+    public string VsCodeMode { get; set; } = "auto";
+    /// <summary>Run opens the app with its console (print output) in the Console tab, instead of plainly.</summary>
+    public bool ConsoleOnRun { get; set; }
+    /// <summary>Windows notification and taskbar flash when a command ends while the window is in the background.</summary>
+    public bool Notifications { get; set; } = true;
+    /// <summary>Build when a Swift file of the project is saved (when the editor gives no live errors).</summary>
+    public bool BuildOnSave { get; set; }
+    /// <summary>"system", "light" or "dark".</summary>
+    public string Theme { get; set; } = "system";
+    /// <summary>Smaller controls and spacing.</summary>
+    public bool Compact { get; set; }
+    /// <summary>Commands run from the palette, newest first (shown first there).</summary>
+    public List<string> RecentCommands { get; set; } = [];
+    /// <summary>Settings of each project, by folder.</summary>
+    public Dictionary<string, ProjectPrefs> Projects { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The settings of a project folder (created on first use).</summary>
+    public ProjectPrefs For(string folder)
+    {
+        if (!Projects.TryGetValue(folder, out var prefs)) Projects[folder] = prefs = new ProjectPrefs();
+        return prefs;
+    }
+
     // Window layout
+    /// <summary>Normal window bounds in screen pixels (x, y, width, height); null until first closed.</summary>
+    public int[]? WindowBounds { get; set; }
+    public bool WindowMaximized { get; set; }
     public bool ExplorerVisible { get; set; } = true;
     public double ExplorerWidth { get; set; } = 260;
     public bool DockVisible { get; set; } = true;
@@ -67,6 +95,22 @@ public sealed class AppSettings
     }
 
     private static string DefaultProjectPath() => "";
+}
+
+/// <summary>What is remembered for each project.</summary>
+public sealed class ProjectPrefs
+{
+    /// <summary>Device log text filter.</summary>
+    public string LogMatch { get; set; } = "";
+    /// <summary>Hidden device log levels, e.g. ["Debug"].</summary>
+    public List<string>? LogHiddenLevels { get; set; }
+    /// <summary>Arguments passed to the app when Run opens it with its console.</summary>
+    public string LaunchArguments { get; set; } = "";
+    /// <summary>Environment variables for the app, one KEY=value per line.</summary>
+    public string LaunchEnvironment { get; set; } = "";
+    /// <summary>bash commands run in the project folder (in WSL) before and after each build.</summary>
+    public string PreBuild { get; set; } = "";
+    public string PostBuild { get; set; } = "";
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

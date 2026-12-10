@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="IosDevSetup.Controls.AppConsoleView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:IosDevSetup.Controls">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid Padding="8,2" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button
+                x:Name="DetachButton"
+                AutomationProperties.Name="Stop showing the app's output"
+                Click="Detach_Click"
+                IsEnabled="False"
+                ToolTipService.ToolTip="Stop showing the output (the app keeps running; Stop closes it)">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="12" Glyph="&#xE71A;" />
+                    <TextBlock Text="Detach" />
+                </StackPanel>
+            </Button>
+            <TextBlock
+                x:Name="StateText"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                AutomationProperties.LiveSetting="Polite"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextTrimming="CharacterEllipsis" />
+            <CheckBox
+                x:Name="OnRunBox"
+                Grid.Column="2"
+                MinWidth="0"
+                Click="OnRun_Click"
+                Content="Open the app with its console on Run"
+                ToolTipService.ToolTip="Run opens the app through the developer services and shows what it prints here" />
+        </Grid>
+        <local:ConsoleView x:Name="Lines" Grid.Row="1" />
+    </Grid>
+</UserControl>

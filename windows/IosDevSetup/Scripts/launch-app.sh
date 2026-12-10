@@ -1,7 +1,9 @@
 #!/bin/bash
 # Opens or closes an installed app on the device. Embedded in iOSDevSetup.exe, run as root.
-#   launch-app.sh launch <bundle ID from xtool.yml>   open the app
+#   launch-app.sh launch <bundle ID from xtool.yml> [--env KEY=value]... [arguments...]   open the app
 #   launch-app.sh stop   <bundle ID from xtool.yml>   close it and its extensions, before reinstalling
+#   launch-app.sh console <bundle ID> [--env KEY=value]... [arguments...]
+#        open it the same way and print its stdout and stderr (print()): "@@pid N name" first, "@@exited N" when it ends
 #
 # Since iOS 17, starting an app from a computer needs a developer disk image that Apple signs for
 # the device (mounted once per device restart) and a tunnel to the device's developer services.
@@ -30,7 +32,7 @@ mount_image() {
 
 mode="$1"
 want="$2"
-case "$mode" in launch|stop) ;; *) echo "usage: $0 launch|stop <bundle ID>" >&2; exit 2 ;; esac
+case "$mode" in launch|stop|console) ;; *) echo "usage: $0 launch|stop|console <bundle ID>" >&2; exit 2 ;; esac
 [ -n "$want" ] || { echo "usage: $0 launch|stop <bundle ID>" >&2; exit 2; }
 [ -x "$P" ] || { echo "pymobiledevice3 isn't installed: update the build tools in Setup."; exit 3; }
 
@@ -68,5 +70,50 @@ fi
 
 [ -n "$bundle" ] || { echo "$want isn't installed on the device."; exit 1; }
 mount_image || exit 1
-timeout 60 "$P" developer dvt launch --userspace --kill-existing "$bundle" 2>&1 | tidy
+
+# Environment variables (--env KEY=value) and launch arguments after the bundle ID.
+shift 2
+envs=()
+while [ "$1" = --env ] && [ -n "$2" ]; do envs+=(--env "$2"); shift 2; done
+launch="$bundle"
+for a in "$@"; do launch+=" $(printf '%q' "$a")"; done
+
+if [ "$mode" = console ]; then
+  exe=$(basename "$app_path" .app)
+  export PYTHONUNBUFFERED=1   # "Process launched with pid N" must come out at once
+  # The stream prints "Process launched with pid N", then one log line per output line of the app.
+  coproc STREAM { "$P" developer dvt launch --userspace --kill-existing --stream "${envs[@]}" "$launch" 2>&1; }
+  stream_pid=$STREAM_PID
+  watcher=""
+  trap 'kill $stream_pid $watcher 2>/dev/null' EXIT
+  pid=""
+  watch_exit() {
+    # No exit event comes from the stream: look for the process every 3 s (lockdown, no tunnel needed).
+    while sleep 3; do
+      alive=$(timeout 20 "$P" processes ps 2>/dev/null | python3 -c 'import json,sys
+try: print("yes" if sys.argv[1] in json.load(sys.stdin) else "no")
+except Exception: print("?")' "$pid")
+      [ "$alive" = no ] && { echo "@@exited $pid"; kill "$stream_pid" 2>/dev/null; return; }
+    done
+  }
+  # Log lines: "2026-12-10 09:38:14,123 host PID:123[456] INFO message": keep the message.
+  re_log='^[0-9-]+ [0-9:,]+ [^ ]+ [^ ]+\[[0-9]+\] (INFO|WARNING|ERROR) (.*)$'
+  re_pid='Process launched with pid ([0-9]+)'
+  while IFS= read -r line <&"${STREAM[0]}"; do
+    if [[ -z "$pid" && "$line" =~ $re_pid ]]; then
+      pid="${BASH_REMATCH[1]}"
+      echo "@@pid $pid $exe"
+      watch_exit &
+      watcher=$!
+      continue
+    fi
+    [[ "$line" =~ $re_log ]] && line="${BASH_REMATCH[2]}"
+    [[ "$line" == *"Trying again over"* ]] && continue
+    printf '%s\n' "$line"
+  done
+  [ -n "$pid" ] || exit 1
+  exit 0
+fi
+
+timeout 60 "$P" developer dvt launch --userspace --kill-existing "${envs[@]}" "$launch" 2>&1 | tidy
 exit "${PIPESTATUS[0]}"

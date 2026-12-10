@@ -3,63 +3,241 @@
     x:Class="IosDevSetup.Controls.DeviceLogView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:IosDevSetup.Controls">
+    xmlns:local="using:IosDevSetup.Controls"
+    xmlns:services="using:IosDevSetup.Services">
+
+    <UserControl.Resources>
+        <DataTemplate x:Key="EntryTemplate" x:DataType="services:LogEntry">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    FontFamily="Cascadia Mono, Consolas"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Text="{x:Bind local:DeviceLogView.ShortTime(Time)}" />
+                <Border
+                    Grid.Column="1"
+                    Width="46"
+                    Padding="0,0"
+                    VerticalAlignment="Top"
+                    Background="{x:Bind local:DeviceLogView.LevelBackground(Level)}"
+                    CornerRadius="3">
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        FontFamily="Cascadia Mono, Consolas"
+                        FontSize="11"
+                        Foreground="{x:Bind local:DeviceLogView.LevelForeground(Level)}"
+                        Text="{x:Bind local:DeviceLogView.LevelText(Level)}" />
+                </Border>
+                <TextBlock
+                    Grid.Column="2"
+                    MaxWidth="260"
+                    FontFamily="Cascadia Mono, Consolas"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind local:DeviceLogView.Source(Process, Subsystem)}"
+                    TextTrimming="CharacterEllipsis" />
+                <TextBlock
+                    Grid.Column="3"
+                    FontFamily="Cascadia Mono, Consolas"
+                    FontSize="12"
+                    Foreground="{x:Bind local:DeviceLogView.MessageBrush(Level)}"
+                    Text="{x:Bind Message}"
+                    TextWrapping="Wrap" />
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Grid Padding="10,6,10,6" ColumnSpacing="8">
+        <!--  Stream and filters  -->
+        <Grid Padding="8,2" ColumnSpacing="6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" MaxWidth="360" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="170" MaxWidth="300" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <ComboBox
-                x:Name="ScopeBox"
-                MinWidth="170"
-                AutomationProperties.Name="Which processes"
-                SelectionChanged="ScopeBox_SelectionChanged">
-                <ComboBoxItem x:Name="AppItem" Content="Only my app" Tag="app" />
-                <ComboBoxItem Content="All processes" Tag="all" />
-            </ComboBox>
-            <TextBox
-                x:Name="FilterBox"
-                Grid.Column="1"
-                AutomationProperties.Name="Only lines containing"
-                KeyDown="FilterBox_KeyDown"
-                PlaceholderText="Only lines containing (empty = all)" />
-            <CheckBox
-                x:Name="QuietBox"
-                Grid.Column="2"
-                MinWidth="0"
-                Content="Hide system noise"
-                IsChecked="True"
-                ToolTipService.ToolTip="idevicesyslog --quiet: leaves out chatty system processes" />
             <Button
                 x:Name="StartButton"
-                Grid.Column="3"
-                AutomationProperties.Name="Start the device log"
                 Click="StartStop_Click"
-                Style="{StaticResource AccentButtonStyle}">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon x:Name="StartIcon" FontSize="12" Glyph="&#xE768;" />
+                ToolTipService.ToolTip="Start or stop streaming the device log">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon
+                        x:Name="StartIcon"
+                        FontSize="12"
+                        Glyph="&#xE768;" />
                     <TextBlock x:Name="StartText" Text="Start" />
                 </StackPanel>
             </Button>
-            <TextBlock
-                x:Name="StateText"
-                Grid.Column="4"
+            <ComboBox
+                x:Name="ScopeBox"
+                Grid.Column="1"
+                MinWidth="170"
                 VerticalAlignment="Center"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                TextTrimming="CharacterEllipsis" />
+                AutomationProperties.Name="Processes"
+                SelectionChanged="ScopeBox_SelectionChanged">
+                <ComboBoxItem x:Name="AppItem" Content="Only my app" />
+                <ComboBoxItem Content="All processes" />
+            </ComboBox>
+            <TextBox
+                x:Name="SearchBox"
+                Grid.Column="2"
+                MinHeight="30"
+                Padding="8,4"
+                AutomationProperties.Name="Filter the log"
+                PlaceholderText="Filter text (!text hides)"
+                TextChanged="Filter_Changed"
+                ToolTipService.ToolTip="Shows lines that contain this text (process, image or message). Start with ! to hide them instead." />
+            <TextBox
+                x:Name="SubsystemBox"
+                Grid.Column="3"
+                Width="130"
+                MinHeight="30"
+                Padding="8,4"
+                AutomationProperties.Name="Filter by image or subsystem"
+                PlaceholderText="Image"
+                TextChanged="Filter_Changed"
+                ToolTipService.ToolTip="Only lines from this image or subsystem (the part in braces, e.g. ReplayKit or your app)" />
+            <StackPanel
+                x:Name="LevelChips"
+                Grid.Column="4"
+                Orientation="Horizontal"
+                Spacing="4">
+                <ToggleButton
+                    x:Name="DebugChip"
+                    AutomationProperties.Name="Show Debug lines"
+                    Click="Level_Click"
+                    Content="Debug"
+                    Style="{StaticResource ChipToggle}"
+                    Tag="Debug" />
+                <ToggleButton
+                    x:Name="InfoChip"
+                    AutomationProperties.Name="Show Info lines"
+                    Click="Level_Click"
+                    Content="Info"
+                    IsChecked="True"
+                    Style="{StaticResource ChipToggle}"
+                    Tag="Info" />
+                <ToggleButton
+                    x:Name="DefaultChip"
+                    AutomationProperties.Name="Show Notice lines"
+                    Click="Level_Click"
+                    Content="Notice"
+                    IsChecked="True"
+                    Style="{StaticResource ChipToggle}"
+                    Tag="Default" />
+                <ToggleButton
+                    x:Name="ErrorChip"
+                    AutomationProperties.Name="Show Error lines"
+                    Click="Level_Click"
+                    Content="Error"
+                    IsChecked="True"
+                    Style="{StaticResource ChipToggle}"
+                    Tag="Error" />
+                <ToggleButton
+                    x:Name="FaultChip"
+                    AutomationProperties.Name="Show Fault lines"
+                    Click="Level_Click"
+                    Content="Fault"
+                    IsChecked="True"
+                    Style="{StaticResource ChipToggle}"
+                    Tag="Fault" />
+            </StackPanel>
+            <StackPanel
+                Grid.Column="6"
+                Orientation="Horizontal"
+                Spacing="2">
+                <ToggleButton
+                    x:Name="PauseButton"
+                    AutomationProperties.Name="Pause the view"
+                    Click="Pause_Click"
+                    Style="{StaticResource ConsoleBarToggle}"
+                    ToolTipService.ToolTip="Pause the view (the log keeps recording)">
+                    <FontIcon FontSize="12" Glyph="&#xE769;" />
+                </ToggleButton>
+                <ToggleButton
+                    x:Name="FollowButton"
+                    AutomationProperties.Name="Follow new lines"
+                    Click="Follow_Click"
+                    IsChecked="True"
+                    Style="{StaticResource ConsoleBarToggle}"
+                    ToolTipService.ToolTip="Follow new lines (off: scroll lock)">
+                    <FontIcon FontSize="12" Glyph="&#xE74B;" />
+                </ToggleButton>
+                <Button
+                    AutomationProperties.Name="Copy the lines shown"
+                    Click="Copy_Click"
+                    Style="{StaticResource ConsoleBarButton}"
+                    ToolTipService.ToolTip="Copy the lines shown (selected lines: Ctrl+C)">
+                    <FontIcon FontSize="12" Glyph="&#xE8C8;" />
+                </Button>
+                <Button
+                    AutomationProperties.Name="Save the log"
+                    Click="Save_Click"
+                    Style="{StaticResource ConsoleBarButton}"
+                    ToolTipService.ToolTip="Save the lines shown to a file">
+                    <FontIcon FontSize="12" Glyph="&#xE74E;" />
+                </Button>
+            </StackPanel>
         </Grid>
 
-        <controls:ConsoleView x:Name="OutputConsole" Grid.Row="1" />
+        <ListView
+            x:Name="List"
+            Grid.Row="1"
+            AutomationProperties.Name="Device log lines"
+            ContextRequested="List_ContextRequested"
+            ItemTemplate="{StaticResource EntryTemplate}"
+            KeyDown="List_KeyDown"
+            SelectionMode="Extended">
+            <ListView.ItemContainerStyle>
+                <Style BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
+                    <Setter Property="MinHeight" Value="0" />
+                    <Setter Property="Padding" Value="10,1" />
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsStackPanel ItemsUpdatingScrollMode="KeepLastItemInView" />
+                </ItemsPanelTemplate>
+            </ListView.ItemsPanel>
+        </ListView>
+        <StackPanel
+            x:Name="EmptyView"
+            Grid.Row="1"
+            Margin="14,10"
+            IsHitTestVisible="False"
+            Spacing="4">
+            <TextBlock
+                x:Name="EmptyTitle"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Text="The device log starts by itself when Run opens your app." />
+            <TextBlock
+                x:Name="EmptyText"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="It shows what your app logs with Logger, os_log and NSLog, plus system messages about it. print() output goes to the Console tab instead (turn on Settings > Run > Show the app's console). Debug lines are hidden until you turn on the Debug chip."
+                TextWrapping="Wrap" />
+        </StackPanel>
+
+        <TextBlock
+            x:Name="StateText"
+            Grid.Row="2"
+            Margin="12,2,12,4"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Style="{StaticResource CaptionTextBlockStyle}"
+            TextTrimming="CharacterEllipsis" />
     </Grid>
 </UserControl>

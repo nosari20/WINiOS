@@ -1,0 +1,137 @@
+using System.IO.Pipes;
+using System.Text;
+using Microsoft.UI.Dispatching;
+
+namespace IosDevSetup.Services;
+
+/// <summary>
+/// The running app's end of <see cref="CommandChannel"/>: a second start brings this window forward
+/// (or opens a folder in it), and "iOSDevSetup.exe build" runs Build here and gets its output.
+/// Only the same user can connect; only the commands of <see cref="CommandChannel.Commands"/> run.
+/// </summary>
+public static class CommandServer
+{
+    private static CancellationTokenSource? _cts;
+
+    public static void Start(MainWindow window)
+    {
+        if (_cts != null) return;
+        _cts = new CancellationTokenSource();
+        var queue = DispatcherQueue.GetForCurrentThread();
+        _ = Task.Run(() => ListenAsync(window, queue, _cts.Token));
+    }
+
+    public static void Stop()
+    {
+        _cts?.Cancel();
+        _cts = null;
+    }
+
+    private static async Task ListenAsync(MainWindow window, DispatcherQueue queue, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            NamedPipeServerStream pipe;
+            try
+            {
+                pipe = new NamedPipeServerStream(CommandChannel.PipeName, PipeDirection.InOut,
+                    NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            }
+            catch (IOException)
+            {
+                return;  // another copy of the app owns the name
+            }
+            try
+            {
+                await pipe.WaitForConnectionAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                await pipe.DisposeAsync();
+                return;
+            }
+            _ = Task.Run(() => ServeAsync(pipe, window, queue, ct), ct);
+        }
+    }
+
+    private static async Task ServeAsync(NamedPipeServerStream pipe, MainWindow window, DispatcherQueue queue, CancellationToken ct)
+    {
+        await using var owned = pipe;
+        var reader = new StreamReader(pipe, Encoding.UTF8);
+        var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+        var gate = new object();
+        void Send(string kind, string text)
+        {
+            lock (gate)
+            {
+                try { writer.WriteLine(kind + "\t" + text.Replace('\n', ' ').Replace('\r', ' ')); }
+                catch (IOException) { }  // the client went away; the command goes on
+                catch (ObjectDisposedException) { }
+            }
+        }
+
+        string? request;
+        try { request = await reader.ReadLineAsync(ct); }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException) { return; }
+        if (request == null) return;
+        var parts = request.Split('\t');
+
+        switch (parts[0])
+        {
+            case "activate":
+                queue.TryEnqueue(window.BringToFront);
+                return;
+            case "open" when parts.Length >= 2 && Directory.Exists(parts[1]):
+                queue.TryEnqueue(() => { window.BringToFront(); _ = window.OpenFromCommandLineAsync(parts[1]); });
+                return;
+            case "run" when parts.Length >= 4 && CommandChannel.Commands.Contains(parts[1]):
+                break;
+            default:
+                Send("L", "Unknown request.");
+                Send("E", "2");
+                return;
+        }
+
+        var (command, folder, wait) = (parts[1], parts[2], parts[3] == "1");
+        var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnLine(string line) => Send("L", line);
+        queue.TryEnqueue(async () =>
+        {
+            var build = BuildService.Current;
+            try
+            {
+                if (build.IsRunning && command != "stop")
+                {
+                    Send("L", $"iOS Dev Setup is busy ({build.Command}). Stop it there, or run {command} when it ends.");
+                    done.TrySetResult(4);
+                    return;
+                }
+                if (!await window.OpenFromCommandLineAsync(folder))
+                {
+                    Send("L", $"{folder} isn't an xtool project (no Package.swift and xtool.yml).");
+                    done.TrySetResult(2);
+                    return;
+                }
+                build.Line += OnLine;
+                var command1 = command;
+                var task = window.RunCommandAsync(command1);
+                if (!wait) { done.TrySetResult(0); await task; return; }
+                await task;
+                if (build.ResultTitle is { } title) Send("L", title + (build.ResultMessage is { } m ? ": " + m : ""));
+                done.TrySetResult(command == "stop" || build.Phase == BuildPhase.Succeeded ? 0 : 1);
+            }
+            catch (Exception ex)
+            {
+                Send("L", ex.Message);
+                done.TrySetResult(1);
+            }
+            finally
+            {
+                build.Line -= OnLine;
+            }
+        });
+        var code = await done.Task;
+        Send("E", code.ToString());
+    }
+}

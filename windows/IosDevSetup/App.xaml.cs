@@ -7,6 +7,9 @@ public partial class App : Application
 {
     public static MainWindow? MainWindow { get; private set; }
 
+    /// <summary>A folder given on the command line, opened at start.</summary>
+    public static string? StartFolder { get; set; }
+
     /// <summary>Handle of the main window, for pickers.</summary>
     public static nint WindowHandle =>
         MainWindow == null ? 0 : WinRT.Interop.WindowNative.GetWindowHandle(MainWindow);
@@ -23,8 +26,11 @@ public partial class App : Application
     {
         try
         {
+            Notifier.Register();
             MainWindow = new MainWindow();
             MainWindow.Activate();
+            MainWindow.OnShown();
+            if (StartFolder != null) _ = MainWindow.OpenFromCommandLineAsync(StartFolder);
         }
         catch (Exception ex)
         {

@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="IosDevSetup.Controls.CrashesView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:IosDevSetup.Controls"
+    xmlns:services="using:IosDevSetup.Services">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid Padding="8,2" ColumnSpacing="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button
+                x:Name="PullButton"
+                Click="Pull_Click"
+                ToolTipService.ToolTip="Copy new crash reports from the device">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="12" Glyph="&#xE896;" />
+                    <TextBlock Text="Get from device" />
+                </StackPanel>
+            </Button>
+            <ComboBox
+                x:Name="ScopeBox"
+                Grid.Column="1"
+                MinWidth="150"
+                AutomationProperties.Name="Which reports"
+                SelectionChanged="Scope_Changed">
+                <ComboBoxItem x:Name="AppScopeItem" Content="This app" />
+                <ComboBoxItem Content="All reports" />
+            </ComboBox>
+            <Button
+                Grid.Column="2"
+                AutomationProperties.Name="Open the crash reports folder"
+                Click="OpenFolder_Click"
+                Style="{StaticResource ConsoleBarButton}"
+                ToolTipService.ToolTip="Open the folder">
+                <FontIcon FontSize="12" Glyph="&#xE838;" />
+            </Button>
+            <TextBlock
+                x:Name="StateText"
+                Grid.Column="3"
+                Margin="6,0"
+                VerticalAlignment="Center"
+                AutomationProperties.LiveSetting="Polite"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextTrimming="CharacterEllipsis" />
+            <ProgressRing
+                x:Name="Ring"
+                Grid.Column="4"
+                Width="16"
+                Height="16"
+                IsActive="False" />
+        </Grid>
+
+        <TextBlock
+            x:Name="EmptyText"
+            Grid.Row="1"
+            Margin="14,10"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Text="No crash reports. When the app quits unexpectedly, iOS writes a report; Get from device copies them here, and the report shows the line of your code where it crashed."
+            TextWrapping="Wrap" />
+
+        <Grid
+            x:Name="Body"
+            Grid.Row="1"
+            Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="340" MinWidth="200" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ListView
+                x:Name="ReportsList"
+                AutomationProperties.Name="Crash reports"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="0,0,1,0"
+                SelectionChanged="Reports_SelectionChanged"
+                SelectionMode="Single">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="local:CrashItem">
+                        <StackPanel Padding="0,4" AutomationProperties.Name="{x:Bind Title}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon
+                                    FontSize="13"
+                                    Foreground="{x:Bind Brush}"
+                                    Glyph="{x:Bind Glyph}" />
+                                <TextBlock
+                                    FontWeight="SemiBold"
+                                    Text="{x:Bind Title}"
+                                    TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind Detail}"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <Grid Grid.Column="1" Padding="12,6,8,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <StackPanel Spacing="2">
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="ReportTitle"
+                            IsTextSelectionEnabled="True"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            TextWrapping="Wrap" />
+                        <Button
+                            x:Name="SymbolicateButton"
+                            Grid.Column="1"
+                            VerticalAlignment="Top"
+                            Click="Symbolicate_Click"
+                            Content="Find lines"
+                            ToolTipService.ToolTip="Look up the app's frames in the last build (lldb in WSL)" />
+                        <Button
+                            Grid.Column="2"
+                            VerticalAlignment="Top"
+                            AutomationProperties.Name="Open the report file"
+                            Click="OpenReport_Click"
+                            Style="{StaticResource ConsoleBarButton}"
+                            ToolTipService.ToolTip="Open the .ips file">
+                            <FontIcon FontSize="12" Glyph="&#xE8A7;" />
+                        </Button>
+                    </Grid>
+                    <TextBlock
+                        x:Name="ReportReason"
+                        IsTextSelectionEnabled="True"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="ReportMeta"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="FramesTitle"
+                        Margin="0,6,0,0"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                </StackPanel>
+                <ListView
+                    x:Name="FramesList"
+                    Grid.Row="1"
+                    AutomationProperties.Name="Frames of the crashed thread"
+                    DoubleTapped="Frames_DoubleTapped"
+                    KeyDown="Frames_KeyDown"
+                    SelectionMode="Single">
+                    <ListView.ItemContainerStyle>
+                        <Style BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="Padding" Value="6,1" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:FrameRow">
+                            <Grid AutomationProperties.Name="{x:Bind Spoken}" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="28" />
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    FontFamily="Cascadia Mono, Consolas"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                    Text="{x:Bind Number}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    FontFamily="Cascadia Mono, Consolas"
+                                    FontSize="12"
+                                    FontWeight="{x:Bind Weight}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind Image}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    Grid.Column="2"
+                                    FontFamily="Cascadia Mono, Consolas"
+                                    FontSize="12"
+                                    FontWeight="{x:Bind Weight}"
+                                    Text="{x:Bind Name}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    Grid.Column="3"
+                                    FontFamily="Cascadia Mono, Consolas"
+                                    FontSize="12"
+                                    Foreground="{x:Bind LocationBrush}"
+                                    Text="{x:Bind Location}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

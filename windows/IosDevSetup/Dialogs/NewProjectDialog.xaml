@@ -39,6 +39,18 @@
             Header="Bundle ID"
             PlaceholderText="com.yourname.myapp"
             TextChanged="Bundle_Changed" />
+        <ComboBox
+            x:Name="TemplateBox"
+            HorizontalAlignment="Stretch"
+            Header="Template"
+            SelectedIndex="1">
+            <ComboBoxItem Content="SwiftUI app" Tag="app" />
+            <ComboBoxItem Content="SwiftUI app with a tested Core library (swift test runs in WSL)" Tag="tests" />
+        </ComboBox>
+        <StackPanel>
+            <CheckBox x:Name="GitBox" Content="Create a git repository (with a .gitignore for the build folders)" IsChecked="True" />
+            <CheckBox x:Name="VsCodeBox" Content="Set up VS Code (build tasks, recommended extensions)" IsChecked="True" />
+        </StackPanel>
         <TextBlock
             x:Name="ProblemText"
             Foreground="{ThemeResource SystemFillColorCriticalBrush}"

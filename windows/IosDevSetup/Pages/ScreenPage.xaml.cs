@@ -9,6 +9,12 @@ namespace IosDevSetup.Pages;
 /// <summary>Live view of the device screen, streamed by the ScreenCast app (ios/ScreenCast).</summary>
 public sealed partial class ScreenPage : Page
 {
+    /// <summary>Runs a window command ("run", "view:device"...): one home per command.</summary>
+    public Action<string>? Execute { get; set; }
+
+    /// <summary>The page is in a window of its own (View > Screen in a window).</summary>
+    public bool PoppedOut { get; set; }
+
     private static AppState State => AppState.Current;
 
     private readonly SoftwareBitmapSource _source = new();

@@ -18,7 +18,6 @@
         <Button
             x:Name="SignInButton"
             Click="SignIn_Click"
-            Style="{StaticResource AccentButtonStyle}"
             Visibility="Collapsed">
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <FontIcon FontSize="14" Glyph="&#xE77B;" />

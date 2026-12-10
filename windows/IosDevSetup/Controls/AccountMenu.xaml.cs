@@ -14,6 +14,13 @@ public sealed partial class AccountMenu : UserControl
     /// <summary>Opens a view: "environment".</summary>
     public Action<string>? Navigate { get; set; }
 
+    /// <summary>A narrow window: the icon only (the name is in the tooltip).</summary>
+    public bool Compact
+    {
+        get => AccountTitle.Visibility == Visibility.Collapsed;
+        set => AccountTitle.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     /// <summary>An action failed: title, message.</summary>
     public event Action<string, string>? Failed;
 

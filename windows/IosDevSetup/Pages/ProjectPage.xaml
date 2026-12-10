@@ -65,229 +65,389 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!--  Project overview  -->
-        <ScrollViewer x:Name="ProjectView" Visibility="Collapsed">
-            <StackPanel
-                MaxWidth="900"
-                Padding="32,20,32,24"
-                HorizontalAlignment="Left"
-                Spacing="12">
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="2">
-                        <TextBlock
-                            x:Name="NameText"
-                            Style="{StaticResource TitleTextBlockStyle}"
-                            TextTrimming="CharacterEllipsis" />
-                        <TextBlock
-                            x:Name="PathText"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            IsTextSelectionEnabled="True"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                    <StackPanel
-                        Grid.Column="1"
-                        VerticalAlignment="Top"
-                        Orientation="Horizontal"
-                        Spacing="8">
-                        <Button x:Name="EditorButton" Click="Editor_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon FontSize="14" Glyph="&#xE943;" />
-                                <TextBlock x:Name="EditorText" Text="Open in VS Code" />
-                            </StackPanel>
-                        </Button>
-                        <Button
-                            AutomationProperties.Name="Reveal in File Explorer"
-                            Click="Reveal_Click"
-                            ToolTipService.ToolTip="Reveal in File Explorer">
-                            <FontIcon FontSize="14" Glyph="&#xE838;" />
-                        </Button>
-                        <Button
-                            AutomationProperties.Name="Open an Ubuntu terminal here"
-                            Click="Terminal_Click"
-                            ToolTipService.ToolTip="Open an Ubuntu terminal here">
-                            <FontIcon FontSize="14" Glyph="&#xE756;" />
-                        </Button>
-                    </StackPanel>
-                </Grid>
-
-                <InfoBar x:Name="ResultBar" IsOpen="False" />
-                <InfoBar
-                    x:Name="ReadyBar"
-                    IsClosable="False"
-                    IsOpen="False"
-                    Severity="Warning"
-                    Title="Not ready yet" />
-
-                <!--  Commands  -->
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button
-                        x:Name="RunButton"
-                        Click="Run_Click"
-                        Style="{StaticResource AccentButtonStyle}"
-                        ToolTipService.ToolTip="Build, install on the device and open (F5)">
+        <!--  Project: header, tabs  -->
+        <Grid x:Name="ProjectView" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Padding="24,16,24,4" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock
+                        x:Name="NameText"
+                        Style="{StaticResource TitleTextBlockStyle}"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        x:Name="PathText"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        IsTextSelectionEnabled="True"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="6">
+                    <Button x:Name="EditorButton" Click="Editor_Click">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon FontSize="14" Glyph="&#xE768;" />
-                            <TextBlock Text="Build and run" />
+                            <FontIcon FontSize="14" Glyph="&#xE70F;" />
+                            <TextBlock x:Name="EditorText" Text="Open in editor" />
                         </StackPanel>
                     </Button>
                     <Button
-                        x:Name="BuildButton"
-                        Click="Build_Click"
-                        ToolTipService.ToolTip="Build only (Ctrl+B)">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon FontSize="14" Glyph="&#xE90F;" />
-                            <TextBlock Text="Build" />
-                        </StackPanel>
+                        AutomationProperties.Name="Show in File Explorer"
+                        Click="Reveal_Click"
+                        ToolTipService.ToolTip="Show in File Explorer">
+                        <FontIcon FontSize="14" Glyph="&#xE838;" />
                     </Button>
                     <Button
-                        x:Name="IpaButton"
-                        Click="Ipa_Click"
-                        ToolTipService.ToolTip="Build a signed .ipa into the project's xtool folder">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon FontSize="14" Glyph="&#xE7B8;" />
-                            <TextBlock Text="Export .ipa" />
-                        </StackPanel>
-                    </Button>
-                    <Button
-                        x:Name="CleanButton"
-                        Click="Clean_Click"
-                        ToolTipService.ToolTip="Delete the build output (.build and xtool) (Ctrl+Shift+K)">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon FontSize="14" Glyph="&#xE74D;" />
-                            <TextBlock Text="Clean" />
-                        </StackPanel>
+                        AutomationProperties.Name="Open a terminal here"
+                        Click="Terminal_Click"
+                        ToolTipService.ToolTip="Open a terminal here (WSL)">
+                        <FontIcon FontSize="14" Glyph="&#xE756;" />
                     </Button>
                 </StackPanel>
+            </Grid>
+            <SelectorBar
+                x:Name="Tabs"
+                Grid.Row="1"
+                Margin="16,0"
+                SelectionChanged="Tabs_SelectionChanged">
+                <SelectorBarItem
+                    x:Name="OverviewTab"
+                    IsSelected="True"
+                    Tag="overview"
+                    Text="Overview" />
+                <SelectorBarItem Tag="general" Text="General" />
+                <SelectorBarItem Tag="info" Text="Info and permissions" />
+                <SelectorBarItem Tag="signing" Text="Signing" />
+                <SelectorBarItem Tag="packages" Text="Packages" />
+                <SelectorBarItem Tag="run" Text="Run options" />
+            </SelectorBar>
 
-                <!--  General  -->
-                <Border Style="{StaticResource Card}">
-                    <Grid ColumnSpacing="12" RowSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="120" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+            <ScrollViewer Grid.Row="2">
+                <Grid MaxWidth="900" Padding="24,12,24,24" HorizontalAlignment="Left">
+
+                    <!--  Overview  -->
+                    <StackPanel x:Name="OverviewPanel" Spacing="12">
+                        <InfoBar
+                            x:Name="ReadyBar"
+                            Title="Before Run"
+                            IsClosable="False"
+                            Severity="Warning" />
+                        <InfoBar
+                            x:Name="BundleBar"
+                            Title="The bundle ID is xtool's placeholder"
+                            IsClosable="True"
+                            Message="Apps are told apart by it: choose your own (com.yourname.app) before you install for real."
+                            Severity="Informational">
+                            <InfoBar.ActionButton>
+                                <Button Click="ChangeBundle_Click" Content="Change" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Last command" />
+                                <TextBlock
+                                    x:Name="LastTitle"
+                                    Style="{StaticResource SubtitleTextBlockStyle}"
+                                    Text="Nothing run yet" />
+                                <TextBlock
+                                    x:Name="LastMessage"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                                <StackPanel
+                                    x:Name="Timeline"
+                                    Margin="0,4,0,0"
+                                    Orientation="Horizontal"
+                                    Spacing="4" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <Grid ColumnSpacing="24" RowSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition />
+                                    <RowDefinition />
+                                    <RowDefinition />
+                                    <RowDefinition />
+                                    <RowDefinition />
+                                    <RowDefinition />
+                                    <RowDefinition />
+                                </Grid.RowDefinitions>
+                                <TextBlock Style="{StaticResource Label}" Text="App" />
+                                <TextBlock x:Name="ProductText" Grid.Column="1" IsTextSelectionEnabled="True" />
+                                <TextBlock Grid.Row="1" Style="{StaticResource Label}" Text="Bundle ID" />
+                                <TextBlock x:Name="BundleText" Grid.Row="1" Grid.Column="1" IsTextSelectionEnabled="True" />
+                                <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="Version" />
+                                <TextBlock x:Name="VersionText" Grid.Row="2" Grid.Column="1" />
+                                <TextBlock Grid.Row="3" Style="{StaticResource Label}" Text="Minimum iOS" />
+                                <TextBlock x:Name="MinIosText" Grid.Row="3" Grid.Column="1" />
+                                <TextBlock Grid.Row="4" Style="{StaticResource Label}" Text="Extensions" />
+                                <TextBlock x:Name="ExtensionsText" Grid.Row="4" Grid.Column="1" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="5" Style="{StaticResource Label}" Text="Signed by" />
+                                <TextBlock x:Name="SignedText" Grid.Row="5" Grid.Column="1" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="6" Style="{StaticResource Label}" Text="On the device" />
+                                <TextBlock x:Name="AppStateText" Grid.Row="6" Grid.Column="1" TextWrapping="Wrap" />
+                            </Grid>
+                        </Border>
                         <TextBlock
-                            Grid.ColumnSpan="3"
-                            Style="{StaticResource BodyStrongTextBlockStyle}"
-                            Text="App" />
-                        <TextBlock
-                            Grid.Row="1"
-                            Style="{StaticResource Label}"
-                            Text="Bundle ID" />
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="Run, Build and Stop are in the toolbar (F5, Ctrl+B, Shift+F5); everything else is in the Product menu and Ctrl+Shift+P."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!--  General  -->
+                    <StackPanel
+                        x:Name="GeneralPanel"
+                        MaxWidth="620"
+                        HorizontalAlignment="Left"
+                        Spacing="12"
+                        Visibility="Collapsed">
                         <TextBox
                             x:Name="BundleBox"
-                            Grid.Row="1"
-                            Grid.Column="1"
-                            AutomationProperties.Name="Bundle ID"
-                            PlaceholderText="com.yourname.appname"
-                            TextChanged="BundleBox_TextChanged" />
-                        <Button
-                            x:Name="SaveBundleButton"
-                            Grid.Row="1"
-                            Grid.Column="2"
-                            AutomationProperties.Name="Save bundle ID"
-                            Click="SaveBundle_Click"
-                            Content="Save"
-                            IsEnabled="False" />
+                            Description="Reverse domain: com.yourname.myapp (letters, digits, - and .)."
+                            Header="Bundle ID"
+                            TextChanged="Field_Changed" />
+                        <TextBox
+                            x:Name="DisplayNameBox"
+                            Description="The name under the icon. Empty: the app's name."
+                            Header="Display name"
+                            TextChanged="Field_Changed" />
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Name="VersionBox"
+                                Header="Version"
+                                PlaceholderText="1.0.0"
+                                TextChanged="Field_Changed" />
+                            <TextBox
+                                x:Name="BuildBox"
+                                Grid.Column="1"
+                                Header="Build"
+                                PlaceholderText="1"
+                                TextChanged="Field_Changed" />
+                            <ComboBox
+                                x:Name="MinIosBox"
+                                Grid.Column="2"
+                                HorizontalAlignment="Stretch"
+                                Header="Minimum iOS"
+                                IsEditable="True"
+                                SelectionChanged="MinIos_Changed"
+                                TextSubmitted="MinIos_Submitted">
+                                <x:String>15.0</x:String>
+                                <x:String>16.0</x:String>
+                                <x:String>17.0</x:String>
+                                <x:String>18.0</x:String>
+                                <x:String>26.0</x:String>
+                            </ComboBox>
+                        </Grid>
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Name="IconBox"
+                                Description="A 1024 × 1024 .png in the project (xtool makes the sizes)."
+                                Header="Icon"
+                                PlaceholderText="Resources/AppIcon.png"
+                                TextChanged="Field_Changed" />
+                            <Button
+                                Grid.Column="1"
+                                Margin="0,28,0,0"
+                                VerticalAlignment="Top"
+                                Click="BrowseIcon_Click"
+                                Content="Browse..." />
+                        </Grid>
                         <TextBlock
-                            Grid.Row="2"
-                            Style="{StaticResource Label}"
-                            Text="Product" />
-                        <TextBlock
-                            x:Name="ProductText"
-                            Grid.Row="2"
-                            Grid.Column="1"
-                            Grid.ColumnSpan="2"
-                            IsTextSelectionEnabled="True"
+                            x:Name="GeneralProblems"
+                            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                             TextWrapping="Wrap" />
-                    </Grid>
-                </Border>
+                    </StackPanel>
 
-                <!--  Signing  -->
-                <Border Style="{StaticResource Card}">
-                    <Grid ColumnSpacing="12" RowSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="120" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Signing" />
+                    <!--  Info and permissions  -->
+                    <StackPanel
+                        x:Name="InfoPanel"
+                        MaxWidth="720"
+                        HorizontalAlignment="Left"
+                        Spacing="12"
+                        Visibility="Collapsed">
                         <TextBlock
-                            Grid.Row="1"
-                            Style="{StaticResource Label}"
-                            Text="Apple ID" />
-                        <TextBlock
-                            x:Name="AppleIdText"
-                            Grid.Row="1"
-                            Grid.Column="1"
-                            IsTextSelectionEnabled="True"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            Grid.Row="2"
-                            Style="{StaticResource Label}"
-                            Text="Team" />
-                        <TextBlock
-                            x:Name="TeamText"
-                            Grid.Row="2"
-                            Grid.Column="1"
-                            IsTextSelectionEnabled="True" />
-                        <TextBlock
-                            Grid.Row="3"
-                            Grid.ColumnSpan="2"
+                            x:Name="InfoFileText"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="With a free Apple ID, an installed app opens for 7 days: run it again from here to renew it. The app's ID gets an XTL- prefix on the device."
                             TextWrapping="Wrap" />
-                    </Grid>
-                </Border>
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Orientations" />
+                        <Grid ColumnSpacing="24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel x:Name="PhoneOrientations">
+                                <TextBlock Style="{StaticResource Label}" Text="iPhone" />
+                            </StackPanel>
+                            <StackPanel x:Name="PadOrientations" Grid.Column="1">
+                                <TextBlock Style="{StaticResource Label}" Text="iPad" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Permissions" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="iOS shows the text when the app first asks. Without it, asking for the camera, photos, location... ends the app."
+                            TextWrapping="Wrap" />
+                        <StackPanel x:Name="UsageList" Spacing="8" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ComboBox
+                                x:Name="AddUsageBox"
+                                MinWidth="260"
+                                AutomationProperties.Name="Permission to add"
+                                PlaceholderText="Add a permission" />
+                            <Button Click="AddUsage_Click" Content="Add" />
+                        </StackPanel>
+                        <TextBox
+                            x:Name="SchemesBox"
+                            Description="Links like myapp://... open the app. Separate several with commas."
+                            Header="URL schemes"
+                            TextChanged="Field_Changed" />
+                    </StackPanel>
 
-                <!--  On the device  -->
-                <Border Style="{StaticResource Card}">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="On the device" />
-                            <TextBlock
-                                x:Name="AppStateText"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                TextWrapping="Wrap" />
+                    <!--  Signing  -->
+                    <StackPanel
+                        x:Name="SigningPanel"
+                        MaxWidth="720"
+                        HorizontalAlignment="Left"
+                        Spacing="12"
+                        Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="6">
+                                <TextBlock x:Name="AccountText" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock
+                                    x:Name="AccountDetail"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="With a free Apple ID, an installed app stops opening after 7 days (Run again to renew it), and 3 of your apps can be installed at once."
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Capabilities (entitlements)" />
+                        <TextBlock
+                            x:Name="EntitlementsFileText"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="Most need a paid developer account; a free account's signing refuses them."
+                            TextWrapping="Wrap" />
+                        <StackPanel x:Name="EntitlementsList" Spacing="4" />
+                    </StackPanel>
+
+                    <!--  Packages  -->
+                    <StackPanel
+                        x:Name="PackagesPanel"
+                        Spacing="12"
+                        Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Click="Resolve_Click" Content="Resolve" ToolTipService.ToolTip="Download the packages at the versions Package.resolved records (swift package resolve)" />
+                            <Button Click="Update_Click" Content="Update" ToolTipService.ToolTip="Move each package to the newest version Package.swift allows (swift package update)" />
+                            <Button Click="EditManifest_Click" Content="Edit Package.swift" />
                         </StackPanel>
-                        <StackPanel
-                            Grid.Column="1"
-                            VerticalAlignment="Center"
-                            Orientation="Horizontal"
-                            Spacing="8">
-                            <Button
-                                x:Name="OpenAppButton"
-                                Click="OpenApp_Click"
-                                Content="Open app" />
-                            <Button
-                                x:Name="CloseAppButton"
-                                Click="CloseApp_Click"
-                                Content="Close app" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
+                        <TextBlock
+                            x:Name="PackagesEmpty"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="No packages. To add one, put .package(url: &quot;https://github.com/...&quot;, from: &quot;1.0.0&quot;) in Package.swift's dependencies and the product in the target's dependencies, then Resolve."
+                            TextWrapping="Wrap" />
+                        <ListView
+                            x:Name="PackagesList"
+                            AutomationProperties.Name="Packages"
+                            SelectionMode="None" />
+                    </StackPanel>
+
+                    <!--  Run options  -->
+                    <StackPanel
+                        x:Name="RunPanel"
+                        MaxWidth="720"
+                        HorizontalAlignment="Left"
+                        Spacing="12"
+                        Visibility="Collapsed">
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="Kept for this project in iOS Dev Setup's settings (not in the project folder)."
+                            TextWrapping="Wrap" />
+                        <TextBox
+                            x:Name="ArgsBox"
+                            Description="Passed to the app when Run opens it (shell syntax: quote words with spaces). The app reads them in CommandLine.arguments."
+                            Header="Launch arguments"
+                            TextChanged="Field_Changed" />
+                        <TextBox
+                            x:Name="EnvBox"
+                            AcceptsReturn="True"
+                            Description="One KEY=value per line; the app reads them in ProcessInfo.processInfo.environment."
+                            Header="Environment variables"
+                            MinHeight="80"
+                            TextChanged="Field_Changed"
+                            TextWrapping="Wrap" />
+                        <TextBox
+                            x:Name="PreBuildBox"
+                            AcceptsReturn="True"
+                            Description="bash in WSL, in the project folder, before each build. A failure stops the build."
+                            Header="Before building"
+                            MinHeight="60"
+                            TextChanged="Field_Changed"
+                            TextWrapping="Wrap" />
+                        <TextBox
+                            x:Name="PostBuildBox"
+                            AcceptsReturn="True"
+                            Description="bash in WSL, in the project folder, after a build that succeeded."
+                            Header="After building"
+                            MinHeight="60"
+                            TextChanged="Field_Changed"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+
+            <!--  Unsaved changes  -->
+            <Grid
+                x:Name="SaveBar"
+                Grid.Row="3"
+                Padding="24,8"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="0,1,0,0"
+                ColumnSpacing="8"
+                Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    x:Name="SaveText"
+                    VerticalAlignment="Center"
+                    Text="Unsaved changes" />
+                <Button
+                    x:Name="SaveButton"
+                    Grid.Column="1"
+                    Click="Save_Click"
+                    Content="Save" />
+                <Button
+                    Grid.Column="2"
+                    Click="Revert_Click"
+                    Content="Revert" />
+            </Grid>
+        </Grid>
     </Grid>
 </Page>

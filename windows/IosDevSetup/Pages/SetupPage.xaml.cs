@@ -8,6 +8,9 @@ namespace IosDevSetup.Pages;
 
 public sealed partial class SetupPage : Page
 {
+    /// <summary>Runs a window command ("run", "view:device"...): one home per command.</summary>
+    public Action<string>? Execute { get; set; }
+
     public ObservableCollection<SetupStep> Steps { get; } =
     [
         new(StepKey.Wsl, "WSL with Ubuntu",

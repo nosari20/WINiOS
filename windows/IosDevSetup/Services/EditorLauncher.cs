@@ -54,6 +54,41 @@ public static class EditorLauncher
         return null;
     }
 
+    /// <summary>
+    /// VS Code opens projects through its WSL extension ("Remote - WSL"): Swift completion and live errors
+    /// then come from the toolchain in WSL. Settings > Editor: "wsl", "windows", or "auto" (when the
+    /// extension is installed). Only for VS Code itself, not another editor chosen in Settings.
+    /// </summary>
+    public static bool UseWsl()
+    {
+        if (!string.IsNullOrWhiteSpace(Settings.EditorPath)) return false;
+        var exe = FindVsCode();
+        if (exe == null || !IsMicrosoftVsCode(exe)) return false;
+        return Settings.VsCodeMode switch { "wsl" => true, "windows" => false, _ => HasWslExtension() };
+    }
+
+    private static bool IsMicrosoftVsCode(string exe) =>
+        Path.GetFileNameWithoutExtension(exe) is "Code" or "Code - Insiders";
+
+    /// <summary>VS Code's WSL extension (ms-vscode-remote.remote-wsl) is installed for this user.</summary>
+    public static bool HasWslExtension()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        foreach (var folder in new[] { ".vscode", ".vscode-insiders" })
+        {
+            var extensions = Path.Combine(home, folder, "extensions");
+            try
+            {
+                if (Directory.Exists(extensions) && Directory.EnumerateDirectories(extensions, "ms-vscode-remote.remote-wsl-*").Any())
+                    return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return false;
+    }
+
+    public static Task<bool> HasWslExtensionAsync() => Task.Run(HasWslExtension);
+
     /// <summary>A short name for menus: "VS Code", the chosen program's name, or null when none.</summary>
     public static string? EditorName()
     {
@@ -74,6 +109,9 @@ public static class EditorLauncher
     public static bool OpenFile(string file, int line = 0, int column = 0)
     {
         var exe = FindEditor();
+        if (exe != null && UseWsl()
+            && Start(exe, ["--remote", "wsl+" + Settings.Distro, "--goto", $"{Wsl.ToWslPath(file)}:{Math.Max(line, 1)}:{Math.Max(column, 1)}"]))
+            return true;
         if (exe != null)
         {
             var template = !string.IsNullOrWhiteSpace(Settings.EditorArgs) ? Settings.EditorArgs
@@ -87,6 +125,7 @@ public static class EditorLauncher
     public static bool OpenFolder(string folder)
     {
         var exe = FindEditor();
+        if (exe != null && UseWsl() && Start(exe, ["--remote", "wsl+" + Settings.Distro, Wsl.ToWslPath(folder)])) return true;
         if (exe != null && Start(exe, [folder])) return true;
         return Start("explorer.exe", [folder]);
     }

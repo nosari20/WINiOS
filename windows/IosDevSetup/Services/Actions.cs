@@ -165,7 +165,37 @@ public static class Actions
     /// <summary>Opens the project's app on the device (Scripts/launch-app.sh, with pymobiledevice3).
     /// Returns null once it is open, otherwise why it couldn't be opened.</summary>
     public static Task<string?> LaunchAppAsync(string projectPath, Action<string> log, CancellationToken ct = default)
-        => RunLauncherAsync("launch", "Open", ProjectFiles.ReadBundleId(projectPath), log, ct);
+        => RunLauncherAsync("launch", "Open", ProjectFiles.ReadBundleId(projectPath), log, ct, LaunchOptions(projectPath));
+
+    /// <summary>
+    /// The launch arguments and environment of the project (Project settings > Run), as arguments of
+    /// launch-app.sh: "--env 'KEY=value'"... then the arguments as typed (shell syntax: quotes work).
+    /// </summary>
+    public static string LaunchOptions(string projectPath)
+    {
+        var prefs = AppState.Current.Settings.For(projectPath);
+        var parts = prefs.LaunchEnvironment
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(l => l.Contains('=') && !l.StartsWith('#'))
+            .Select(l => "--env " + Wsl.Quote(l)).ToList();
+        if (prefs.LaunchArguments.Trim() is { Length: > 0 } args) parts.Add(args);
+        return string.Join(' ', parts);
+    }
+
+    /// <summary>
+    /// Opens the project's app and streams its stdout and stderr (print()) to <paramref name="onLine"/>
+    /// until it quits or <paramref name="ct"/> is cancelled. Lines "@@pid N name" (opened) and
+    /// "@@exited N" (it quit) come from the script. Returns the exit code of the script.
+    /// </summary>
+    public static Task<int> LaunchWithConsoleAsync(string projectPath, Action<string> onLine, CancellationToken ct)
+    {
+        var bundleId = ProjectFiles.ReadBundleId(projectPath);
+        if (string.IsNullOrEmpty(bundleId)) { onLine("xtool.yml has no bundleID."); return Task.FromResult(1); }
+        var script = Scripts.ExtractForWsl(Scripts.Launch);
+        var options = LaunchOptions(projectPath);
+        return Wsl.RunAsync(Distro, $"bash {Wsl.Quote(script)} console {Wsl.Quote(bundleId)} {options}", onLine,
+            user: "root", cancellationToken: ct);
+    }
 
     /// <summary>Closes the project's app and its extensions on the device, if running, before it is
     /// installed again: iOS doesn't replace an app opened from here (or broadcasting), and the install
@@ -182,16 +212,16 @@ public static class Actions
         => RunLauncherAsync("stop", "Close", bundleId, log, ct);
 
     private static async Task<string?> RunLauncherAsync(string mode, string verb, string? bundleId,
-        Action<string> log, CancellationToken ct)
+        Action<string> log, CancellationToken ct, string options = "")
     {
         if (string.IsNullOrEmpty(bundleId)) return "xtool.yml has no bundleID";
         if (AppState.Current.Status?.LauncherInstalled == false)
-            return "pymobiledevice3 isn't installed (Setup > Build tools > Install)";
+            return "pymobiledevice3 isn't installed (Environment > Build tools)";
 
         var script = Scripts.ExtractForWsl(Scripts.Launch);
         log($"> {verb} {bundleId} on the device");
         string? last = null;
-        var code = await Wsl.RunAsync(Distro, $"bash {Wsl.Quote(script)} {mode} {Wsl.Quote(bundleId)}", line =>
+        var code = await Wsl.RunAsync(Distro, $"bash {Wsl.Quote(script)} {mode} {Wsl.Quote(bundleId)} {options}", line =>
         {
             if (!string.IsNullOrWhiteSpace(line)) last = line.Trim();
             log(line);
@@ -217,6 +247,28 @@ public static class Actions
 
     /// <summary>Creates an xtool project (Package.swift, xtool.yml, a SwiftUI app) in parent\name and
     /// sets its bundle ID. Returns the project folder, or null on failure.</summary>
+    /// <param name="template">"app": xtool's SwiftUI app. "tests": the same plus a Core library with a test
+    /// target, which `swift test` can run in WSL (the app's SwiftUI code is left out of Linux builds).</param>
+    /// <param name="initGit">Make it a git repository, with a .gitignore for the build folders.</param>
+    public static async Task<string?> NewProjectAsync(string parent, string name, string bundleId,
+        Action<string> log, string template, bool initGit, CancellationToken ct = default)
+    {
+        var folder = await NewProjectAsync(parent, name, bundleId, log, ct);
+        if (folder == null) return null;
+        if (template == "tests")
+        {
+            ProjectTemplates.AddTestedCore(folder, name);
+            log($"Added {name}Core (logic to test) and {name}CoreTests; Product > Test runs them.");
+        }
+        if (initGit)
+        {
+            File.WriteAllText(Path.Combine(folder, ".gitignore"), ProjectTemplates.GitIgnore);
+            var code = await Wsl.RunAsync(Distro, "git init -q && echo 'git repository created.'", log, folder, cancellationToken: ct);
+            if (code != 0) log("git init failed: is git installed in WSL? (sudo apt install git)");
+        }
+        return folder;
+    }
+
     public static async Task<string?> NewProjectAsync(string parent, string name, string bundleId,
         Action<string> log, CancellationToken ct = default)
     {
@@ -302,11 +354,21 @@ public static class Actions
     {
         if (AppState.Current.Status?.LauncherInstalled == false)
         {
-            log("pymobiledevice3 isn't installed (Setup > Build tools > Install).");
+            log("pymobiledevice3 isn't installed (Environment > Build tools).");
             return Task.FromResult(3);
         }
         var script = Scripts.ExtractForWsl(Scripts.DeviceTools);
         return Wsl.RunAsync(Distro, $"bash {Wsl.Quote(script)} {args}", log, user: "root", cancellationToken: ct);
+    }
+
+    // ------------------------------------------------------------------ tests
+    /// <summary>Runs `swift test` in the project folder, for the targets that build on Linux.</summary>
+    /// <param name="filter">Only the tests matching this (swift test --filter: a regex on Suite.test).</param>
+    public static Task<int> RunSwiftTestAsync(string projectPath, Action<string> log, CancellationToken ct, string? filter = null)
+    {
+        var args = string.IsNullOrEmpty(filter) ? "" : " --filter " + Wsl.Quote(filter);
+        log("> swift test" + args);
+        return Wsl.RunAsync(Distro, "export NO_COLOR=1 TERM=dumb COLUMNS=200; exec swift test" + args, log, projectPath, cancellationToken: ct);
     }
 
     // ------------------------------------------------------------------ xtool

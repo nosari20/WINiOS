@@ -8,6 +8,31 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!--  Small buttons in panel toolbars (consoles, log, tests, crashes)  -->
+            <Style x:Key="ConsoleBarButton" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Width" Value="32" />
+                <Setter Property="Height" Value="32" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="ConsoleBarToggle" TargetType="ToggleButton">
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Width" Value="32" />
+                <Setter Property="Height" Value="32" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <!--  Text labels on chips (log levels, test filters)  -->
+            <Style x:Key="ChipToggle" TargetType="ToggleButton">
+                <Setter Property="Padding" Value="10,3" />
+                <Setter Property="MinHeight" Value="28" />
+                <Setter Property="CornerRadius" Value="14" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

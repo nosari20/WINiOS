@@ -9,6 +9,9 @@ namespace IosDevSetup.Pages;
 
 public sealed partial class DevicePage : Page
 {
+    /// <summary>Runs a window command ("run", "view:device"...): one home per command.</summary>
+    public Action<string>? Execute { get; set; }
+
     private static AppState State => AppState.Current;
     private bool _busy;
     private bool _appsBusy;

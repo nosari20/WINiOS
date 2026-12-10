@@ -22,6 +22,13 @@ public sealed partial class DeviceMenu : UserControl
     /// <summary>Opens a view: "environment", "device".</summary>
     public Action<string>? Navigate { get; set; }
 
+    /// <summary>A narrow window: the icon only (the name is in the tooltip).</summary>
+    public bool Compact
+    {
+        get => DeviceTitle.Visibility == Visibility.Collapsed;
+        set => DeviceTitle.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     /// <summary>An action failed: title, message (shown by the window, with a link to the output).</summary>
     public event Action<string, string>? Failed;
 

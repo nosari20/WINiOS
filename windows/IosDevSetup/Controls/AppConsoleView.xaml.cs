@@ -1,0 +1,130 @@
+using IosDevSetup.Services;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace IosDevSetup.Controls;
+
+/// <summary>
+/// The app's own output, print() included, like Xcode's console: Run opens the app through the developer
+/// services with its stdout and stderr attached (Scripts/launch-app.sh console). Opt-in (Settings > Run):
+/// the device log covers Logger, os_log and NSLog without it. Tells when the app quits.
+/// </summary>
+public sealed partial class AppConsoleView : UserControl
+{
+    private static AppSettings Settings => AppState.Current.Settings;
+    private readonly DispatcherQueue _queue;
+    private CancellationTokenSource? _cts;
+    private bool _detaching;
+    private string? _product;
+    private int? _pid;
+
+    /// <summary>Raised on the UI thread when the console attaches or detaches.</summary>
+    public event EventHandler? RunningChanged;
+
+    /// <summary>The app ended while attached, without Detach or Stop (product name).</summary>
+    public event EventHandler<string>? AppQuit;
+
+    public bool IsRunning => _cts != null;
+
+    public AppConsoleView()
+    {
+        InitializeComponent();
+        _queue = DispatcherQueue.GetForCurrentThread();
+        Lines.ShowToolbar = true;
+        Lines.BaseDir = () => Workspace.Current.IsOpen ? Workspace.Current.Path : null;
+        Lines.OpenFile = (file, line, column) => EditorLauncher.OpenFile(file, line, column);
+        OnRunBox.IsChecked = Settings.ConsoleOnRun;
+        Update();
+    }
+
+    private void Update()
+    {
+        DetachButton.IsEnabled = IsRunning;
+        Lines.Placeholder = Settings.ConsoleOnRun
+            ? "Run opens the app here: what it prints (print(), stdout and stderr) shows up as it runs."
+            : "Turn on \"Open the app with its console on Run\" to see what the app prints (print(), stdout and stderr). " +
+              "Messages from Logger, os_log and NSLog are in the Device log without it.";
+        StateText.Text = IsRunning
+            ? (_pid is { } pid ? $"{_product} is running (process {pid})" : "Opening the app...")
+            : _product != null ? $"{_product}: detached" : "";
+    }
+
+    private void OnRun_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.ConsoleOnRun = OnRunBox.IsChecked == true;
+        Settings.Save();
+        Update();
+    }
+
+    private void Detach_Click(object sender, RoutedEventArgs e) => Stop();
+
+    /// <summary>Stops showing the output; the app keeps running.</summary>
+    public void Stop()
+    {
+        if (_cts == null) return;
+        _detaching = true;
+        _cts.Cancel();
+    }
+
+    public void Clear() => Lines.Clear();
+
+    /// <summary>
+    /// Opens the project's app with its console attached. Returns null once it is open (the output keeps
+    /// coming until it quits or Detach), otherwise why it couldn't be opened.
+    /// </summary>
+    public Task<string?> LaunchAsync(string projectPath)
+    {
+        var opened = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _queue.TryEnqueue(() => _ = RunAsync(projectPath, opened));
+        return opened.Task;
+    }
+
+    private async Task RunAsync(string projectPath, TaskCompletionSource<string?> opened)
+    {
+        Stop();
+        for (var i = 0; i < 50 && IsRunning; i++) await Task.Delay(100);
+        var cts = new CancellationTokenSource();
+        _cts = cts;
+        _detaching = false;
+        _pid = null;
+        _product = AppState.Current.Status?.ProductName ?? Path.GetFileName(projectPath);
+        var exited = false;
+        string? last = null;
+        Lines.Append($"===== {_product} {DateTime.Now:HH:mm:ss} =====");
+        Update();
+        RunningChanged?.Invoke(this, EventArgs.Empty);
+        try
+        {
+            await Actions.LaunchWithConsoleAsync(projectPath, line =>
+            {
+                if (line.StartsWith("@@pid ", StringComparison.Ordinal))
+                {
+                    var parts = line.Split(' ', 3);
+                    if (int.TryParse(parts[1], out var pid)) _queue.TryEnqueue(() => { _pid = pid; Update(); });
+                    opened.TrySetResult(null);
+                    return;
+                }
+                if (line.StartsWith("@@exited", StringComparison.Ordinal)) { exited = true; return; }
+                if (!string.IsNullOrWhiteSpace(line)) last = line.Trim();
+                Lines.Append(line);
+            }, cts.Token);
+        }
+        catch (Exception ex)
+        {
+            last = ex.Message;
+        }
+        finally
+        {
+            opened.TrySetResult(last?.TrimEnd('.') ?? "the app couldn't be opened");
+            var quit = exited && !_detaching;
+            Lines.Append(quit ? $"===== {_product} quit {DateTime.Now:HH:mm:ss} =====" : $"===== Detached {DateTime.Now:HH:mm:ss} =====");
+            cts.Dispose();
+            _cts = null;
+            Update();
+            if (quit) StateText.Text = $"{_product} quit at {DateTime.Now:HH:mm:ss}";
+            RunningChanged?.Invoke(this, EventArgs.Empty);
+            if (quit) AppQuit?.Invoke(this, _product ?? "");
+        }
+    }
+}

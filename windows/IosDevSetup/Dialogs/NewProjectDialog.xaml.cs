@@ -13,6 +13,10 @@ public sealed partial class NewProjectDialog : ContentDialog
     public string ProjectName => NameBox.Text.Trim();
     public string Location => LocationBox.Text.Trim();
     public string BundleId => BundleBox.Text.Trim();
+    /// <summary>"app" (xtool's template) or "tests" (plus a Core library and its tests).</summary>
+    public string TemplateId => (TemplateBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "app";
+    public bool InitGit => GitBox.IsChecked == true;
+    public bool SetUpVsCode => VsCodeBox.IsChecked == true;
 
     public NewProjectDialog()
     {
