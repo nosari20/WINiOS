@@ -134,7 +134,12 @@ the command palette.
   xtool and the linker print `error: ...` without a location. Summaries of errors already listed
   (`... failed with a nonzero exit code`, `Build failed`) are left out, duplicates are dropped and
   `note:` lines are attached to the issue above. `Services/Parsing/PathMap.cs` turns `/mnt/c/...` into
-  `C:\...` and other Linux paths into `\\wsl.localhost\<distro>\...`.
+  `C:\...` and other Linux paths into `\\wsl.localhost\<distro>\...`. The other way, `PathMap.ToLinux`
+  gives `C:\x` as `/mnt/c/x` and the distro's own share (`\\wsl.localhost\<distro>\x` or `\\wsl$\...`)
+  as `/x`; any other place (another distro, a network share) has no Linux path, so such a folder
+  isn't opened as a project. `wsl.exe --cd` refuses share paths, so commands there get the Linux
+  path. FileSystemWatcher gets no events on the share: for a project there, the explorer reads its
+  tree again when the window is activated, like the Code view already checks its open files.
 - `Services/EditorLauncher.cs` opens a file at a line: VS Code (`--goto file:line:col`), found in
   its usual install folders or through `code.cmd` on PATH, or the program chosen in Settings. It
   starts the program with an argument list, never through a shell; without an editor a file opens

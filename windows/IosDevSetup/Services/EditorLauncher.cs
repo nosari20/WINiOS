@@ -122,8 +122,8 @@ public static class EditorLauncher
     {
         if (!LocalPath.IsSafe(file)) return false;
         var exe = FindEditor();
-        if (exe != null && UseWsl()
-            && Start(exe, ["--remote", "wsl+" + Settings.Distro, "--goto", $"{Wsl.ToWslPath(file)}:{Math.Max(line, 1)}:{Math.Max(column, 1)}"]))
+        if (exe != null && UseWsl() && Wsl.TryToWslPath(file) is { } linuxFile
+            && Start(exe, ["--remote", "wsl+" + Settings.Distro, "--goto", $"{linuxFile}:{Math.Max(line, 1)}:{Math.Max(column, 1)}"]))
             return true;
         if (exe != null)
         {
@@ -138,7 +138,8 @@ public static class EditorLauncher
     public static bool OpenFolder(string folder)
     {
         var exe = FindEditor();
-        if (exe != null && UseWsl() && Start(exe, ["--remote", "wsl+" + Settings.Distro, Wsl.ToWslPath(folder)])) return true;
+        if (exe != null && UseWsl() && Wsl.TryToWslPath(folder) is { } linuxFolder
+            && Start(exe, ["--remote", "wsl+" + Settings.Distro, linuxFolder])) return true;
         if (exe != null && Start(exe, [folder])) return true;
         return Start("explorer.exe", [folder]);
     }

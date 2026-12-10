@@ -43,6 +43,43 @@ public static class PathMap
         }
     }
 
+    /// <summary>
+    /// A Windows path as WSL sees it: C:\x becomes /mnt/c/x, a path on the distro's own share
+    /// (\\wsl.localhost\distro\x or \\wsl$\distro\x) becomes /x. Null for anything else (another distro's
+    /// share, a network share): WSL can't reach it that way.
+    /// </summary>
+    public static string? ToLinux(string windowsPath, string distro)
+    {
+        if (string.IsNullOrWhiteSpace(windowsPath)) return null;
+        string full;
+        try { full = Path.GetFullPath(windowsPath); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+        if (full.Length > 2 && char.IsAsciiLetter(full[0]) && full[1] == ':' && full[2] == '\\')
+            return "/mnt/" + char.ToLowerInvariant(full[0]) + full[2..].Replace('\\', '/');
+        if (string.IsNullOrEmpty(distro) || !TryShare(full, out var shareDistro, out var rest)
+            || !shareDistro.Equals(distro, StringComparison.OrdinalIgnoreCase))
+            return null;
+        return "/" + rest.Replace('\\', '/');
+    }
+
+    /// <summary>True for a path on a WSL distro's share (\\wsl.localhost\... or \\wsl$\...).</summary>
+    public static bool IsOnWslShare(string windowsPath) => TryShare(windowsPath, out _, out _);
+
+    private static bool TryShare(string path, out string distro, out string rest)
+    {
+        foreach (var prefix in new[] { @"\\wsl.localhost\", @"\\wsl$\" })
+        {
+            if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var tail = path[prefix.Length..];
+            var slash = tail.IndexOf('\\');
+            distro = slash < 0 ? tail : tail[..slash];
+            rest = slash < 0 ? "" : tail[(slash + 1)..];
+            return distro.Length > 0 && distro is not ("." or "..");
+        }
+        distro = rest = "";
+        return false;
+    }
+
     // A drive path, or a path inside \\wsl.localhost\<distro>\ (the distro name being one folder name).
     private static bool IsAllowed(string full, string distro)
     {

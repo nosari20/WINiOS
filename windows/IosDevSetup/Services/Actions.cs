@@ -50,7 +50,11 @@ public static class Actions
 
     public static async Task<bool> InstallSdkAsync(string xipPath, Action<string> log, CancellationToken ct = default)
     {
-        var path = Wsl.ToWslPath(xipPath);
+        if (Wsl.TryToWslPath(xipPath) is not { } path)
+        {
+            log($"{xipPath} can't be reached from {Distro} in WSL: copy the .xip to a folder on a drive (C:\\...).");
+            return false;
+        }
         log($"> xtool sdk install {path}   (takes several minutes)");
         var code = await Wsl.RunAsync(Distro, $"xtool sdk install {Wsl.Quote(path)}", log, cancellationToken: ct);
         log(code == 0 ? "iOS SDK installed." : $"Failed (exit code {code}). If the .xip is incomplete, download it again.");
@@ -312,7 +316,7 @@ public static class Actions
                 if (Directory.Exists(folder))
                 {
                     tab.ArgumentList.Add("--cd");
-                    tab.ArgumentList.Add(folder!);
+                    tab.ArgumentList.Add(Wsl.CdArgument(folder!, Distro));
                 }
                 System.Diagnostics.Process.Start(tab)?.Dispose();
                 return;
@@ -328,7 +332,7 @@ public static class Actions
         if (Directory.Exists(folder))
         {
             psi.ArgumentList.Add("--cd");
-            psi.ArgumentList.Add(folder!);
+            psi.ArgumentList.Add(Wsl.CdArgument(folder!, Distro));
         }
         System.Diagnostics.Process.Start(psi)?.Dispose();
     }

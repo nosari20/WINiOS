@@ -186,6 +186,15 @@ public sealed partial class ProjectExplorer : UserControl
     }
 
     /// <summary>Brings every loaded folder in line with the disk, keeping what is expanded.</summary>
+    /// <summary>
+    /// Reads the tree again for a project inside WSL (\\wsl.localhost\...): Windows reports no file
+    /// changes there, so the window calls this when it comes back to the front.
+    /// </summary>
+    public void RefreshIfUnwatched()
+    {
+        if (_root != null && PathMap.IsOnWslShare(_root)) SyncAll();
+    }
+
     private void SyncAll()
     {
         if (_root == null) return;

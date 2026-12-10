@@ -7,11 +7,22 @@ public static class Wsl
 {
     public const string Exe = "wsl.exe";
 
-    public static string ToWslPath(string windowsPath)
-    {
-        var full = Path.GetFullPath(windowsPath);
-        return "/mnt/" + char.ToLowerInvariant(full[0]) + full.Substring(2).Replace('\\', '/');
-    }
+    private static string Distro => AppState.Current.Settings.Distro;
+
+    /// <summary>The path as WSL sees it: /mnt/c/... for a drive, /home/... on the distro's own share.</summary>
+    /// <exception cref="IOException">WSL can't reach it (another distro's share, a network share).</exception>
+    public static string ToWslPath(string windowsPath) => TryToWslPath(windowsPath)
+        ?? throw new IOException($"{windowsPath} can't be reached from {Distro} in WSL.");
+
+    /// <summary>The path as WSL sees it, or null when WSL can't reach it.</summary>
+    public static string? TryToWslPath(string windowsPath) => PathMap.ToLinux(windowsPath, Distro);
+
+    /// <summary>
+    /// A folder for wsl.exe --cd: a drive path as it is, a path on the distro's share as its Linux path
+    /// (wsl.exe refuses \\wsl.localhost\... there).
+    /// </summary>
+    public static string CdArgument(string folder, string distro) =>
+        PathMap.IsOnWslShare(folder) ? PathMap.ToLinux(folder, distro) ?? folder : folder;
 
     /// <summary>Quotes a value for bash.</summary>
     public static string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
@@ -21,7 +32,7 @@ public static class Wsl
     {
         var args = new List<string> { "-d", distro };
         if (user != null) { args.Add("-u"); args.Add(user); }
-        if (!string.IsNullOrEmpty(workDir)) { args.Add("--cd"); args.Add(workDir); }
+        if (!string.IsNullOrEmpty(workDir)) { args.Add("--cd"); args.Add(CdArgument(workDir, distro)); }
         args.AddRange(["--", "bash", "-lc", command]);
         return args;
     }

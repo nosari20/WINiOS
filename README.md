@@ -128,6 +128,11 @@ streams the log of one process.
 Errors in the Issues list come from the build output (`file:line:col: error: ...`); paths printed
 in WSL (`/mnt/c/...`) are turned back into Windows paths before the editor opens them.
 
+A project can also live inside Ubuntu (open `\\wsl.localhost\Ubuntu\home\you\MyApp`), which builds
+faster: a small app took 12 s from clean instead of 35 s in a Windows folder, and 4 s instead of 6 s
+after a change. Windows reports no file changes made there, so the explorer and the Code view look
+again when the window comes back to the front (or press Refresh in the explorer).
+
 Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Limitations

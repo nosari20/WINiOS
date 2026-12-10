@@ -198,6 +198,7 @@ public sealed partial class MainWindow : Window
             if (Build.Phase is not BuildPhase.Running) WindowChrome.SetProgress(Hwnd, WindowChrome.Progress.None);
             ReloadKeybindingsIfChanged();
             _code.CheckDisk();  // files changed elsewhere (outside the project too) while the window was away
+            Explorer.RefreshIfUnwatched();
         };
 
         ConfigBox.SelectedIndex = Settings.Configuration == "release" ? 1 : 0;
@@ -925,12 +926,17 @@ public sealed partial class MainWindow : Window
         if (IsOpen()) return null;
         if (!File.Exists(Path.Combine(folder, "Package.swift")) || !File.Exists(Path.Combine(folder, "xtool.yml")))
             return $"{folder} isn't an xtool project (no Package.swift and xtool.yml).";
+        if (Unreachable(folder) is { } unreachable) return unreachable;
         if (Build.IsRunning) return $"iOS Dev Setup is busy ({Build.Command}) with another project.";
         if (!canAsk && _code.HasUnsaved)
             return "The Code view has unsaved changes in the project open now: save or close them in iOS Dev Setup first.";
         await OpenProjectAsync(folder);
         return IsOpen() ? null : $"{folder} couldn't be opened.";
     }
+
+    // The app is built in WSL: a project must be in a folder WSL reaches (a drive, or the distro's own share).
+    private string? Unreachable(string folder) => Wsl.TryToWslPath(folder) != null ? null
+        : $"{folder} can't be reached from {Settings.Distro} in WSL, where the app is built. Use a folder on a drive (C:\\...) or in {Settings.Distro}.";
 
     private async Task OpenProjectAsync(string folder)
     {
@@ -942,6 +948,11 @@ public sealed partial class MainWindow : Window
         if (!Directory.Exists(folder))
         {
             ShowNotice(InfoBarSeverity.Warning, "Folder not found", folder, null);
+            return;
+        }
+        if (Unreachable(folder) is { } unreachable)
+        {
+            ShowNotice(InfoBarSeverity.Warning, "Can't build there", unreachable, null);
             return;
         }
         if (!await CloseTabsAsync()) return;
