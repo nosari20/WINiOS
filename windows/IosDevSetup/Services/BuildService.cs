@@ -362,6 +362,13 @@ public sealed partial class BuildService
                 Finished?.Invoke(this, EventArgs.Empty);
                 return;
             }
+            // Another command (from the command line, say) may have started while the dialog was open:
+            // never run two at once.
+            if (IsRunning)
+            {
+                Log($"{title} didn't start: {Command} started while you were signing in. Run it again when that finishes.");
+                return;
+            }
         }
 
         Begin(id, title, clearIssues: true);
