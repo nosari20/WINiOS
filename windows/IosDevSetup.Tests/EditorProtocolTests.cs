@@ -24,14 +24,13 @@ public class EditorProtocolTests
     [Fact]
     public void Init_lists_the_keys()
     {
-        using var doc = JsonDocument.Parse(EditorProtocol.Init("vs-dark", 14, [(new DomChord("b", null, true, false, false), "build")]));
+        using var doc = JsonDocument.Parse(EditorProtocol.Init("vs-dark", 14, [(new DomChord(0x42, true, false, false), "build")]));
         var root = doc.RootElement;
         Assert.Equal("init", root.GetProperty("type").GetString());
         Assert.Equal("vs-dark", root.GetProperty("theme").GetString());
         Assert.Equal(14, root.GetProperty("fontSize").GetInt32());
         var key = root.GetProperty("keys")[0];
-        Assert.Equal("b", key.GetProperty("key").GetString());
-        Assert.Equal(JsonValueKind.Null, key.GetProperty("code").ValueKind);
+        Assert.Equal(0x42, key.GetProperty("keyCode").GetInt32());
         Assert.True(key.GetProperty("ctrl").GetBoolean());
         Assert.False(key.GetProperty("shift").GetBoolean());
         Assert.Equal("build", key.GetProperty("command").GetString());
@@ -40,11 +39,11 @@ public class EditorProtocolTests
     [Fact]
     public void Keys_message_replaces_the_keys()
     {
-        using var doc = JsonDocument.Parse(EditorProtocol.Keys([(new DomChord(null, "F5", false, false, false), "run")]));
+        using var doc = JsonDocument.Parse(EditorProtocol.Keys([(new DomChord(0x74, false, false, false), "run")]));
         var root = doc.RootElement;
         Assert.Equal("keys", root.GetProperty("type").GetString());
         var key = root.GetProperty("keys")[0];
-        Assert.Equal("F5", key.GetProperty("code").GetString());
+        Assert.Equal(0x74, key.GetProperty("keyCode").GetInt32());
         Assert.Equal("run", key.GetProperty("command").GetString());
     }
 

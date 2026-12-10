@@ -55,11 +55,12 @@
     zoom(fontSize + (event.deltaY < 0 ? 1 : -1));
   }, { passive: false, capture: true });
 
-  // App shortcuts work while the editor has the focus: they go to the app instead of Monaco.
+  // App shortcuts work while the editor has the focus: they go to the app instead of Monaco. They match the
+  // Windows virtual key (keyCode on Windows), like the app's own accelerators, on every keyboard layout.
   window.addEventListener('keydown', (event) => {
-    const pressed = (event.key || '').toLowerCase();
-    const match = keys.find((k) =>
-      (k.key !== null ? pressed === k.key.toLowerCase() : event.code === k.code) &&
+    // AltGr reaches the page as Ctrl+Alt: it types characters ({, [, @ on many layouts), never a shortcut.
+    if (event.getModifierState && event.getModifierState('AltGraph')) return;
+    const match = keys.find((k) => event.keyCode === k.keyCode &&
       event.ctrlKey === k.ctrl && event.shiftKey === k.shift && event.altKey === k.alt);
     if (!match) return;
     event.preventDefault();

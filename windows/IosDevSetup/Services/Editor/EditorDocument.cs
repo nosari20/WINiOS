@@ -71,6 +71,34 @@ public sealed class EditorDocument
     }
 
     /// <summary>
+    /// Just before a save, with the file's stamp now (null when missing). The watcher reports late (300 ms,
+    /// up to a second while a build writes) or not at all, so a save looks at the disk itself: a file changed
+    /// since this tab read it is a conflict, even in a tab the host thinks clean (its text is the old file's).
+    /// </summary>
+    public bool MayWrite((DateTime LastWriteUtc, long Length)? stamp)
+    {
+        if (stamp is not { } disk)
+        {
+            DeletedOnDisk = true;
+            EndConflict();
+        }
+        else if (disk.LastWriteUtc != StampTime || disk.Length != StampLength)
+        {
+            DeletedOnDisk = false;
+            ConflictOnDisk = true;
+            _conflictStamp = disk;
+        }
+        return CanSave;
+    }
+
+    /// <summary>Nothing is left on disk to overwrite: Save puts the file back.</summary>
+    private void EndConflict()
+    {
+        ConflictOnDisk = false;
+        _conflictStamp = null;
+    }
+
+    /// <summary>
     /// Compares the file on disk (its stamp, null when missing) with what this tab last read or wrote.
     /// A change under unsaved edits is a conflict; a clean tab can just reload.
     /// </summary>
@@ -79,6 +107,7 @@ public sealed class EditorDocument
         if (stamp is not { } disk)
         {
             doc.DeletedOnDisk = true;
+            doc.EndConflict();
             return DiskState.Deleted;
         }
         doc.DeletedOnDisk = false;

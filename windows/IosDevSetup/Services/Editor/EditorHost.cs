@@ -14,5 +14,29 @@ public static class EditorHost
     ///   once keeps the first open fast; nothing for this host ever goes to the network.
     /// - No GPU process (about 68 MB): the editor is text in the page, minimap off, and draws fine in software.
     /// </summary>
+    /// <summary>
+    /// Whether a WebView2 process failure took the page, and the unsaved text it holds, with it. WebView2
+    /// restarts its GPU, utility (network, storage) and other helper processes by itself, and a page that
+    /// stopped answering may answer again: only the browser process or the page's own renderer ending loses it.
+    /// </summary>
+    public static bool LosesPage(WebViewProcessFailure kind) =>
+        kind is WebViewProcessFailure.BrowserProcessExited or WebViewProcessFailure.RenderProcessExited;
+
     public const string BrowserArguments = "--host-resolver-rules=\"MAP " + Name + " ~NOTFOUND\" --disable-gpu";
+}
+
+/// <summary>WebView2's COREWEBVIEW2_PROCESS_FAILED_KIND with the same values: the bridge casts its enum to this
+/// one, which the tests can use without WebView2.</summary>
+public enum WebViewProcessFailure
+{
+    BrowserProcessExited = 0,
+    RenderProcessExited = 1,
+    RenderProcessUnresponsive = 2,
+    FrameRenderProcessExited = 3,
+    UtilityProcessExited = 4,
+    SandboxHelperProcessExited = 5,
+    GpuProcessExited = 6,
+    PpapiPluginProcessExited = 7,
+    PpapiBrokerProcessExited = 8,
+    UnknownProcessExited = 9,
 }

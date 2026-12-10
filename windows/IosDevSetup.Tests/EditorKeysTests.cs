@@ -7,32 +7,28 @@ public class EditorKeysTests
 {
     private static DomChord? Dom(string chord) => KeyChord.Parse(chord)!.Value.ToDom();
 
-    // A French (AZERTY) keyboard types "p" on the key US keyboards call P, and its digit row needs Shift:
-    // letters match what is typed, digits the physical key, as WinUI's accelerators do.
+    // The page matches the Windows virtual key (Chromium's keyCode), like the app's keyboard accelerators:
+    // a Russian keyboard types "и" on the B key, and AZERTY's Ctrl+. is its ";" key. Both still send VK_B and
+    // VK_OEM_PERIOD, so a shortcut does in the editor what it does everywhere else in the app.
     [Fact]
-    public void Letters_match_the_typed_character_digits_the_key()
+    public void Chords_carry_the_virtual_key()
     {
-        Assert.Equal(new DomChord("p", null, true, true, false), Dom("Ctrl+Shift+P"));
-        Assert.Equal(new DomChord(null, "Digit1", true, false, false), Dom("Ctrl+1"));
-    }
-
-    [Fact]
-    public void Function_and_named_keys_use_their_names()
-    {
-        Assert.Equal(new DomChord("F5", null, false, false, false), Dom("F5"));
-        Assert.Equal(new DomChord("F8", null, false, true, false), Dom("Shift+F8"));
-        Assert.Equal(new DomChord(".", null, true, false, false), Dom("Ctrl+."));
-        Assert.Equal(new DomChord("ArrowUp", null, false, false, true), Dom("Alt+Up"));
-        Assert.Null(Dom("Ctrl+["));
+        Assert.Equal(new DomChord(0x42, true, false, false), Dom("Ctrl+B"));
+        Assert.Equal(new DomChord(0x50, true, true, false), Dom("Ctrl+Shift+P"));
+        Assert.Equal(new DomChord(0xBE, true, false, false), Dom("Ctrl+."));
+        Assert.Equal(new DomChord(0x31, true, false, false), Dom("Ctrl+1"));
+        Assert.Equal(new DomChord(0x74, false, false, false), Dom("F5"));
+        Assert.Equal(new DomChord(0x77, false, true, false), Dom("Shift+F8"));
+        Assert.Equal(new DomChord(0x26, false, false, true), Dom("Alt+Up"));
     }
 
     [Fact]
     public void Editor_table_has_the_app_commands()
     {
         var keys = Keybindings.Create(null).ForEditor();
-        Assert.Contains((new DomChord("b", null, true, false, false), "build"), keys);
-        Assert.Contains((new DomChord("F5", null, false, false, false), "run"), keys);
-        Assert.Contains((new DomChord("F8", null, false, false, false), "next-issue"), keys);
+        Assert.Contains((new DomChord(0x42, true, false, false), "build"), keys);
+        Assert.Contains((new DomChord(0x74, false, false, false), "run"), keys);
+        Assert.Contains((new DomChord(0x77, false, false, false), "next-issue"), keys);
         Assert.DoesNotContain(keys, k => k.Command == "save");
     }
 
@@ -40,7 +36,7 @@ public class EditorKeysTests
     public void User_bindings_reach_the_editor()
     {
         var keys = Keybindings.Create("[{\"key\":\"ctrl+alt+k\",\"command\":\"build\"}]").ForEditor();
-        Assert.Contains((new DomChord("k", null, true, false, true), "build"), keys);
+        Assert.Contains((new DomChord(0x4B, true, false, true), "build"), keys);
     }
 
     [Fact]

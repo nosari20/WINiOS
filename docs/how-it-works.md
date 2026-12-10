@@ -219,19 +219,23 @@ WebView2, for quick fixes; VS Code stays the editor for real sessions.
 - Saving (`TextFile.Save`) keeps the file's encoding, BOM and line endings, writes a temporary file
   next to it and swaps it in with `File.Replace`, so a crash never leaves half a file. Build, Run,
   Test and closing the project save or ask first.
-- Changes on disk: a `FileSystemWatcher` on the project (`DiskWatcher`, 300 ms debounce) and a
-  check when the window gets focus compare each open file's time and size. A clean tab reloads; a
+- Changes on disk: a `FileSystemWatcher` on the project (`DiskWatcher`: after 300 ms of quiet, or
+  a second after the first change while a build keeps writing), a check when the window gets focus,
+  and one more right before each save compare each open file's time and size. A clean tab reloads; a
   tab with unsaved edits gets a bar with Reload, Keep mine and Compare (Monaco's diff editor); a
   deleted file stays open with its text until it is saved again or closed.
 - Squiggles come from the same issues as the Issues panel and from failed tests, mapped to the
   open files (`EditorMarkers`); a new build replaces them.
 - Shortcuts: the page receives the app's shortcut table (including `keybindings.json`) and stops
   those chords in the capture phase, posting them to the host, which runs the command; editing
-  chords the app doesn't use stay Monaco's. Ctrl+S saves; Ctrl+M toggles Monaco's "Tab moves
+  chords the app doesn't use stay Monaco's. Chords match the Windows virtual key (Chromium's
+  `keyCode`), like the app's accelerators, so they work the same on every keyboard layout; AltGr,
+  which types characters, is never taken as Ctrl+Alt. Ctrl+S saves; Ctrl+M toggles Monaco's "Tab moves
   focus" so keyboard users can leave the editor; F6 moves between the editor, the explorer and
   the panel.
 - Without the WebView2 runtime (or if it fails to start) a notice says so and files open in the
-  external editor.
+  external editor. Of WebView2's process failures, only the browser or the page's renderer ending
+  closes the editor; WebView2 restarts its GPU and utility processes by itself, and tabs stay.
 
 ## Screen
 

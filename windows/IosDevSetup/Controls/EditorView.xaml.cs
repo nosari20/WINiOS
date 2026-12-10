@@ -24,6 +24,7 @@ public sealed partial class EditorView : UserControl
     private Task<bool>? _start;
     private bool _selecting;
     private bool _asking;
+    private bool _focusWhenLoaded;
     private DiskWatcher? _watcher;
     private IReadOnlyList<Issue> _issues = [];
     private IReadOnlyList<TestFailure> _failures = [];
@@ -40,6 +41,7 @@ public sealed partial class EditorView : UserControl
             // Out of the window (another view shown), the view misses theme changes: catch up.
             if (_start != null) _bridge.Post(EditorProtocol.Theme(ThemeName));
             if (Current is { InPage: false } doc) Load(doc, 0, 0);
+            if (_focusWhenLoaded) { _focusWhenLoaded = false; _bridge.Focus(); }
         };
         ShowEmpty();
     }
@@ -143,7 +145,7 @@ public sealed partial class EditorView : UserControl
             Select(open);
             if (!open.InPage) Load(open, line, column);
             else if (line > 0) _bridge.Post(EditorProtocol.Show(open.Id, line, column));
-            _bridge.Focus();
+            FocusPage();
             return true;
         }
 
@@ -151,8 +153,17 @@ public sealed partial class EditorView : UserControl
         AddTab(doc);
         Load(doc, line, column);
         Select(doc);
-        _bridge.Focus();
+        FocusPage();
         return true;
+    }
+
+    /// <summary>Gives the editor the keyboard focus: now, or when the view is back in the window. A file opened
+    /// from the Issues panel on another view is opened before the window shows this one, and focus asked for
+    /// while the view is out of the window is lost.</summary>
+    private void FocusPage()
+    {
+        if (IsLoaded) _bridge.Focus();
+        else _focusWhenLoaded = true;
     }
 
     /// <summary>A document for a file the editor can show, or null.</summary>
@@ -390,8 +401,9 @@ public sealed partial class EditorView : UserControl
     private bool Write(EditorDocument doc, string text)
     {
         if (doc.IsReadOnly) return false;
-        if (!doc.CanSave)
+        if (!doc.MayWrite(TextFile.Stamp(doc.Path)))
         {
+            if (ReferenceEquals(doc, Current)) UpdateBar();
             Notice?.Invoke(this, ($"{doc.FileName} not saved: it changed on disk",
                 "Choose Reload, Keep mine or Compare above the editor first."));
             return false;
@@ -532,7 +544,7 @@ public sealed partial class EditorView : UserControl
     public void FocusEditor()
     {
         if (_start == null || Current == null) return;
-        _bridge.Focus();
+        FocusPage();
         _bridge.Post(EditorProtocol.Focus());
     }
 

@@ -47,6 +47,49 @@ public sealed class EditorDocumentTests : IDisposable
         Assert.True(doc.DeletedOnDisk);
     }
 
+    // The watcher reports late (300 ms, longer while a build keeps writing) or not at all: a save looks at
+    // the disk itself, so an outside change is never overwritten unseen.
+    [Fact]
+    public void A_save_looks_at_the_disk_first()
+    {
+        var doc = Open();
+        doc.IsDirty = true;
+        Assert.True(doc.MayWrite(TextFile.Stamp(_path)));
+
+        ChangeOnDisk("let a = 22\n");  // not reported by the watcher yet
+        Assert.False(doc.MayWrite(TextFile.Stamp(_path)));
+        Assert.True(doc.ConflictOnDisk);
+
+        doc.KeepMine();
+        Assert.True(doc.MayWrite(TextFile.Stamp(_path)));
+    }
+
+    // Ctrl+S in the page saves even a tab the host thinks is clean: its text is the old file's.
+    [Fact]
+    public void A_clean_tab_saved_over_an_outside_change_is_a_conflict()
+    {
+        var doc = Open();
+        ChangeOnDisk("let a = 22\n");
+        Assert.False(doc.MayWrite(TextFile.Stamp(_path)));
+        Assert.True(doc.ConflictOnDisk);
+    }
+
+    // Changed elsewhere, then deleted: nothing is left on disk to overwrite, so "Save puts it back" holds.
+    [Fact]
+    public void A_deleted_file_ends_the_conflict_and_saves_back()
+    {
+        var doc = Open();
+        doc.IsDirty = true;
+        ChangeOnDisk("let a = 22\n");
+        EditorDocument.Check(doc, TextFile.Stamp(_path));
+        Assert.True(doc.ConflictOnDisk);
+
+        File.Delete(_path);
+        Assert.Equal(DiskState.Deleted, EditorDocument.Check(doc, TextFile.Stamp(_path)));
+        Assert.False(doc.ConflictOnDisk);
+        Assert.True(doc.MayWrite(TextFile.Stamp(_path)));
+    }
+
     [Fact]
     public void Our_own_save_is_not_a_change()
     {
@@ -127,5 +170,32 @@ public sealed class DiskWatcherTests : IDisposable
             Assert.Single(calls);
             Assert.Contains(calls[0], p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
         }
+    }
+
+    // A build writes all the time, so the watcher is never quiet for 300 ms: changes still come within
+    // about a second, not after the build.
+    [Fact]
+    public async Task Reports_within_a_second_while_events_keep_coming()
+    {
+        var calls = 0;
+        using var watcher = new DiskWatcher(_dir, _ => Interlocked.Increment(ref calls));
+        var path = Path.Combine(_dir, "A.swift");
+        for (var i = 0; i < 20; i++)
+        {
+            watcher.Add(path);
+            await Task.Delay(100);
+        }
+        Assert.True(Volatile.Read(ref calls) >= 1);
+    }
+
+    // Closing the last tab or the project during a build: an event already on its way reaches the disposed
+    // timer. An exception there, on a pool thread, would end the app; Timer.Change returns false instead.
+    [Fact]
+    public void Events_after_dispose_are_ignored()
+    {
+        var watcher = new DiskWatcher(_dir, _ => { });
+        watcher.Dispose();
+        watcher.Add(Path.Combine(_dir, "A.swift"));
+        watcher.Lost();
     }
 }

@@ -80,8 +80,9 @@ public sealed class EditorBridge
             if (message is EditorEvent.Ready) IsReady = true;
             Received?.Invoke(this, message);
         };
-        core.ProcessFailed += (_, _) =>
+        core.ProcessFailed += (_, e) =>
         {
+            if (!EditorHost.LosesPage((WebViewProcessFailure)(int)e.ProcessFailedKind)) return;
             IsReady = false;
             _loaded = false;
             Failed?.Invoke(this, EventArgs.Empty);

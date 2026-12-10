@@ -141,7 +141,7 @@ public sealed partial class MainWindow : Window
         DeviceLog.RunningChanged += (_, _) => { LogTab.Text = DeviceLog.IsRunning ? "Device log ●" : "Device log"; UpdateAppStatus(); };
         AppConsole.RunningChanged += (_, _) => { ConsoleTab.Text = AppConsole.IsRunning ? "Console ●" : "Console"; UpdateAppStatus(); };
         AppConsole.AppQuit += (_, product) => { Build.AppEnded(); _ = ShowAppQuitAsync(product); };
-        TestsPanel.RunRequested += (_, filter) => _ = RunTestsAsync(filter);
+        TestsPanel.RunRequested += (_, filter) => _ = RerunTestsAsync(filter);
         TestsPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
         IssuesPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
         TestsPanel.SummaryChanged += (_, _) => { UpdateTestsStatus(); UpdateProblems(); };
@@ -775,6 +775,12 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>The Tests panel's Run all, Run failed or Run this test: tests what's on screen, like Product > Test.</summary>
+    private async Task RerunTestsAsync(string? filter)
+    {
+        if (await SaveBeforeCommandAsync()) await RunTestsAsync(filter);
+    }
+
     /// <summary>Product > Test, or the Tests panel's Run failed / Run this test (a swift test --filter).</summary>
     private async Task RunTestsAsync(string? filter)
     {
@@ -1008,30 +1014,31 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>What's built or tested is what's on screen: saves the editor's tabs first. False, with a
+    /// notice, when one of them couldn't be saved.</summary>
+    private async Task<bool> SaveBeforeCommandAsync()
+    {
+        _lastEditorProblem = null;
+        _savingBeforeCommand = true;
+        bool saved;
+        try
+        {
+            saved = await _code.SaveAllAsync();
+        }
+        finally
+        {
+            _savingBeforeCommand = false;
+        }
+        if (!saved)
+            ShowNotice(InfoBarSeverity.Warning, "Not saved", (_lastEditorProblem is { } problem ? problem + " " : "") +
+                "Fix the save problem, then try again.", null);
+        return saved;
+    }
+
     private async Task RunCommandCoreAsync(string id)
     {
         if (id.StartsWith("view:", StringComparison.Ordinal)) { Navigate(id[5..]); return; }
-        if (id is "run" or "build" or "ipa" or "test")
-        {
-            // What's built is what's on screen: save the editor's tabs first.
-            _lastEditorProblem = null;
-            _savingBeforeCommand = true;
-            bool saved;
-            try
-            {
-                saved = await _code.SaveAllAsync();
-            }
-            finally
-            {
-                _savingBeforeCommand = false;
-            }
-            if (!saved)
-            {
-                ShowNotice(InfoBarSeverity.Warning, "Not saved", (_lastEditorProblem is { } problem ? problem + " " : "") +
-                    "Fix the save problem, then try again.", null);
-                return;
-            }
-        }
+        if (id is "run" or "build" or "ipa" or "test" && !await SaveBeforeCommandAsync()) return;
         switch (id)
         {
             case "run":

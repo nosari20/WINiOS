@@ -3,9 +3,9 @@ using System.Text.Json;
 
 namespace IosDevSetup.Services;
 
-/// <summary>A shortcut as a browser keydown event shows it: <see cref="Key"/> compares with event.key
-/// (lowercase for letters), <see cref="Code"/> with event.code; one of them is set.</summary>
-public sealed record DomChord(string? Key, string? Code, bool Ctrl, bool Shift, bool Alt);
+/// <summary>A shortcut as the editor page matches it in a keydown event: <see cref="KeyCode"/> is the Windows
+/// virtual key, which Chromium on Windows reports as event.keyCode.</summary>
+public sealed record DomChord(int KeyCode, bool Ctrl, bool Shift, bool Alt);
 
 /// <summary>Modifier keys of a shortcut (values match Windows.System.VirtualKeyModifiers).</summary>
 [Flags]
@@ -59,29 +59,13 @@ public readonly record struct KeyChord(int Key, KeyMods Mods)
         return Named.TryGetValue(name, out var code) ? code : null;
     }
 
-    private static readonly Dictionary<int, string> DomNames = new()
-    {
-        [0x0D] = "Enter", [0x1B] = "Escape", [0x09] = "Tab", [0x2E] = "Delete", [0x24] = "Home", [0x23] = "End",
-        [0x21] = "PageUp", [0x22] = "PageDown", [0x26] = "ArrowUp", [0x28] = "ArrowDown", [0x25] = "ArrowLeft",
-        [0x27] = "ArrowRight", [0xBC] = ",", [0xBE] = ".", [0xBF] = "/", [0xBA] = ";",
-    };
-
     /// <summary>
-    /// The chord as the editor page sees it in a keydown event, or null when it can't be told there. Letters
-    /// match the typed character (event.key) and digits the physical key (event.code), like WinUI's keyboard
-    /// accelerators, so the same shortcut works in the editor on any keyboard layout.
+    /// The chord as the editor page matches it: by virtual key, like WinUI's keyboard accelerators, so a
+    /// shortcut does in the editor what it does in the rest of the app on any keyboard layout (a Russian
+    /// keyboard's B key types "и" but is still VK_B; AZERTY's Ctrl+. is its ";" key, VK_OEM_PERIOD).
     /// </summary>
-    public DomChord? ToDom()
-    {
-        var (ctrl, shift, alt) = (Mods.HasFlag(KeyMods.Ctrl), Mods.HasFlag(KeyMods.Shift), Mods.HasFlag(KeyMods.Alt));
-        return Key switch
-        {
-            >= 'A' and <= 'Z' => new DomChord(char.ToLowerInvariant((char)Key).ToString(), null, ctrl, shift, alt),
-            >= '0' and <= '9' => new DomChord(null, "Digit" + (char)Key, ctrl, shift, alt),
-            >= 0x70 and <= 0x87 => new DomChord("F" + (Key - 0x70 + 1), null, ctrl, shift, alt),
-            _ => DomNames.TryGetValue(Key, out var name) ? new DomChord(name, null, ctrl, shift, alt) : null,
-        };
-    }
+    public DomChord ToDom() =>
+        new(Key, Mods.HasFlag(KeyMods.Ctrl), Mods.HasFlag(KeyMods.Shift), Mods.HasFlag(KeyMods.Alt));
 
     public override string ToString()
     {
@@ -171,9 +155,7 @@ public sealed class Keybindings
     /// them, the user's included, except the ones the page handles itself (Ctrl+S).</summary>
     public IReadOnlyList<(DomChord Chord, string Command)> ForEditor() =>
         Bindings.Where(b => !EditorOwn.Contains(b.Command))
-            .Select(b => (Chord: b.Key.ToDom(), b.Command))
-            .Where(b => b.Chord != null)
-            .Select(b => (b.Chord!, b.Command))
+            .Select(b => (b.Key.ToDom(), b.Command))
             .ToList();
 
     /// <summary>The first shortcut of a command, for menus and the palette.</summary>

@@ -52,8 +52,7 @@ public static class EditorProtocol
         foreach (var (chord, command) in keys)
         {
             w.WriteStartObject();
-            w.WriteString("key", chord.Key);
-            w.WriteString("code", chord.Code);
+            w.WriteNumber("keyCode", chord.KeyCode);
             w.WriteBoolean("ctrl", chord.Ctrl);
             w.WriteBoolean("shift", chord.Shift);
             w.WriteBoolean("alt", chord.Alt);

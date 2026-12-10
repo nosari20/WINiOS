@@ -108,6 +108,7 @@ public static class TextFile
         var bytes = encoding.GetPreamble().Concat(encoding.GetBytes(text)).ToArray();
 
         var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        Directory.CreateDirectory(folder);  // a deleted file's folder may be gone too (a branch switch)
         var temp = Path.Combine(folder, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
         try
         {

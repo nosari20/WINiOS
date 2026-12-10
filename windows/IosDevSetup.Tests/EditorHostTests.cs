@@ -20,6 +20,31 @@ public sealed class EditorHostTests
         Assert.Contains("--disable-gpu", EditorHost.BrowserArguments.Split(' '));
     }
 
+    // WebView2 restarts its GPU, network and storage helpers by itself, and a busy page may answer again:
+    // only the browser or the page's own process ending loses the page, and its unsaved text with it.
+    [Theory]
+    [InlineData(WebViewProcessFailure.BrowserProcessExited, true)]
+    [InlineData(WebViewProcessFailure.RenderProcessExited, true)]
+    [InlineData(WebViewProcessFailure.RenderProcessUnresponsive, false)]
+    [InlineData(WebViewProcessFailure.FrameRenderProcessExited, false)]
+    [InlineData(WebViewProcessFailure.UtilityProcessExited, false)]
+    [InlineData(WebViewProcessFailure.GpuProcessExited, false)]
+    [InlineData(WebViewProcessFailure.UnknownProcessExited, false)]
+    public void Only_the_browser_or_the_page_ending_loses_the_page(WebViewProcessFailure kind, bool lost) =>
+        Assert.Equal(lost, EditorHost.LosesPage(kind));
+
+    // Values of COREWEBVIEW2_PROCESS_FAILED_KIND in WebView2.h: the bridge casts the WebView2 enum to this one.
+    [Fact]
+    public void Process_failure_values_match_WebView2()
+    {
+        Assert.Equal(0, (int)WebViewProcessFailure.BrowserProcessExited);
+        Assert.Equal(1, (int)WebViewProcessFailure.RenderProcessExited);
+        Assert.Equal(2, (int)WebViewProcessFailure.RenderProcessUnresponsive);
+        Assert.Equal(4, (int)WebViewProcessFailure.UtilityProcessExited);
+        Assert.Equal(6, (int)WebViewProcessFailure.GpuProcessExited);
+        Assert.Equal(9, (int)WebViewProcessFailure.UnknownProcessExited);
+    }
+
     [Fact]
     public void The_page_is_editor_html_on_the_host()
     {

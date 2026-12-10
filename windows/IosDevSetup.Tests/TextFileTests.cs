@@ -125,6 +125,22 @@ public sealed class TextFileTests : IDisposable
         Assert.Equal("a\nb\n", File.ReadAllText(path));
     }
 
+    // "Deleted on disk. Save puts it back." also after a branch switch took the folder with it.
+    [Fact]
+    public void Save_puts_back_a_file_whose_folder_was_deleted()
+    {
+        var folder = Path.Combine(_dir, "Sources");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "f.swift");
+        File.WriteAllText(path, "a\n");
+        var c = Read(path);
+        Directory.Delete(folder, true);
+
+        TextFile.Save(path, "b\n", c.Format);
+
+        Assert.Equal("b\n", File.ReadAllText(path));
+    }
+
     [Fact]
     public void Save_falls_back_when_replace_fails()
     {
