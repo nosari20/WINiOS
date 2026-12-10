@@ -76,7 +76,7 @@ public sealed partial class DevicePage : Page
         DetailsGrid.Children.Clear();
         DetailsGrid.RowDefinitions.Clear();
         AddDetail("Device", s.DeviceReady ? $"{s.DeviceName} · {s.DeviceModel} · iOS {s.DeviceOs}" : "-");
-        AddDetail("UDID", s.DeviceUdid ?? "-");
+        AddDetail("UDID", ScreenshotMode.Text(s.DeviceUdid ?? "-"));
         AddDetail("Developer Mode", s.DeveloperMode switch
         {
             true => "on",

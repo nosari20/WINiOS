@@ -6,7 +6,7 @@ public sealed partial class DeviceApp(string bundleId, string name, string versi
     public string BundleId { get; } = bundleId;
     public string Name { get; } = name;
     public string Version { get; } = version;
-    public string Detail => Version.Length > 0 ? $"{BundleId} · {Version}" : BundleId;
+    public string Detail => Services.ScreenshotMode.Text(Version.Length > 0 ? $"{BundleId} · {Version}" : BundleId);
 
     /// <summary>The open project's app.</summary>
     public bool IsCurrent { get; set; }

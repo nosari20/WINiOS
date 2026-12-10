@@ -9,26 +9,15 @@ signs you in with your Apple ID, connects your device over USB, builds, signs an
 opens it, lists the compiler's errors, runs your tests, follows the device log and the app's output,
 reads crash reports and shows the device screen.
 
+![A sample project after a failed build: the explorer on the left, the project overview, and the Issues panel listing one error and one warning by file](docs/images/build-issues.png)
+
 > Not affiliated with Apple. iPhone, iPad and Xcode are trademarks of Apple Inc.
 
 ## Features
 
-The window is laid out like an IDE:
-
-```
- File  Product  Device  View  Help                    MyApp - iOS Dev Setup
- [> Run] [#] [Build] | MyApp v  Debug v > iPad v   [ MyApp | Ready ]  [?] [Apple ID v]
-+----+--------------------+---------------------------------------------------+
-| P  | EXPLORER           | Project, Screen, Device, Environment or Settings  |
-| S  | v Sources          |                                                   |
-| D  |   v MyApp          |                                                   |
-| E  |     MyAppApp.swift +---------------------------------------------------+
-|    |     ContentView.sw | Output Issues Tests Device log Console Crashes ... |
-| *  | Package.swift      | x ContentView.swift:6:9  cannot find 'x' in scope |
-|    | xtool.yml          |   (double-click opens VS Code at that line)       |
-+----+--------------------+---------------------------------------------------+
- x 1  ! 0  Tests 4/4                   main   MyApp opened 10:02   Expires in 6 d
-```
+The window is laid out like an IDE: a toolbar with Run, the scheme and the device; the project's
+files on the left; the Project, Screen, Device, Environment and Settings views in the middle; and
+the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels below.
 
 - **Projects**: open a folder, reopen a recent one, or create a new SwiftUI app (`xtool new`) with
   your bundle ID, optionally with a tested core library, a git repository and VS Code set up. The
@@ -71,6 +60,13 @@ The window is laid out like an IDE:
 - **Keyboard first**: menus with shortcuts, every command in a palette (Ctrl+Shift+P), shortcuts
   editable in `keybindings.json`. Light, dark and compact themes; notifications when a long build
   ends in the background.
+
+| | |
+|---|---|
+| ![The Tests panel: five passing tests and one failed expectation, with the values that made it fail and its file and line](docs/images/tests.png) | ![The command palette filtered by "dev", listing device commands with their shortcuts](docs/images/command-palette.png) |
+| **Tests**: results per test, with the values behind a failed expectation | **Command palette** (Ctrl+Shift+P): every command, with its shortcut |
+| ![The Environment checklist: WSL, build tools, Apple Mobile Device Support, the Xcode download, the iOS SDK and the Apple ID, each marked done](docs/images/environment.png) | ![The project's Info and permissions tab: orientation checkboxes for iPhone and iPad, permission texts and URL schemes](docs/images/project-settings.png) |
+| **Environment**: the one-time setup as a checklist | **Project settings**: orientations, permissions, URL schemes, without plists |
 
 ## Requirements
 
@@ -194,6 +190,10 @@ Notes for contributors:
 - To try a build next to the copy you use, start it with `IOSDEVSETUP_DATA` set to another folder
   (its own settings and logs) and `IOSDEVSETUP_NO_BRIDGE=1` (it uses the running copy's link to the
   device instead of taking it over).
+- For screenshots, also set `IOSDEVSETUP_SCREENSHOTS=1`: the window then shows `you@example.com`,
+  team `ABCDE12345`, "iPad" and `C:\Users\you` in place of your Apple ID, team, device name, UDID
+  and user folder (the commands still use the real values). The ones in `docs/images` were taken
+  this way with a small sample project.
 
 ## Project layout
 

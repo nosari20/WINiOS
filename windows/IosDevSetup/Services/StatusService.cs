@@ -23,6 +23,7 @@ public static partial class StatusService
             Task.Run(() => CollectFiles(status, settings))).ConfigureAwait(false);
         CollectWindowsDevice(status);
         CollectAppleService(status);
+        ScreenshotMode.Scrub(status);
         return status;
     }
 

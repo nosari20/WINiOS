@@ -385,7 +385,7 @@ public sealed partial class MainWindow : Window
         {
             var console = new ConsoleView { ShowToolbar = true, OpenFile = OpenFileFromOutput };
             _consoles[channel] = console;
-            Output.Attach(channel, console.Append);
+            Output.Attach(channel, ScreenshotMode.On ? line => console.Append(ScreenshotMode.Text(line)) : console.Append);
             ChannelBox.Items.Add(channel);
         }
         ChannelBox.SelectedItem = Output.Build;
@@ -741,12 +741,14 @@ public sealed partial class MainWindow : Window
         var summary = TestsPanel.SummaryText;
         StatusTests.Visibility = summary == null ? Visibility.Collapsed : Visibility.Visible;
         StatusTestsText.Text = summary ?? "";
-        StatusTestsIcon.Foreground = (Brush)Application.Current.Resources[TestsPanel.Passed switch
+        // The shape tells the result too, not only the color: a check, a cross, or a clock while running.
+        (StatusTestsIcon.Glyph, var brush) = TestsPanel.Passed switch
         {
-            true => "SystemFillColorSuccessBrush",
-            false => "SystemFillColorCriticalBrush",
-            _ => "TextFillColorSecondaryBrush",
-        }];
+            true => ("", "SystemFillColorSuccessBrush"),
+            false => ("", "SystemFillColorCriticalBrush"),
+            _ => ("", "TextFillColorSecondaryBrush"),
+        };
+        StatusTestsIcon.Foreground = (Brush)Application.Current.Resources[brush];
         TestsTab.Text = TestsPanel.FailedCount > 0 ? $"Tests ({TestsPanel.FailedCount} failed)" : "Tests";
         AutomationProperties.SetName(StatusTests, "Tests: " + summary);
     }

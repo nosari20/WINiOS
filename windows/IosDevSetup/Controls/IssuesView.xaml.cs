@@ -115,7 +115,7 @@ public sealed partial class IssuesView : UserControl
                 rows.Add(new IssueRow
                 {
                     Header = group.Key.Length == 0 ? "Without a source file" : Path.GetFileName(group.Key),
-                    HeaderDetail = group.Key.Length == 0 ? detail : $"{detail}  ·  {Path.GetDirectoryName(group.Key)}",
+                    HeaderDetail = group.Key.Length == 0 ? detail : $"{detail}  ·  {ScreenshotMode.Text(Path.GetDirectoryName(group.Key) ?? "")}",
                 });
                 rows.AddRange(group.OrderBy(i => i.Line).Select(i => new IssueRow { Issue = i, Grouped = true }));
             }

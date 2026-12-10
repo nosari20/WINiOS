@@ -19,7 +19,7 @@ public sealed partial class SettingsPage : Page
     {
         InitializeComponent();
         DistroBox.Text = Settings.Distro;
-        DataText.Text = AppSettings.DataDir;
+        DataText.Text = ScreenshotMode.Text(AppSettings.DataDir);
         EditorArgsBox.Text = Settings.EditorArgs;
         LoadOptions();
         Loaded += (_, _) => LoadOptions();  // the Console panel also turns ConsoleOnRun on and off
@@ -141,6 +141,7 @@ public sealed partial class SettingsPage : Page
             ? exe != null ? $"Files open in {Settings.EditorPath}." : $"{Settings.EditorPath} isn't there any more: files open in Notepad."
             : exe != null ? $"Files open in {EditorLauncher.EditorName()} ({exe}), at the line of an issue."
             : "Visual Studio Code wasn't found: files open in Notepad. Install VS Code or choose another program.";
+        EditorText.Text = ScreenshotMode.Text(EditorText.Text);
     }
 
     private async void ChooseEditor_Click(object sender, RoutedEventArgs e)

@@ -68,7 +68,7 @@ public sealed partial class ProjectPage : Page
         if (!open) { UpdateWelcome(); return; }
 
         NameText.Text = Ws.Name;
-        PathText.Text = Ws.Path;
+        PathText.Text = ScreenshotMode.Text(Ws.Path);
         EditorText.Text = EditorLauncher.EditorName() is { } editor ? $"Open in {editor}" : "Open folder";
         if (_config == null && Ws.IsProject) LoadConfig();
         UpdateOverview();
