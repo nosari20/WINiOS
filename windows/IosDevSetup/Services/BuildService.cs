@@ -203,6 +203,11 @@ public sealed partial class BuildService
 
     private void MarkAppOpened()
     {
+        if (!Settings.HasRunApp)
+        {
+            Settings.HasRunApp = true;
+            Settings.Save();
+        }
         AppOpenedAt = DateTime.Now;
         AppOpenedFor = Project;
         var product = State.Status?.ProductName ?? "";

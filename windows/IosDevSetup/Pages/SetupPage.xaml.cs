@@ -8,6 +8,9 @@ namespace IosDevSetup.Pages;
 
 public sealed partial class SetupPage : Page
 {
+    /// <summary>This page's channel in the Output panel.</summary>
+    private static readonly Action<string> OutLog = Output.To(Output.Environment);
+
     /// <summary>Runs a window command ("run", "view:device"...): one home per command.</summary>
     public Action<string>? Execute { get; set; }
 
@@ -24,6 +27,15 @@ public sealed partial class SetupPage : Page
             "Needed once: the iOS SDK is extracted from it. Sign in with your Apple ID on Apple's site to download."),
         new(StepKey.Sdk, "iOS SDK installed",
             "Extracted from the Xcode .xip by xtool. Takes several minutes."),
+        new(StepKey.SignIn, "Apple ID",
+            "xtool signs your apps with it. A free Apple ID works: apps then last 7 days and 3 can be installed at once."),
+        new(StepKey.Device, "iPhone or iPad trusts this computer",
+            "Connect it with a cable, unlock it and tap Trust when it asks."),
+        new(StepKey.DeveloperMode, "Developer Mode on the device",
+            "iOS 16 and later open apps you build yourself only with it: Settings > Privacy & Security > Developer Mode (the device restarts)."),
+        new(StepKey.FirstApp, "Your first app on the device",
+            "Create a sample app and press Run. The first time, iOS asks you to trust your Apple ID: " +
+            "Settings > General > VPN & Device Management, then tap your Apple ID and Trust."),
     ];
 
 
@@ -91,6 +103,28 @@ public sealed partial class SetupPage : Page
         else if (s.XipPath == null) Set(StepKey.Sdk, StepState.Waiting, "Needs the Xcode .xip.");
         else Set(StepKey.Sdk, StepState.Todo, "Not installed.", "Install SDK");
 
+        // Apple ID
+        if (s.Xtool == null) Set(StepKey.SignIn, StepState.Waiting, "Needs the build tools.");
+        else if (s.SignedIn) Set(StepKey.SignIn, StepState.Ok, s.Auth ?? "Signed in.");
+        else Set(StepKey.SignIn, StepState.Todo, "Not signed in.", "Sign in");
+
+        // Device: unplugged is normal, so it isn't a step "to do".
+        if (s.DeviceReady) Set(StepKey.Device, StepState.Ok, $"{s.DeviceModel ?? "Device"} · iOS {s.DeviceOs}");
+        else if (s.DeviceUdid != null) Set(StepKey.Device, StepState.Todo, "Connected but not trusted yet: unlock it, click Pair and tap Trust.", "Pair", "Device page");
+        else Set(StepKey.Device, StepState.Waiting, "No device connected. Plug it in with a cable and unlock it.", null, "Device page");
+
+        // Developer Mode
+        if (!s.DeviceReady) Set(StepKey.DeveloperMode, StepState.Waiting, "Needs the device.");
+        else if (s.DeveloperMode == true) Set(StepKey.DeveloperMode, StepState.Ok, "On.");
+        else if (s.DeveloperMode == false) Set(StepKey.DeveloperMode, StepState.Todo, "Off. Turn it on in Settings > Privacy & Security > Developer Mode; the device restarts and asks to confirm.");
+        else Set(StepKey.DeveloperMode, StepState.Waiting, "Not known yet: Run tells you if it's off.");
+
+        // First app
+        var settings = State.Settings;
+        if (settings.HasRunApp) Set(StepKey.FirstApp, StepState.Ok, "Done: an app was opened on the device from here.", null, "New project");
+        else if (Workspace.Current.IsProject) Set(StepKey.FirstApp, StepState.Waiting, $"Press Run (F5) to install {Workspace.Current.Name} and open it.", "Run", "New project");
+        else Set(StepKey.FirstApp, StepState.Todo, "Create a sample app: it's ready to run, with a tested core library.", "Create sample app");
+
 
         var done = Steps.Count(x => x.State == StepState.Ok);
         var todo = Steps.Count(x => x.State is StepState.Todo);
@@ -106,7 +140,7 @@ public sealed partial class SetupPage : Page
 
     private void ShowOutput()
     {
-        OutputExpander.IsExpanded = true;
+        Output.Reveal?.Invoke(Output.Environment);
     }
 
     private async Task RunStep(StepKey key, Func<Action<string>, Task> work)
@@ -114,8 +148,8 @@ public sealed partial class SetupPage : Page
         var step = Step(key);
         step.IsBusy = true;
         ShowOutput();
-        try { await work(OutputConsole.Writer); }
-        catch (Exception ex) { OutputConsole.Append("Error: " + ex.Message); }
+        try { await work(OutLog); }
+        catch (Exception ex) { OutLog("Error: " + ex.Message); }
         finally
         {
             step.IsBusy = false;
@@ -129,26 +163,35 @@ public sealed partial class SetupPage : Page
         switch (key)
         {
             case StepKey.Wsl:
-                Actions.InstallWsl(OutputConsole.Writer);
+                Actions.InstallWsl(OutLog);
                 ShowOutput();
                 break;
             case StepKey.Toolchain:
                 await RunStep(key, log => Actions.InstallToolchainAsync(log));
                 break;
             case StepKey.AppleService when !s.AppleServiceInstalled:
-                Actions.GetAppleDevices(OutputConsole.Writer);
+                Actions.GetAppleDevices(OutLog);
                 ShowOutput();
                 break;
             case StepKey.AppleService:
                 await RunStep(key, log => Actions.StartAppleServiceAsync(log));
                 break;
             case StepKey.Xip:
-                OutputConsole.Append("Opening Apple's download page. Download the newest Xcode .xip into Downloads.");
+                OutLog("Opening Apple's download page. Download the newest Xcode .xip into Downloads.");
                 ShowOutput();
                 Ui.Open(Actions.XcodeDownloadUrl);
                 break;
             case StepKey.Sdk:
                 if (s.XipPath != null) await RunStep(key, log => Actions.InstallSdkAsync(s.XipPath, log));
+                break;
+            case StepKey.SignIn:
+                Execute?.Invoke("sign-in");
+                break;
+            case StepKey.Device:
+                Execute?.Invoke("pair");
+                break;
+            case StepKey.FirstApp:
+                Execute?.Invoke(Workspace.Current.IsProject ? "run" : "new-project");
                 break;
         }
     }
@@ -160,6 +203,12 @@ public sealed partial class SetupPage : Page
         {
             case StepKey.Toolchain:
                 await RunStep(key, log => Actions.InstallToolchainAsync(log));
+                break;
+            case StepKey.Device:
+                Execute?.Invoke("view:device");
+                break;
+            case StepKey.FirstApp:
+                Execute?.Invoke("new-project");
                 break;
             case StepKey.Xip:
                 if (await Ui.PickFileAsync(".xip") is { } path)

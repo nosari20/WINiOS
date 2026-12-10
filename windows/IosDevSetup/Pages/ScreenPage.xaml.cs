@@ -9,6 +9,9 @@ namespace IosDevSetup.Pages;
 /// <summary>Live view of the device screen, streamed by the ScreenCast app (ios/ScreenCast).</summary>
 public sealed partial class ScreenPage : Page
 {
+    /// <summary>This page's channel in the Output panel.</summary>
+    private static readonly Action<string> OutLog = Output.To(Output.Screen);
+
     /// <summary>Runs a window command ("run", "view:device"...): one home per command.</summary>
     public Action<string>? Execute { get; set; }
 
@@ -181,7 +184,7 @@ public sealed partial class ScreenPage : Page
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"Screen {DateTime.Now:yyyy-MM-dd HH.mm.ss}.jpg");
         await File.WriteAllBytesAsync(path, jpeg);
-        OutputConsole.Append("Saved " + path);
+        OutLog("Saved " + path);
         SetHint(InfoBarSeverity.Success, "Screenshot saved", path);
         var open = new Button { Content = "Open folder" };
         open.Click += (_, _) => Ui.Open(folder);
@@ -202,15 +205,15 @@ public sealed partial class ScreenPage : Page
 
         _installing = true;
         InstallButton.IsEnabled = false;
-        OutputExpander.IsExpanded = true;
-        var log = OutputConsole.Writer;
+        Output.Reveal?.Invoke(Output.Screen);
+        var log = OutLog;
         try
         {
-            OutputConsole.Append("");
-            OutputConsole.Append($"===== Install ScreenCast  {DateTime.Now:HH:mm:ss} =====");
+            OutLog("");
+            OutLog($"===== Install ScreenCast  {DateTime.Now:HH:mm:ss} =====");
             if (!await Actions.EnsureDeviceAsync(log))
             {
-                SetHint(InfoBarSeverity.Error, "Device not ready", "See the output below and the device menu in the toolbar.");
+                SetHint(InfoBarSeverity.Error, "Device not ready", "See Output (Screen) and the device menu in the toolbar.");
                 return;
             }
             if (State.Status?.SignedIn != true && !await Dialogs.SignInDialog.RunAsync(XamlRoot, log))
@@ -231,7 +234,7 @@ public sealed partial class ScreenPage : Page
                         $"It couldn't be opened from here ({problem}). Open ScreenCast on the device, then click Connect here.");
             }
             else
-                SetHint(InfoBarSeverity.Error, "Install failed", $"xtool exited with code {code}. See the output below.");
+                SetHint(InfoBarSeverity.Error, "Install failed", $"xtool exited with code {code}. See Output (Screen).");
         }
         finally
         {

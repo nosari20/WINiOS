@@ -133,15 +133,5 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </ScrollViewer>
-
-        <!--  Output  -->
-        <Expander
-            x:Name="OutputExpander"
-            Grid.Row="2"
-            HorizontalAlignment="Stretch"
-            HorizontalContentAlignment="Stretch"
-            Header="Output">
-            <controls:ConsoleView x:Name="OutputConsole" Height="220" />
-        </Expander>
     </Grid>
 </Page>

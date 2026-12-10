@@ -9,8 +9,10 @@ public static class Output
     public const string Build = "Build";
     public const string Device = "Device";
     public const string General = "Apple ID and tools";
+    public const string Environment = "Environment";
+    public const string Screen = "Screen";
 
-    public static readonly string[] Channels = [Build, Device, General];
+    public static readonly string[] Channels = [Build, Device, General, Environment, Screen];
 
     private static readonly Dictionary<string, Action<string>> Sinks = [];
 

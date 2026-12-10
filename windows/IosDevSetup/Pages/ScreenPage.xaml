@@ -95,14 +95,5 @@
                 <Image x:Name="ScreenImage" Margin="8" Stretch="Uniform" />
             </Grid>
         </Border>
-
-        <Expander
-            x:Name="OutputExpander"
-            Grid.Row="4"
-            HorizontalAlignment="Stretch"
-            HorizontalContentAlignment="Stretch"
-            Header="Output">
-            <controls:ConsoleView x:Name="OutputConsole" Height="180" />
-        </Expander>
     </Grid>
 </Page>

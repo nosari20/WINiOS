@@ -34,12 +34,15 @@ public sealed partial class AppConsoleView : UserControl
         Lines.ShowToolbar = true;
         Lines.BaseDir = () => Workspace.Current.IsOpen ? Workspace.Current.Path : null;
         Lines.OpenFile = (file, line, column) => EditorLauncher.OpenFile(file, line, column);
-        OnRunBox.IsChecked = Settings.ConsoleOnRun;
         Update();
     }
 
+    /// <summary>The panel was brought to the front.</summary>
+    public void Shown() => Update();
+
     private void Update()
     {
+        OnRunBox.IsChecked = Settings.ConsoleOnRun;  // also set in Settings
         DetachButton.IsEnabled = IsRunning;
         Lines.Placeholder = Settings.ConsoleOnRun
             ? "Run opens the app here: what it prints (print(), stdout and stderr) shows up as it runs."

@@ -14,9 +14,17 @@ public partial class App : Application
     public static nint WindowHandle =>
         MainWindow == null ? 0 : WinRT.Interop.WindowNative.GetWindowHandle(MainWindow);
 
+    /// <summary>The theme the app started with ("system", "light", "dark"). Colors picked in code follow
+    /// it; a change in Settings is complete after a restart.</summary>
+    public static string StartTheme { get; private set; } = "system";
+
     public App()
     {
         InitializeComponent();
+        // Only settable before the first window: brushes looked up in code then match the chosen theme.
+        StartTheme = AppState.Current.Settings.Theme;
+        if (StartTheme == "light") RequestedTheme = ApplicationTheme.Light;
+        else if (StartTheme == "dark") RequestedTheme = ApplicationTheme.Dark;
         UnhandledException += (_, e) => { LogCrash(e.Exception); e.Handled = true; };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => LogCrash(e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) => { LogCrash(e.Exception); e.SetObserved(); };

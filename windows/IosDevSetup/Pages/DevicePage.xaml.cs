@@ -24,7 +24,13 @@ public sealed partial class DevicePage : Page
     public DevicePage()
     {
         InitializeComponent();
-        State.StatusChanged += (_, _) => Update();
+        State.StatusChanged += (_, _) =>
+        {
+            Update();
+            // The project's bundle ID is read with the status: re-mark its app when it changes.
+            var bundle = Workspace.Current.IsProject ? State.Status?.BundleId : null;
+            if (bundle != _markedFor && _allApps.Count > 0) ShowApps();
+        };
         State.RefreshingChanged += (_, _) => RefreshRing.IsActive = State.IsRefreshing;
         Update();
     }
@@ -142,7 +148,8 @@ public sealed partial class DevicePage : Page
     // ------------------------------------------------------------------ tools
     private async void Screenshot_Click(object sender, RoutedEventArgs e) => await TakeScreenshotAsync();
 
-    private async void Crashes_Click(object sender, RoutedEventArgs e) => await GetCrashReportsAsync();
+    // Crash reports have one home: the Crashes panel (pull, read, find the line).
+    private void Crashes_Click(object sender, RoutedEventArgs e) => Execute?.Invoke("crashes");
 
     /// <summary>Saves a PNG of the device screen in Pictures\iOS Dev Setup and shows it in File Explorer.</summary>
     public async Task TakeScreenshotAsync()
@@ -156,29 +163,6 @@ public sealed partial class DevicePage : Page
             {
                 log("Saved " + file);
                 Controls.ProjectExplorer.Reveal(file);
-            }
-        });
-    }
-
-    /// <summary>Copies the open project's crash reports (all reports without a project) and opens the folder.</summary>
-    public async Task GetCrashReportsAsync()
-    {
-        var product = Workspace.Current.IsOpen ? State.Status?.ProductName : null;
-        // The name comes from the project's Package.swift: only a plain name becomes a folder name,
-        // so a project can't choose where reports are written ("../..").
-        var root = Path.Combine(AppSettings.DataDir, "crashes");
-        var folder = Path.Combine(root, product != null && SafeFolderRegex().IsMatch(product) ? product : "all");
-        if (!Path.GetFullPath(folder).StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            return;
-        await Run(async (_, log) =>
-        {
-            // Report names start with the process name: "MyApp-2026-12-10-085700.ips".
-            var match = product != null ? "^" + System.Text.RegularExpressions.Regex.Escape(product) + "[-.]" : null;
-            if (await Actions.PullCrashesAsync(folder, match, log))
-            {
-                var count = Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Count() : 0;
-                log(count == 0 ? "No crash reports" + (product != null ? $" for {product}." : ".") : $"{count} file(s) in {folder}");
-                if (count > 0) Ui.Open(folder);
             }
         });
     }
@@ -215,13 +199,47 @@ public sealed partial class DevicePage : Page
     {
         AppsText.Text = "Reading the app list...";
         var apps = await Actions.ListAppsAsync(log);
+        if (apps != null)
+        {
+            _allApps = apps;
+            _listedAt = DateTime.Now;
+        }
+        ShowApps(failed: apps == null);
+    });
+
+    private List<DeviceApp> _allApps = [];
+    private string? _markedFor;
+    private DateTime _listedAt;
+
+    /// <summary>
+    /// Fills the list: by default only apps signed here (free account: XTL-...) and the project's app,
+    /// the project's app first and marked. "Show all" lists every app the user installed.
+    /// </summary>
+    private void ShowApps(bool failed = false)
+    {
+        var bundle = Workspace.Current.IsProject ? State.Status?.BundleId : null;
+        _markedFor = bundle;
+        var marked = _allApps.Select(a => new DeviceApp(a.BundleId, a.Name, a.Version) { IsCurrent = a.Matches(bundle) }).ToList();
+        var mine = marked.Where(a => a.IsCurrent || a.IsXtool).ToList();
+        var showAll = AppsShowAll.IsChecked == true || mine.Count == 0;
+        var shown = (showAll ? marked : mine).OrderByDescending(a => a.IsCurrent).ToList();
         var selected = Selected?.BundleId;
         Apps.Clear();
-        foreach (var app in apps ?? []) Apps.Add(app);
+        foreach (var app in shown) Apps.Add(app);
         AppsList.SelectedItem = Apps.FirstOrDefault(a => a.BundleId == selected);
-        AppsText.Text = apps == null ? "Couldn't read the list: see the Output panel (Device)."
-            : $"{apps.Count} app{(apps.Count == 1 ? "" : "s")} · listed at {DateTime.Now:HH:mm}";
-    });
+        if (failed)
+        {
+            AppsText.Text = "Couldn't read the list: see the Output panel (Device).";
+            return;
+        }
+        if (_listedAt == default) return;
+        var hidden = marked.Count - shown.Count;
+        AppsText.Text = $"{shown.Count} app{(shown.Count == 1 ? "" : "s")}"
+            + (hidden > 0 ? $" signed here ({hidden} other{(hidden == 1 ? "" : "s")} hidden)" : "")
+            + $" · listed at {_listedAt:HH:mm}";
+    }
+
+    private void AppsShowAll_Click(object sender, RoutedEventArgs e) => ShowApps();
 
     private async void AppsRefresh_Click(object sender, RoutedEventArgs e) => await RefreshAppsAsync();
 
@@ -256,6 +274,4 @@ public sealed partial class DevicePage : Page
         if (removed) await RefreshAppsAsync();
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9_-]{0,59}$")]
-    private static partial System.Text.RegularExpressions.Regex SafeFolderRegex();
 }

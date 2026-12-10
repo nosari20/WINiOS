@@ -83,6 +83,13 @@ public sealed partial class MainWindow : Window
         _device.Execute = id => _ = RunCommandAsync(id);
         _screen.Execute = id => _ = RunCommandAsync(id);
         _settings.Execute = id => _ = RunCommandAsync(id);
+        _settings.AppearanceChanged += (_, _) =>
+        {
+            ApplyTheme();
+            if (Settings.Theme != App.StartTheme)
+                ShowNotice(InfoBarSeverity.Informational, "Theme changed",
+                    "A few colors (log levels, status icons) switch when iOS Dev Setup restarts.", null);
+        };
         DeviceMenu.Navigate = Navigate;
         DeviceMenu.Failed += (title, message) => ShowNotice(InfoBarSeverity.Error, title, message, Output.Device);
         AccountMenu.Navigate = Navigate;
@@ -116,6 +123,7 @@ public sealed partial class MainWindow : Window
             }
             if (Settings.ConsoleOnRun) ShowDock("console");
             MonitorPanel.Follow(product);
+            _ = UpdateExpiryAsync(force: true);
             UpdateAppStatus();
         };
 
@@ -216,6 +224,13 @@ public sealed partial class MainWindow : Window
     public void ApplyTheme()
     {
         Root.RequestedTheme = Settings.Theme switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
+        // Minimize, maximize and close are drawn by Windows: tell it the theme.
+        AppWindow.TitleBar.PreferredTheme = Settings.Theme switch
+        {
+            "light" => TitleBarTheme.Light,
+            "dark" => TitleBarTheme.Dark,
+            _ => TitleBarTheme.UseDefaultAppMode,
+        };
         var compact = Settings.Compact;
         const string density = "ms-appx:///Microsoft.UI.Xaml/DensityStyles/Compact.xaml";
         var merged = Root.Resources.MergedDictionaries;
@@ -346,6 +361,7 @@ public sealed partial class MainWindow : Window
         MonitorPanel.Visibility = tab == "monitor" ? Visibility.Visible : Visibility.Collapsed;
         ClearDockButton.Visibility = tab is "crashes" or "monitor" ? Visibility.Collapsed : Visibility.Visible;
         if (tab == "crashes") CrashesPanel.Shown();
+        if (tab == "console") AppConsole.Shown();
     }
 
     private void ClearDock_Click(object sender, RoutedEventArgs e)
@@ -465,6 +481,7 @@ public sealed partial class MainWindow : Window
         }
         UpdateProjectUi();
         UpdateBuildUi();
+        _ = UpdateExpiryAsync();
     }
 
     private void UpdateProjectUi()
@@ -517,6 +534,47 @@ public sealed partial class MainWindow : Window
         UpdateSwitching();
         UpdateAppStatus();
         UpdateActivity();
+    }
+
+    private DateTime _expiryCheckedAt;
+    private string? _expiryFor;
+
+    /// <summary>
+    /// A free Apple ID signs for 7 days: the status bar counts down for the project's app (read from the
+    /// device's provisioning profiles after Run, and when the device or project changes).
+    /// </summary>
+    private async Task UpdateExpiryAsync(bool force = false)
+    {
+        var s = State.Status;
+        var bundle = s?.BundleId;
+        if (s is not { DeviceReady: true, LauncherInstalled: true } || bundle == null || !Ws.IsProject)
+        {
+            StatusExpiry.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (!force && _expiryFor == bundle && DateTime.Now - _expiryCheckedAt < TimeSpan.FromMinutes(30)) return;
+        _expiryFor = bundle;
+        _expiryCheckedAt = DateTime.Now;
+        var profiles = await Actions.ListProfilesAsync();
+        if (profiles == null) return;
+        if (Actions.ExpiryFor(profiles, bundle) is not { } expires)
+        {
+            StatusExpiry.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var left = expires.ToLocalTime() - DateTime.Now;
+        StatusExpiryText.Text = left <= TimeSpan.Zero ? "App expired"
+            : left.TotalDays >= 1 ? $"Expires in {(int)left.TotalDays} d"
+            : $"Expires in {Math.Max(1, (int)left.TotalHours)} h";
+        if (left < TimeSpan.FromDays(1))
+            StatusExpiryIcon.Foreground = (Brush)Application.Current.Resources[left <= TimeSpan.Zero ? "SystemFillColorCriticalBrush" : "SystemFillColorCautionBrush"];
+        else
+            StatusExpiryIcon.ClearValue(IconElement.ForegroundProperty);  // the status bar's text color
+        StatusExpiry.Visibility = Visibility.Visible;
+        var tip = $"The app's signing ends {expires.ToLocalTime():ddd d MMM HH:mm}: then it stops opening. Run again to renew it for 7 days (free Apple ID).";
+        ToolTipService.SetToolTip(StatusExpiry, tip);
+        AutomationProperties.SetName(StatusExpiry, StatusExpiryText.Text + ". " + tip);
+        StatusExpiry.Tag = "run";
     }
 
     private void UpdateAppStatus()

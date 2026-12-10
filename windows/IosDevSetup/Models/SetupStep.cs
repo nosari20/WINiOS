@@ -10,6 +10,7 @@ public enum StepState { Checking, Ok, Todo, Warn, Info, Waiting }
 public enum StepKey
 {
     Wsl, Toolchain, AppleService, Xip, Sdk,
+    SignIn, Device, DeveloperMode, FirstApp,
 }
 
 /// <summary>One row of the setup checklist. Updated on the UI thread.</summary>

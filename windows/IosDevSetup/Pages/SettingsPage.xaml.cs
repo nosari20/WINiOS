@@ -21,7 +21,8 @@ public sealed partial class SettingsPage : Page
         DistroBox.Text = Settings.Distro;
         DataText.Text = AppSettings.DataDir;
         EditorArgsBox.Text = Settings.EditorArgs;
-        LogOnRunSwitch.IsOn = Settings.LogOnRun;
+        LoadOptions();
+        Loaded += (_, _) => LoadOptions();  // the Console panel also turns ConsoleOnRun on and off
         UpdateEditor();
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         AboutText.Text = $"iOS Dev Setup {version?.ToString(3)}. An IDE for iOS apps on Windows, without the text editor " +
@@ -35,12 +36,9 @@ public sealed partial class SettingsPage : Page
     {
         var s = State.Status;
         if (s == null) return;
-        XipText.Text = s.XipPath != null
-            ? $"{s.XipPath} ({Ui.FormatSize(s.XipBytes)})" + (string.IsNullOrEmpty(Settings.XipPath) ? " - found in Downloads" : " - chosen")
-            : "None found. The newest Xcode*.xip in Downloads is used unless you choose one.";
         ToolsText.Text = s.ToolchainReady
-            ? $"{s.Swift} · {s.Xtool} · libimobiledevice · pymobiledevice3 · SDK: {s.Sdk ?? "-"}"
-            : "Not fully installed.";
+            ? $"{s.Swift} · {s.Xtool} · libimobiledevice · pymobiledevice3 · {s.Sdk ?? "no iOS SDK"}. Install and update them in Environment."
+            : "Not fully installed: Environment lists what's missing and installs it.";
     }
 
     private async void SaveDistro_Click(object sender, RoutedEventArgs e)
@@ -53,34 +51,10 @@ public sealed partial class SettingsPage : Page
         await State.RefreshNowAsync();
     }
 
-    private async void ChooseXip_Click(object sender, RoutedEventArgs e)
-    {
-        if (await Ui.PickFileAsync(".xip") is not { } path) return;
-        Settings.XipPath = path;
-        Settings.Save();
-        await State.RefreshNowAsync();
-    }
 
-    private async void ClearXip_Click(object sender, RoutedEventArgs e)
-    {
-        Settings.XipPath = null;
-        Settings.Save();
-        await State.RefreshNowAsync();
-    }
 
-    private void DownloadXcode_Click(object sender, RoutedEventArgs e) => Ui.Open(Actions.XcodeDownloadUrl);
+    private void Environment_Click(object sender, RoutedEventArgs e) => Execute?.Invoke("view:environment");
 
-    private async void UpdateTools_Click(object sender, RoutedEventArgs e)
-    {
-        UpdateToolsButton.IsEnabled = false;
-        Output.Reveal?.Invoke(Output.General);
-        try { await Actions.InstallToolchainAsync(Log); }
-        finally
-        {
-            UpdateToolsButton.IsEnabled = true;
-            await State.RefreshNowAsync();
-        }
-    }
 
     private void Terminal_Click(object sender, RoutedEventArgs e) => Actions.OpenTerminalIn(Settings.ProjectPath);
 
@@ -88,6 +62,75 @@ public sealed partial class SettingsPage : Page
     {
         Directory.CreateDirectory(AppSettings.DataDir);
         Ui.Open(AppSettings.DataDir);
+    }
+
+    // ------------------------------------------------------------------ options
+    private bool _loading;
+
+    /// <summary>Raised when the theme or density changes: the window applies them.</summary>
+    public event EventHandler? AppearanceChanged;
+
+    private void LoadOptions()
+    {
+        _loading = true;
+        LogOnRunSwitch.IsOn = Settings.LogOnRun;
+        ConsoleOnRunSwitch.IsOn = Settings.ConsoleOnRun;
+        BuildOnSaveSwitch.IsOn = Settings.BuildOnSave;
+        NotificationsSwitch.IsOn = Settings.Notifications;
+        CompactSwitch.IsOn = Settings.Compact;
+        Select(ThemeBox, Settings.Theme);
+        Select(VsCodeModeBox, Settings.VsCodeMode);
+        UpdateVsCodeMode();
+        _loading = false;
+    }
+
+    private static void Select(ComboBox box, string tag) =>
+        box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == tag) ?? box.Items[0];
+
+    private static string? SelectedTag(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Tag as string;
+
+    private void Save(Action<AppSettings> change)
+    {
+        if (_loading) return;
+        change(Settings);
+        Settings.Save();
+    }
+
+    private void ConsoleOnRun_Toggled(object sender, RoutedEventArgs e) => Save(s => s.ConsoleOnRun = ConsoleOnRunSwitch.IsOn);
+    private void BuildOnSave_Toggled(object sender, RoutedEventArgs e) => Save(s => s.BuildOnSave = BuildOnSaveSwitch.IsOn);
+    private void Notifications_Toggled(object sender, RoutedEventArgs e) => Save(s => s.Notifications = NotificationsSwitch.IsOn);
+
+    private void Compact_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        Save(s => s.Compact = CompactSwitch.IsOn);
+        AppearanceChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Theme_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || SelectedTag(ThemeBox) is not { } theme) return;
+        Save(s => s.Theme = theme);
+        AppearanceChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void VsCodeMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (SelectedTag(VsCodeModeBox) is { } mode) Save(s => s.VsCodeMode = mode);
+        UpdateVsCodeMode();
+    }
+
+    private async void UpdateVsCodeMode()
+    {
+        var hasExtension = await EditorLauncher.HasWslExtensionAsync();
+        VsCodeModeText.Text = SelectedTag(VsCodeModeBox) switch
+        {
+            "wsl" => "VS Code opens projects in WSL (Remote - WSL): the Swift extension builds and completes code with the Linux toolchain.",
+            "windows" => "VS Code opens projects as Windows folders. Code completion needs a Swift toolchain on Windows.",
+            _ => hasExtension
+                ? "The WSL extension is installed: VS Code opens projects in WSL, where the Swift extension finds the toolchain."
+                : "VS Code opens projects as Windows folders. Install the WSL extension (ms-vscode-remote.remote-wsl) to get code completion from the toolchain in WSL.",
+        } + " Only when VS Code is the editor.";
     }
 
     // ------------------------------------------------------------------ editor

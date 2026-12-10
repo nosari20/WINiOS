@@ -64,23 +64,156 @@
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="220" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Device log after Run" />
+                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="VS Code and WSL" />
                             <TextBlock
+                                x:Name="VsCodeModeText"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                Text="When Run opens the app, follow its log in the panel (like Xcode's console). Shows os_log, Logger and NSLog messages."
                                 TextWrapping="Wrap" />
                         </StackPanel>
-                        <ToggleSwitch
-                            x:Name="LogOnRunSwitch"
+                        <ComboBox
+                            x:Name="VsCodeModeBox"
                             Grid.Column="1"
-                            MinWidth="0"
-                            AutomationProperties.Name="Device log after Run"
-                            Toggled="LogOnRun_Toggled" />
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="How VS Code opens projects"
+                            SelectionChanged="VsCodeMode_Changed">
+                            <ComboBoxItem Content="Automatic" Tag="auto" />
+                            <ComboBoxItem Content="Remote - WSL" Tag="wsl" />
+                            <ComboBoxItem Content="Windows" Tag="windows" />
+                        </ComboBox>
                     </Grid>
+                </Border>
+
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Run" />
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Follow the device log" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="When Run opens the app, stream its os_log, Logger and NSLog messages into the Device log panel."
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                x:Name="LogOnRunSwitch"
+                                Grid.Column="1"
+                                MinWidth="0"
+                                AutomationProperties.Name="Follow the device log after Run"
+                                Toggled="LogOnRun_Toggled" />
+                        </Grid>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Open the app with its console" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="Run starts the app attached to the Console panel, which shows print() output and tells a crash from a normal exit."
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                x:Name="ConsoleOnRunSwitch"
+                                Grid.Column="1"
+                                MinWidth="0"
+                                AutomationProperties.Name="Open the app with its console on Run"
+                                Toggled="ConsoleOnRun_Toggled" />
+                        </Grid>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Build when a Swift file is saved" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="Errors show up in Issues a few seconds after you save in your editor."
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                x:Name="BuildOnSaveSwitch"
+                                Grid.Column="1"
+                                MinWidth="0"
+                                AutomationProperties.Name="Build when a Swift file is saved"
+                                Toggled="BuildOnSave_Toggled" />
+                        </Grid>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Notifications" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="When a build, test or run ends while the window is in the background."
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                x:Name="NotificationsSwitch"
+                                Grid.Column="1"
+                                MinWidth="0"
+                                AutomationProperties.Name="Notifications"
+                                Toggled="Notifications_Toggled" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Appearance" />
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" Text="Theme" />
+                            <ComboBox
+                                x:Name="ThemeBox"
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.Name="Theme"
+                                SelectionChanged="Theme_Changed">
+                                <ComboBoxItem Content="Use the Windows setting" Tag="system" />
+                                <ComboBoxItem Content="Light" Tag="light" />
+                                <ComboBoxItem Content="Dark" Tag="dark" />
+                            </ComboBox>
+                        </Grid>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Compact" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="Smaller buttons, lists and spacing: more fits on a laptop screen." />
+                            </StackPanel>
+                            <ToggleSwitch
+                                x:Name="CompactSwitch"
+                                Grid.Column="1"
+                                MinWidth="0"
+                                AutomationProperties.Name="Compact"
+                                Toggled="Compact_Toggled" />
+                        </Grid>
+                    </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Card}">
@@ -100,7 +233,8 @@
                         <TextBox
                             x:Name="DistroBox"
                             Grid.Column="1"
-                            VerticalAlignment="Center" />
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="WSL distribution" />
                         <Button
                             Grid.Column="2"
                             VerticalAlignment="Center"
@@ -116,32 +250,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Xcode .xip" />
-                            <TextBlock
-                                x:Name="XipText"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel
-                            Grid.Column="1"
-                            Orientation="Horizontal"
-                            Spacing="8">
-                            <Button Click="ChooseXip_Click" Content="Choose..." />
-                            <Button Click="ClearXip_Click" Content="Use Downloads" />
-                            <Button Click="DownloadXcode_Click" Content="Download page" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-
-                <Border Style="{StaticResource Card}">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Build tools" />
+                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Xcode SDK and build tools" />
                             <TextBlock
                                 x:Name="ToolsText"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -152,10 +261,7 @@
                             Grid.Column="1"
                             Orientation="Horizontal"
                             Spacing="8">
-                            <Button
-                                x:Name="UpdateToolsButton"
-                                Click="UpdateTools_Click"
-                                Content="Install / update" />
+                            <Button Click="Environment_Click" Content="Environment" />
                             <Button Click="Terminal_Click" Content="Open Ubuntu terminal" />
                         </StackPanel>
                     </Grid>

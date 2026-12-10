@@ -296,9 +296,32 @@ public static class Actions
         return code == 0;
     }
 
-    /// <summary>Opens an Ubuntu terminal window in a folder (the project), for commands of your own.</summary>
+    /// <summary>Opens an Ubuntu terminal in a folder (the project), for commands of your own: a Windows
+    /// Terminal tab when it's installed, else a console window.</summary>
     public static void OpenTerminalIn(string? folder)
     {
+        var wt = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe");
+        // wt reads ";" as "next command": a folder name with one goes to the plain console instead.
+        if (File.Exists(wt) && folder?.Contains(';') != true)
+        {
+            try
+            {
+                var tab = new System.Diagnostics.ProcessStartInfo(wt) { UseShellExecute = false };
+                foreach (var arg in new[] { "new-tab", "--title", Directory.Exists(folder) ? Path.GetFileName(folder!) : Distro, Wsl.Exe, "-d", Distro })
+                    tab.ArgumentList.Add(arg);
+                if (Directory.Exists(folder))
+                {
+                    tab.ArgumentList.Add("--cd");
+                    tab.ArgumentList.Add(folder!);
+                }
+                System.Diagnostics.Process.Start(tab)?.Dispose();
+                return;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                // fall back to a console window
+            }
+        }
         var psi = new System.Diagnostics.ProcessStartInfo(Wsl.Exe) { UseShellExecute = false, CreateNoWindow = false };
         psi.ArgumentList.Add("-d");
         psi.ArgumentList.Add(Distro);
@@ -342,6 +365,28 @@ public static class Actions
         if (!string.IsNullOrEmpty(match)) args += " " + Wsl.Quote(match);
         return await RunDeviceToolAsync(args, log, ct) == 0;
     }
+
+    /// <summary>
+    /// Provisioning profiles on the device: the app ID they sign ("TEAM.XTL-ID.com.you.app") and when
+    /// they expire (UTC). A free Apple ID's profiles last 7 days; then the app stops opening. Null on failure.
+    /// </summary>
+    public static async Task<List<(string AppId, DateTime ExpiresUtc)>?> ListProfilesAsync(CancellationToken ct = default)
+    {
+        var profiles = new List<(string, DateTime)>();
+        var code = await RunDeviceToolAsync("profiles", line =>
+        {
+            var parts = line.Split('\t');
+            if (parts.Length == 2 && DateTime.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var expires))
+                profiles.Add((parts[0], expires));
+        }, ct);
+        return code == 0 ? profiles : null;
+    }
+
+    /// <summary>When the newest profile signing <paramref name="bundleId"/> expires (UTC), or null.</summary>
+    public static DateTime? ExpiryFor(IEnumerable<(string AppId, DateTime ExpiresUtc)> profiles, string bundleId) =>
+        profiles.Where(p => p.AppId.EndsWith("." + bundleId, StringComparison.Ordinal))
+            .Select(p => (DateTime?)p.ExpiresUtc).Max();
 
     /// <summary>Saves a PNG of the device screen. Needs the developer disk image, mounted on the way.</summary>
     public static async Task<bool> ScreenshotAsync(string file, Action<string> log, CancellationToken ct = default)

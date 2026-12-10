@@ -4,6 +4,7 @@
 #   device-tools.sh uninstall <bundle ID>     remove an app and its data
 #   device-tools.sh crashes <folder> [regex]  copy crash reports from the device into a folder
 #   device-tools.sh screenshot <file.png>     take a screenshot (needs the developer disk image)
+#   device-tools.sh profiles                  installed provisioning profiles: "app ID<TAB>expiry (UTC)" lines
 #
 # pymobiledevice3 reaches the device through the app's usbmux bridge, like launch-app.sh.
 set -o pipefail
@@ -25,7 +26,7 @@ mount_image() {
   return "${PIPESTATUS[0]}"
 }
 
-usage() { echo "usage: $0 apps | uninstall <bundle ID> | crashes <folder> [regex] | screenshot <file.png>" >&2; exit 2; }
+usage() { echo "usage: $0 apps | profiles | uninstall <bundle ID> | crashes <folder> [regex] | screenshot <file.png>" >&2; exit 2; }
 [ -x "$P" ] || { echo "pymobiledevice3 isn't installed: update the build tools in Setup."; exit 3; }
 
 case "$1" in
@@ -40,6 +41,14 @@ def name(item):
 for bid, a in sorted(apps.items(), key=lambda kv: name(kv).lower()):
     fields = (bid, name((bid, a)), a.get("CFBundleShortVersionString") or "")
     print("\t".join(str(f).replace("\t", " ").replace("\n", " ") for f in fields))'
+    ;;
+  profiles)
+    json=$(timeout 60 "$P" provision list 2>"$err") || fail
+    printf '%s' "$json" | python3 -c '
+import json, sys
+for p in json.load(sys.stdin):
+    app = (p.get("Entitlements") or {}).get("application-identifier", "")
+    print(app, p.get("ExpirationDate", ""), sep="\t")'
     ;;
   uninstall)
     [ -n "$2" ] || usage

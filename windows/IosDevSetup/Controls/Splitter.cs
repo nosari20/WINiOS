@@ -1,12 +1,16 @@
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
 namespace IosDevSetup.Controls;
 
-/// <summary>A thin bar that resizes the panes on either side of it when dragged.</summary>
+/// <summary>
+/// A thin bar that resizes the panes on either side of it when dragged, or with the arrow keys when it
+/// has focus (Shift for bigger steps). Screen readers see it as a thumb named by AutomationProperties.Name.
+/// </summary>
 public sealed partial class Splitter : Grid
 {
     private bool _dragging;
@@ -32,6 +36,42 @@ public sealed partial class Splitter : Grid
         PointerMoved += OnMoved;
         PointerReleased += OnReleased;
         PointerCaptureLost += (_, _) => Finish();
+        IsTabStop = true;
+        UseSystemFocusVisuals = true;
+        GotFocus += (_, _) => Highlight(true);
+        LostFocus += (_, _) => { if (!_dragging) Highlight(false); };
+        KeyDown += OnKeyDown;
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new SplitterAutomationPeer(this);
+
+    private void OnKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var step = InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down) ? 50 : 10;
+        double? delta = (Orientation, e.Key) switch
+        {
+            (Orientation.Vertical, Windows.System.VirtualKey.Left) => -step,
+            (Orientation.Vertical, Windows.System.VirtualKey.Right) => step,
+            (Orientation.Horizontal, Windows.System.VirtualKey.Up) => -step,
+            (Orientation.Horizontal, Windows.System.VirtualKey.Down) => step,
+            _ => null,
+        };
+        if (delta is not { } d) return;
+        Dragged?.Invoke(d);
+        DragCompleted?.Invoke();
+        e.Handled = true;
+    }
+
+    private sealed partial class SplitterAutomationPeer(Splitter owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Thumb;
+        protected override string GetClassNameCore() => nameof(Splitter);
+        protected override bool IsKeyboardFocusableCore() => true;
+        protected override string GetHelpTextCore() =>
+            ((Splitter)Owner).Orientation == Orientation.Vertical
+                ? "Left and Right arrows resize; Shift for bigger steps."
+                : "Up and Down arrows resize; Shift for bigger steps.";
     }
 
     private void Highlight(bool on) => Background = on

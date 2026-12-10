@@ -43,6 +43,8 @@ public sealed class AppSettings
     public string Theme { get; set; } = "system";
     /// <summary>Smaller controls and spacing.</summary>
     public bool Compact { get; set; }
+    /// <summary>An app was opened on the device from here once (the Environment checklist's last step).</summary>
+    public bool HasRunApp { get; set; }
     /// <summary>Commands run from the palette, newest first (shown first there).</summary>
     public List<string> RecentCommands { get; set; } = [];
     /// <summary>Settings of each project, by folder.</summary>
