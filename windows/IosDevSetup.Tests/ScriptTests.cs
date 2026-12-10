@@ -43,6 +43,18 @@ public class ScriptTests
         Assert.True(withoutExec.Count == 0, string.Join("\n", withoutExec));
     }
 
+    [Fact]
+    public void The_console_launch_makes_the_apps_output_unbuffered()
+    {
+        // The app's stdout is a pipe, not a terminal: without this, print() lines reach the Console
+        // tab only every 4 KB (minutes apart) and are lost when the app is killed. Xcode sets it too.
+        var stream = Lines().Single(l => l.Name == "launch-app.sh" && Regex.IsMatch(l.Text, @"^\s*coproc\s"));
+        Assert.Contains("--env NSUnbufferedIO=YES", stream.Text);
+        // Before the user's own variables, so a project can still turn it off.
+        Assert.True(stream.Text.IndexOf("NSUnbufferedIO", StringComparison.Ordinal) <
+                    stream.Text.IndexOf("\"${envs[@]}\"", StringComparison.Ordinal), stream.Text);
+    }
+
     private static string Install() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App", "Scripts", "wsl-install.sh"));
 
     [Fact]
