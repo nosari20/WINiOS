@@ -28,6 +28,28 @@ public class PathMapTests
         Assert.Equal(@"\\wsl.localhost\Ubuntu\mnt\wsl\x", PathMap.ToWindows("/mnt/wsl/x", null, "Ubuntu"));
     }
 
+    // Build output, test output and debug info can name any path. Probing a share ("\\host\share")
+    // sends the user's Windows credentials to that host, so only local paths and WSL's own share pass.
+    [Theory]
+    [InlineData(@"\\host\share\A.swift")]
+    [InlineData(@"\\?\UNC\host\share\A.swift")]
+    [InlineData(@"\\.\pipe\x")]
+    [InlineData(@"\A.swift")]
+    [InlineData("/../../host/share/A.swift")]
+    public void Shares_and_device_paths_are_refused(string printed)
+    {
+        var result = PathMap.ToWindows(printed, @"C:\Projects\Hello", "Ubuntu");
+        Assert.True(result == null || result.StartsWith(@"\\wsl.localhost\Ubuntu\", StringComparison.OrdinalIgnoreCase)
+                    || (result.Length > 2 && result[1] == ':' && result[2] == '\\'), result);
+        Assert.False(result?.StartsWith(@"\\host", StringComparison.OrdinalIgnoreCase) == true);
+    }
+
+    [Fact]
+    public void A_distro_name_cant_point_elsewhere()
+    {
+        Assert.Null(PathMap.ToWindows("/root/x.swift", null, @"..\..\host\share"));
+    }
+
     [Fact]
     public void Relative_paths_need_a_base()
     {

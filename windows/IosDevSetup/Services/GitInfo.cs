@@ -26,8 +26,9 @@ public static class GitInfo
                     var line = File.ReadLines(git).FirstOrDefault()?.Trim() ?? "";
                     if (!line.StartsWith("gitdir:", StringComparison.Ordinal)) return null;
                     var target = line[7..].Trim();
-                    var gitDir = Path.IsPathRooted(target) ? target : Path.GetFullPath(Path.Combine(dir.FullName, target));
-                    return ReadHead(gitDir);
+                    if (target.StartsWith(@"\\", StringComparison.Ordinal) || target.StartsWith("//", StringComparison.Ordinal)) return null;
+                    var gitDir = Path.GetFullPath(Path.Combine(dir.FullName, target));
+                    return IsLocal(gitDir) ? ReadHead(gitDir) : null;
                 }
             }
         }
@@ -36,6 +37,19 @@ public static class GitInfo
             // unreadable: no branch shown
         }
         return null;
+    }
+
+    /// <summary>
+    /// Whether a path from a ".git" file is on a local drive. The file is the repository's, so it could
+    /// name a share ("\\host\share" or a mapped drive): opening a file there sends the user's
+    /// Windows credentials to that host.
+    /// </summary>
+    private static bool IsLocal(string fullPath)
+    {
+        if (fullPath.StartsWith(@"\\", StringComparison.Ordinal)) return false;  // UNC, \\?\ and \\.\ paths
+        var root = Path.GetPathRoot(fullPath);
+        if (root is not { Length: 3 } || root[1] != ':') return false;
+        return new DriveInfo(root).DriveType is DriveType.Fixed or DriveType.Removable;
     }
 
     private static string? ReadHead(string gitDir)
