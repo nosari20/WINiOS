@@ -1,0 +1,9 @@
+version: 1
+# Change this to an identifier of your own (reverse domain). With a free Apple ID, xtool
+# prefixes it with your team ID when it signs the app.
+bundleID: org.iosdevsetup.screencast
+product: ScreenCast
+infoPath: Config/App-Info.plist
+extensions:
+  - product: ScreenCastBroadcast
+    infoPath: Config/Broadcast-Info.plist

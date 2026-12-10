@@ -120,8 +120,9 @@ public sealed partial class BuildPage : Page
     }
 
     // ------------------------------------------------------------------ commands
+    /// <param name="launch">Open the app on the device once it is installed.</param>
     private async Task RunXtool(string title, string arguments, bool needsDevice, bool needsSignIn,
-        string successMessage, bool isRetry = false)
+        string successMessage, bool launch = false, bool isRetry = false)
     {
         if (Running) return;
         if (needsSignIn && State.Status?.SignedIn != true && !isRetry)
@@ -149,6 +150,8 @@ public sealed partial class BuildPage : Page
                 return;
             }
             var started = DateTime.Now;
+            // An app opened from here blocks its own reinstall: close it first, like Xcode does.
+            if (launch) await Actions.StopAppAsync(Settings.ProjectPath, OutputConsole.Writer, _cts.Token);
             var code = await Actions.RunXtoolAsync(arguments, line =>
             {
                 // "Please log in with `xtool auth`..." / "You were logged out. Please log in again with `xtool auth`."
@@ -160,7 +163,16 @@ public sealed partial class BuildPage : Page
             if (_cts.IsCancellationRequested)
                 ShowResult(InfoBarSeverity.Informational, "Stopped", $"{title} was stopped.");
             else if (code == 0)
+            {
+                if (launch)
+                {
+                    var problem = await Actions.LaunchAppAsync(Settings.ProjectPath, OutputConsole.Writer, _cts.Token);
+                    successMessage = problem == null
+                        ? "The app is open on the device."
+                        : $"The app is installed, but it couldn't be opened from here: {problem}. Tap its icon on the device.";
+                }
                 ShowResult(InfoBarSeverity.Success, $"{title}: done in {took.TotalSeconds:0} s", successMessage);
+            }
             else if (authProblem)
                 ShowResult(InfoBarSeverity.Error, "Apple ID sign-in needed", "xtool has no valid sign-in. Sign in, then run again.");
             else
@@ -181,19 +193,21 @@ public sealed partial class BuildPage : Page
 
         // Sign-in missing or expired: sign in from here and run once more.
         if (authProblem && !isRetry && await Dialogs.SignInDialog.RunAsync(XamlRoot, OutputConsole.Writer))
-            await RunXtool(title, arguments, needsDevice, needsSignIn, successMessage, isRetry: true);
+            await RunXtool(title, arguments, needsDevice, needsSignIn, successMessage, launch, isRetry: true);
     }
 
     private string Config => Settings.Configuration == "release" ? "release" : "debug";
 
     private async void Run_Click(object sender, RoutedEventArgs e)
     {
+        // Opening the app from here needs Developer Mode; without it, explain instead of trying.
+        var developerModeOff = State.Status?.DeveloperMode == false;
         await RunXtool("Build and run", $"dev run -c {Config} --usb", needsDevice: true, needsSignIn: true,
-            State.Status?.DeveloperMode == false
+            developerModeOff
                 ? "The app is installed. To open it, turn on Developer Mode on the device (Settings > Privacy & Security), " +
                   "then trust your Apple ID in Settings > General > VPN & Device Management."
-                : "The app is installed and launched. First time: trust your Apple ID on the device in " +
-                  "Settings > General > VPN & Device Management.");
+                : "The app is installed.",
+            launch: !developerModeOff);
     }
 
     private async void Build_Click(object sender, RoutedEventArgs e)

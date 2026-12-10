@@ -17,6 +17,7 @@ public sealed partial class MainWindow : Window
     private readonly DevicePage _device = new();
     private readonly BuildPage _build = new();
     private readonly LogPage _log = new();
+    private readonly ScreenPage _screen = new();
     private readonly SettingsPage _settings = new();
 
     public MainWindow()
@@ -49,6 +50,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _log.StopLog();
+            _screen.StopViewing();
             Services.UsbmuxBridge.Stop();
         };
         AppState.Current.Start(DispatcherQueue);
@@ -95,6 +97,7 @@ public sealed partial class MainWindow : Window
                 "device" => _device,
                 "build" => _build,
                 "log" => _log,
+                "screen" => _screen,
                 _ => _setup,
             };
     }

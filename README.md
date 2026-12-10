@@ -15,9 +15,11 @@ your Apple ID, connects your device over USB, and builds, signs and installs you
 - **Device and Apple ID at a glance**: a status bar on every page shows the device (connected,
   not trusted, Developer Mode off...) and the signed-in Apple ID, with the next action to take.
 - **Built-in Apple ID sign-in**, including the two-factor code and team choice. A free Apple ID works.
-- **Build & Run**: build, sign and install an xtool project on the device; build only; export a
-  signed `.ipa`. Edits the bundle ID in `xtool.yml` for you.
+- **Build & Run**: build, sign, install and open an xtool project on the device; build only;
+  export a signed `.ipa`. Edits the bundle ID in `xtool.yml` for you.
 - **Device log**: live device log, filtered by your app.
+- **Screen**: live view of the device screen over the USB cable, with screenshots, sent by the
+  companion app [ScreenCast](ios/ScreenCast) (installed from the same page).
 
 ## Requirements
 
@@ -54,6 +56,10 @@ is needed.
 Passing the device into WSL with usbipd is **not** used: it stalls the device's USB link as soon as an
 app install starts (see [xtool#19](https://github.com/xtool-org/xtool/issues/19)).
 
+After installing, the app is opened on the device with
+[pymobiledevice3](https://github.com/doronz88/pymobiledevice3) (xtool only installs). Since iOS 17
+this needs a developer disk image signed by Apple for your device, mounted once per device restart.
+
 Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Limitations
@@ -62,6 +68,8 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
   Apple limits how many apps and app IDs you can register per week.
 - **Keep the app open** while you use xtool from a terminal: the bridge to the device lives in it.
 - No Simulator: apps run on a real device only.
+- **Screen** is view only (no touch or keyboard from the PC) and needs the broadcast started on the
+  device; iOS shows a red indicator while it runs. It can't show DRM-protected video.
 - What xtool supports is what you can build: Swift packages (SwiftUI or UIKit), no Xcode projects.
 
 ## Privacy
@@ -70,7 +78,12 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
   logged or saved. xtool keeps its own session token in WSL (`~/.config/xtool`).
 - Sign-in goes through xtool, which contacts Apple and an *anisette* server (which provides the
   device identity Apple's sign-in expects). See xtool's documentation for details.
-- iOS Dev Setup itself sends nothing anywhere. Its settings and `errors.log` are in
+- To open apps on the device, pymobiledevice3 downloads Apple's developer disk image from its
+  [DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) repository and asks Apple's
+  signing server to sign it for your device, as Xcode does. That request contains the device's
+  identifiers (ECID, chip and board IDs, a nonce). It happens once per device restart, only when
+  you build and run with Developer Mode on.
+- iOS Dev Setup itself sends nothing else anywhere. Its settings and `errors.log` are in
   `%LOCALAPPDATA%\iOSDevSetup`.
 
 ## Troubleshooting
@@ -82,7 +95,8 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
 | **Not trusted** | Unlock the device, click **Pair**, tap **Trust** on the device. |
 | **In WSL** | The device is still passed through with usbipd. Click **Move to Windows**. |
 | Sign-in fails with HTTP 503 | Apple sometimes refuses sign-ins from unofficial tools for a while. Wait a few minutes and try again; update xtool from Setup if it persists. |
-| App installed but doesn't open | Turn on Developer Mode and trust your Apple ID on the device (see *Getting started*). |
+| App installed but doesn't open | Turn on Developer Mode and trust your Apple ID on the device (see *Getting started*). The result bar says why it couldn't be opened. |
+| Install stays at **Installing 86%** or **0%** | iOS won't replace an app opened from the PC, or one whose extension runs (a ScreenCast broadcast). The app closes them before installing; if you installed from a terminal, close the app or stop the broadcast on the device. |
 
 ## Building from source
 
@@ -109,10 +123,11 @@ Notes for contributors:
 
 ```
 windows/IosDevSetup/   Windows app (WinUI 3, .NET 10)
-  Pages/               Setup, Device, Build & Run, Device log, Settings
+  Pages/               Setup, Device, Build & Run, Screen, Device log, Settings
   Controls/            Status bar, output console
-  Services/            Status checks, actions, WSL and process helpers, the usbmux bridge
+  Services/            Status checks, actions, WSL and process helpers, usbmux bridge and client
   Scripts/             Helpers run inside WSL (status, install, usbmux-bridge.py)
+ios/ScreenCast/        Companion iOS app for the Screen page (xtool project, broadcast extension)
 docs/                  How it works
 ```
 
@@ -126,6 +141,8 @@ Apple IDs) from logs and screenshots.
 
 - [xtool](https://github.com/xtool-org/xtool) by Kabir Oberai: builds, signs and installs iOS apps on Linux.
 - [libimobiledevice](https://libimobiledevice.org): talks to iOS devices from WSL.
+- [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) by doronz88: opens apps on the
+  device (developer disk image, iOS 17 tunnel).
 - [Windows App SDK](https://github.com/microsoft/WindowsAppSDK) / WinUI 3.
 
 ## License

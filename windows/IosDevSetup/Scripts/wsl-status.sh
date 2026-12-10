@@ -19,6 +19,7 @@ fi
 
 if command -v ideviceinfo >/dev/null 2>&1; then echo "idevice_tools=yes"; else echo "idevice_tools=no"; fi
 if command -v python3 >/dev/null 2>&1; then echo "python3=yes"; else echo "python3=no"; fi
+if [ -x /opt/pymobiledevice3/bin/pymobiledevice3 ]; then echo "launcher=yes"; else echo "launcher=no"; fi
 
 # The device is reached through /var/run/usbmuxd, served by the app's bridge to
 # Apple Mobile Device Service on Windows (or by a local usbmuxd on the old usbipd route).

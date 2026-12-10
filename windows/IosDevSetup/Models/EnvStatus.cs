@@ -21,6 +21,8 @@ public sealed class EnvStatus
     public string? Xtool { get; set; }
     public bool IdeviceToolsInstalled { get; set; }
     public bool PythonInstalled { get; set; }
+    /// <summary>pymobiledevice3, which opens apps on the device after install (launch-app.sh).</summary>
+    public bool LauncherInstalled { get; set; }
     /// <summary>/var/run/usbmuxd exists in WSL (served by the app's bridge).</summary>
     public bool MuxAvailable { get; set; }
     public string? Sdk { get; set; }
@@ -41,7 +43,7 @@ public sealed class EnvStatus
         .FirstOrDefault(kv => kv.Length == 2 && kv[0].Trim() == name)?[1].Trim();
 
     public bool ToolchainReady => !string.IsNullOrEmpty(Swift) && !string.IsNullOrEmpty(Xtool)
-                                  && IdeviceToolsInstalled && PythonInstalled;
+                                  && IdeviceToolsInstalled && PythonInstalled && LauncherInstalled;
 
     // Apple Mobile Device Service on Windows owns the device; the bridge lets WSL reach it.
     public bool AppleServiceInstalled { get; set; }

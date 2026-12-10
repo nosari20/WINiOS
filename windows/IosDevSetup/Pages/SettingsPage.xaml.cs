@@ -33,7 +33,7 @@ public sealed partial class SettingsPage : Page
             ? $"{s.XipPath} ({Ui.FormatSize(s.XipBytes)})" + (string.IsNullOrEmpty(Settings.XipPath) ? " - found in Downloads" : " - chosen")
             : "None found. The newest Xcode*.xip in Downloads is used unless you choose one.";
         ToolsText.Text = s.ToolchainReady
-            ? $"{s.Swift} · {s.Xtool} · libimobiledevice · SDK: {s.Sdk ?? "-"}"
+            ? $"{s.Swift} · {s.Xtool} · libimobiledevice · pymobiledevice3 · SDK: {s.Sdk ?? "-"}"
             : "Not fully installed.";
     }
 

@@ -13,7 +13,8 @@ public sealed partial class SetupPage : Page
         new(StepKey.Wsl, "WSL with Ubuntu",
             "Linux inside Windows. The iOS build tools run there."),
         new(StepKey.Toolchain, "Build tools in Ubuntu",
-            "Swift 6.4, xtool (builds, signs and installs apps), libimobiledevice and Python (talk to the device)."),
+            "Swift 6.4, xtool (builds, signs and installs apps), libimobiledevice and Python (talk to the device), " +
+            "pymobiledevice3 (opens apps on the device)."),
         new(StepKey.AppleService, "Apple Mobile Device Support",
             "Apple's Windows service for iPhone and iPad, from the Apple Devices app. Ubuntu reaches the device through it."),
         new(StepKey.Xip, "Xcode download (.xip)",
@@ -58,7 +59,7 @@ public sealed partial class SetupPage : Page
 
         // Toolchain
         if (!s.DistroPresent) Set(StepKey.Toolchain, StepState.Waiting, "Needs Ubuntu first.");
-        else if (s.ToolchainReady) Set(StepKey.Toolchain, StepState.Ok, $"{s.Swift} · {s.Xtool} · libimobiledevice", null, "Update");
+        else if (s.ToolchainReady) Set(StepKey.Toolchain, StepState.Ok, $"{s.Swift} · {s.Xtool} · libimobiledevice · pymobiledevice3", null, "Update");
         else
         {
             var missing = new List<string>();
@@ -66,6 +67,7 @@ public sealed partial class SetupPage : Page
             if (s.Xtool == null) missing.Add("xtool");
             if (!s.IdeviceToolsInstalled) missing.Add("libimobiledevice");
             if (!s.PythonInstalled) missing.Add("python3");
+            if (!s.LauncherInstalled) missing.Add("pymobiledevice3");
             Set(StepKey.Toolchain, StepState.Todo, "Missing: " + string.Join(", ", missing) + ".", "Install");
         }
 

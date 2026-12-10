@@ -59,6 +59,7 @@ public static partial class StatusService
         s.AuthDetail = Get("auth_detail");
         s.IdeviceToolsInstalled = Get("idevice_tools") == "yes";
         s.PythonInstalled = Get("python3") == "yes";
+        s.LauncherInstalled = Get("launcher") == "yes";
         s.MuxAvailable = Get("mux") == "yes";
         s.DeviceUdid = Get("dev_udid");
         s.DeviceName = Get("dev_name");

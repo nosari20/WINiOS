@@ -13,6 +13,8 @@ public sealed class AppSettings
     public string LogFilter { get; set; } = "";
     /// <summary>Last Apple ID used to sign in (the password is never stored).</summary>
     public string AppleId { get; set; } = "";
+    /// <summary>The ScreenCast xtool project (ios/ScreenCast), once found or chosen.</summary>
+    public string ScreenCastPath { get; set; } = "";
 
     [JsonIgnore]
     public static string DataDir { get; } =

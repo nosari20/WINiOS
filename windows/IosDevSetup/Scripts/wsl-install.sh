@@ -11,13 +11,17 @@ case "$1" in
     echo "== System packages (libimobiledevice, python3, Swift dependencies)"
     apt-get update
     apt-get install -y \
-      libimobiledevice-utils python3 curl ca-certificates gnupg2 libfuse2t64 binutils git unzip \
+      libimobiledevice-utils python3 python3-venv curl ca-certificates gnupg2 libfuse2t64 binutils git unzip \
       libcurl4-openssl-dev libxml2-dev libncurses-dev libz3-dev pkg-config
     echo "== xtool (latest release)"
     curl -fL --progress-bar "https://github.com/xtool-org/xtool/releases/latest/download/xtool-$(uname -m).AppImage" -o /tmp/xtool
     install -m 755 /tmp/xtool /usr/local/bin/xtool
     rm -f /tmp/xtool
     xtool --version
+    echo "== pymobiledevice3 (opens apps on the device after install)"
+    [ -x /opt/pymobiledevice3/bin/python ] || python3 -m venv /opt/pymobiledevice3
+    /opt/pymobiledevice3/bin/pip install --quiet --upgrade pip pymobiledevice3
+    echo "pymobiledevice3 $(/opt/pymobiledevice3/bin/pip show pymobiledevice3 | sed -n 's/^Version: //p')"
     ;;
   user)
     echo "== Swift 6.4 (swiftly)"

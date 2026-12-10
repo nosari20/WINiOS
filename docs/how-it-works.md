@@ -53,6 +53,52 @@ as soon as an app install starts (`[Connecting] 83%`, then every new connection 
 recommends relaying to Apple's Windows service instead. If a device is still attached to WSL, the
 status bar offers to move it back.
 
+## Opening the app
+
+`xtool dev run` builds, signs and installs, but doesn't open the app. Since iOS 17, opening an app
+from a computer needs two things xtool and libimobiledevice don't do:
+
+- a **developer disk image** signed by Apple's signing server for this device (personalized),
+  mounted once per device restart, which enables the developer services;
+- a **tunnel** to those services (CoreDevice / RemoteXPC), which replaced the old lockdown services.
+
+`Scripts/launch-app.sh` uses [pymobiledevice3](https://github.com/doronz88/pymobiledevice3),
+installed in a venv at `/opt/pymobiledevice3`, for both. Its userspace tunnel goes through the
+usbmux bridge like everything else (no root, no TUN device). `USBMUXD_SOCKET_ADDRESS` points it at
+the bridge's socket: in WSL it would otherwise try Windows' `127.0.0.1:27015`, unreachable in NAT
+mode.
+
+- `launch-app.sh launch <bundle ID>`: finds the installed app (xtool installs it as
+  `XTL-<id>.<bundle ID>` with a free Apple ID), mounts the disk image if needed, and starts it
+  (`developer dvt launch`).
+- `launch-app.sh stop <bundle ID>`: runs before each install and closes every process whose
+  executable is inside the app's folder, extensions included. iOS doesn't replace an app that was
+  opened through the developer services, nor one whose broadcast extension runs: the install waits
+  forever (`Installing 86%` / `0%`). Xcode closes the app before installing too. Extensions have no
+  bundle ID in the process list, hence matching on the path.
+
+Opening takes about 4 seconds, plus about 6 seconds the first time after a device restart (mount).
+
+## Screen
+
+The **Screen** page shows frames from [ScreenCast](../ios/ScreenCast), an iOS app with a ReplayKit
+broadcast upload extension. During a broadcast iOS hands the extension every screen frame; it
+encodes JPEGs and serves them on TCP port 52525, on the device's loopback interface only.
+
+The PC reaches that port the way `iproxy` does: `Services/Usbmux.cs` sends usbmux `ListDevices`
+and then `Connect` (device ID, port) to Apple Mobile Device Service on `127.0.0.1:27015`, and the
+socket then carries the device's TCP stream. This doesn't go through WSL or the bridge.
+`ScreenCastClient.cs` retries every 1.5 s, so it connects as soon as the broadcast starts. The page
+decodes off the UI thread and only shows the newest frame.
+
+```
+ScreenCast extension ──loopback:52525──► usbmux ══ USB ══► Apple Mobile Device Service ──► Screen page
+```
+
+Why a broadcast: iOS gives other apps' screens only to ReplayKit broadcast extensions. macOS's
+QuickTime uses a hidden USB configuration of the device instead, which Apple's Windows driver
+doesn't expose.
+
 ## Status checks
 
 Every 20 seconds the app collects, in parallel:

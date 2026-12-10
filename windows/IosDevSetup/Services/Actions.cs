@@ -162,9 +162,51 @@ public static class Actions
         return false;
     }
 
-    public static Task<int> RunXtoolAsync(string arguments, Action<string> log, CancellationToken ct)
+    /// <summary>Opens the project's app on the device (Scripts/launch-app.sh, with pymobiledevice3).
+    /// Returns null once it is open, otherwise why it couldn't be opened.</summary>
+    public static Task<string?> LaunchAppAsync(string projectPath, Action<string> log, CancellationToken ct = default)
+        => RunLauncherAsync("launch", "Open", projectPath, log, ct);
+
+    /// <summary>Closes the project's app and its extensions on the device, if running, before it is
+    /// installed again: iOS doesn't replace an app opened from here (or broadcasting), and the install
+    /// would wait forever. Returns null when done (or nothing to close), otherwise why not.</summary>
+    public static Task<string?> StopAppAsync(string projectPath, Action<string> log, CancellationToken ct = default)
+        => RunLauncherAsync("stop", "Close", projectPath, log, ct);
+
+    private static async Task<string?> RunLauncherAsync(string mode, string verb, string projectPath,
+        Action<string> log, CancellationToken ct)
+    {
+        var bundleId = ProjectFiles.ReadBundleId(projectPath);
+        if (string.IsNullOrEmpty(bundleId)) return "xtool.yml has no bundleID";
+        if (AppState.Current.Status?.LauncherInstalled == false)
+            return "pymobiledevice3 isn't installed (Setup > Build tools > Install)";
+
+        var script = Scripts.ExtractForWsl(Scripts.Launch);
+        log($"> {verb} {bundleId} on the device");
+        string? last = null;
+        var code = await Wsl.RunAsync(Distro, $"bash {Wsl.Quote(script)} {mode} {Wsl.Quote(bundleId)}", line =>
+        {
+            if (!string.IsNullOrWhiteSpace(line)) last = line.Trim();
+            log(line);
+        }, user: "root", cancellationToken: ct);
+        if (code == 0) return null;
+        return last switch
+        {
+            null => $"exit code {code}",
+            _ when last.Contains("DeveloperMode", StringComparison.OrdinalIgnoreCase)
+                   || last.Contains("developer mode", StringComparison.OrdinalIgnoreCase)
+                => "Developer Mode is off (Settings > Privacy & Security on the device)",
+            _ when last.Contains("trust", StringComparison.OrdinalIgnoreCase)
+                => "trust your Apple ID on the device first (Settings > General > VPN & Device Management)",
+            _ when last.Contains("lock", StringComparison.OrdinalIgnoreCase) => "unlock the device and try again",
+            _ => last.TrimEnd('.'),
+        };
+    }
+
+    /// <summary>Runs xtool in the project folder (the Build & Run project unless another is given).</summary>
+    public static Task<int> RunXtoolAsync(string arguments, Action<string> log, CancellationToken ct, string? projectPath = null)
     {
         log($"> xtool {arguments}");
-        return Wsl.RunAsync(Distro, "exec xtool " + arguments, log, Settings.ProjectPath, cancellationToken: ct);
+        return Wsl.RunAsync(Distro, "exec xtool " + arguments, log, projectPath ?? Settings.ProjectPath, cancellationToken: ct);
     }
 }
