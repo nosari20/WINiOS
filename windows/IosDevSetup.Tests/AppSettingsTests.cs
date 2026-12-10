@@ -1,0 +1,73 @@
+using IosDevSetup.Services;
+using Xunit;
+
+namespace IosDevSetup.Tests;
+
+/// <summary>settings.json holds per-project build scripts, launch arguments and recent projects: a file
+/// that can't be read must not silently turn into the defaults and be written over.</summary>
+public sealed class AppSettingsTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("settings-").FullName;
+    private string SettingsFile => Path.Combine(_dir, "settings.json");
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    [Fact]
+    public void Saved_settings_are_read_back()
+    {
+        new AppSettings { Distro = "Debian" }.Save(SettingsFile);
+
+        var loaded = AppSettings.Load(SettingsFile, out var problem);
+
+        Assert.Equal("Debian", loaded.Distro);
+        Assert.Null(problem);
+    }
+
+    [Fact]
+    public void No_file_yet_gives_the_defaults_quietly()
+    {
+        var loaded = AppSettings.Load(SettingsFile, out var problem);
+
+        Assert.Equal("Ubuntu", loaded.Distro);
+        Assert.Null(problem);
+    }
+
+    [Fact]
+    public void An_unreadable_file_is_kept_aside_and_reported()
+    {
+        const string broken = "{ \"Distro\": \"Deb";
+        File.WriteAllText(SettingsFile, broken);
+
+        var loaded = AppSettings.Load(SettingsFile, out var problem);
+
+        Assert.Equal("Ubuntu", loaded.Distro);
+        Assert.NotNull(problem);
+        Assert.Contains("settings.json.bad", problem);
+        Assert.Equal(broken, File.ReadAllText(SettingsFile + ".bad"));
+    }
+
+    [Fact]
+    public void The_previous_copy_is_used_when_the_file_is_unreadable()
+    {
+        new AppSettings { Distro = "First" }.Save(SettingsFile);
+        new AppSettings { Distro = "Second" }.Save(SettingsFile);
+        File.WriteAllText(SettingsFile, "");   // cut short, by a crash or a full disk
+
+        var loaded = AppSettings.Load(SettingsFile, out var problem);
+
+        Assert.Equal("First", loaded.Distro);
+        Assert.NotNull(problem);
+        Assert.Contains("previous copy", problem);
+    }
+
+    [Fact]
+    public void Saving_replaces_the_file_whole_and_keeps_the_previous_copy()
+    {
+        new AppSettings { Distro = "First" }.Save(SettingsFile);
+        new AppSettings { Distro = "Second" }.Save(SettingsFile);
+
+        Assert.Equal(["settings.json", "settings.json.bak"], Directory.GetFiles(_dir).Select(Path.GetFileName).Order());
+        Assert.Equal("Second", AppSettings.Load(SettingsFile, out _).Distro);
+        Assert.Contains("\"First\"", File.ReadAllText(SettingsFile + ".bak"));
+    }
+}

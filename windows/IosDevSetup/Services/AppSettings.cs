@@ -82,25 +82,95 @@ public sealed class AppSettings
 
     private static string FilePath => Path.Combine(DataDir, "settings.json");
 
+    /// <summary>Why settings.json couldn't be used at start-up, for a notice; null when it could.</summary>
+    [JsonIgnore]
+    public static string? LoadProblem { get; private set; }
+
+    // The file couldn't be read nor kept aside: saving would replace it.
+    private bool _keepFile;
+
     public static AppSettings Load()
     {
+        var settings = Load(FilePath, out var problem);
+        LoadProblem = problem;
+        return settings;
+    }
+
+    /// <summary>Reads a settings file. One that can't be read is copied to .bad, and the copy saved before
+    /// it (.bak) is used if it can be; <paramref name="problem"/> then says so.</summary>
+    internal static AppSettings Load(string path, out string? problem)
+    {
+        problem = null;
+        if (!File.Exists(path)) return new AppSettings();
         try
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJsonContext.Default.AppSettings) ?? new AppSettings();
+            return Parse(File.ReadAllText(path));
         }
-        catch { }
-        return new AppSettings();
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { }
+
+        var name = Path.GetFileName(path);
+        bool keptAside;
+        try
+        {
+            File.Copy(path, path + ".bad", overwrite: true);
+            keptAside = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            keptAside = false;
+        }
+        var kept = keptAside
+            ? $" The unreadable file is kept as {name}.bad."
+            : " Changes to the settings won't be saved until the app starts again.";
+        AppSettings settings;
+        try
+        {
+            settings = Parse(File.ReadAllText(path + ".bak"));
+            problem = $"{name} couldn't be read, so its previous copy is used: the last changes to the settings may be missing.{kept}";
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            settings = new AppSettings();
+            problem = $"{name} couldn't be read, so the default settings are used.{kept}";
+        }
+        settings._keepFile = !keptAside;
+        return settings;
     }
+
+    private static AppSettings Parse(string json) =>
+        JsonSerializer.Deserialize(json, SettingsJsonContext.Default.AppSettings) ?? new AppSettings();
 
     public void Save()
     {
         try
         {
-            Directory.CreateDirectory(DataDir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, SettingsJsonContext.Default.AppSettings));
+            Save(FilePath);
         }
-        catch { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Writes the whole file next to the old one, then swaps them, keeping the old one as .bak:
+    /// a crash or a full disk leaves either file whole.</summary>
+    internal void Save(string path)
+    {
+        if (_keepFile) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(this, SettingsJsonContext.Default.AppSettings));
+        if (!File.Exists(path))
+        {
+            File.Move(temp, path);
+            return;
+        }
+        try
+        {
+            File.Replace(temp, path, path + ".bak", ignoreMetadataErrors: true);
+        }
+        catch (Exception ex) when (ex is IOException or PlatformNotSupportedException)
+        {
+            File.Copy(path, path + ".bak", overwrite: true);
+            File.Move(temp, path, overwrite: true);
+        }
     }
 
     private static string DefaultProjectPath() => "";

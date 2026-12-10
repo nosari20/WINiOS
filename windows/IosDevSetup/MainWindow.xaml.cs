@@ -222,6 +222,8 @@ public sealed partial class MainWindow : Window
     {
         if (Settings.WindowMaximized && AppWindow.Presenter is OverlappedPresenter presenter) presenter.Maximize();
         CommandServer.Start(this);
+        if (AppSettings.LoadProblem is { } problem)
+            ShowNotice(InfoBarSeverity.Warning, "Settings couldn't be read", problem, null, CommandButton("Open the data folder", "data-folder"));
         // Keep keyboard focus off the menu bar at start (no focus rectangle on "File").
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => Nav.Focus(FocusState.Programmatic));
     }
