@@ -148,6 +148,13 @@ the command palette.
   keys it doesn't know), and `Package.swift` (only the `.iOS(...)` platform line is changed;
   packages are read from it and `Package.resolved`). Paths in `xtool.yml` that leave the project
   folder are refused.
+- Capabilities (`Parsing/Capabilities.cs`) follow xtool's signing (XKit
+  `DeveloperServicesCapability.swift` and `DeveloperServicesAddAppOperation.swift`): it registers
+  the capabilities it knows on the App ID, removes the others from it, and with a free team signs
+  only the free ones and at most one App Group. Whether a team is free is learned from the lifetime
+  of its provisioning profiles on the device (7 days free, a year paid; `device-tools.sh profiles`
+  prints it) and kept in `settings.json`. Before Run and Export .ipa, `BuildService` writes the
+  problems as `App.entitlements:<line>:1: warning: ...` lines, so they land in Issues at their key.
 - The status bar's branch is read from `.git/HEAD`, without running git: a repository's own config
   can make even `git status` run commands (`core.fsmonitor`, filter drivers, `include`), and the
   project is read as soon as it's opened, before you chose to build anything from it.

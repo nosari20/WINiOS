@@ -48,7 +48,7 @@ for bid, a in sorted(apps.items(), key=lambda kv: name(kv).lower()):
 import json, sys
 for p in json.load(sys.stdin):
     app = (p.get("Entitlements") or {}).get("application-identifier", "")
-    print(app, p.get("ExpirationDate", ""), sep="\t")'
+    print(app, p.get("ExpirationDate", ""), p.get("TimeToLive", ""), sep="\t")'
     ;;
   uninstall)
     [ -n "$2" ] || usage

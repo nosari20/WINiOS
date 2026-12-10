@@ -214,6 +214,26 @@ public sealed partial class BuildService
         _queue?.TryEnqueue(() => AppOpened?.Invoke(this, product));
     }
 
+    /// <summary>
+    /// Before signing: entitlements that xtool will drop or refuse, as warnings at their line in the
+    /// entitlements file (Issues panel). Whether the team is free comes from its profiles on the device.
+    /// </summary>
+    private void ReportSigningProblems()
+    {
+        try
+        {
+            var config = ProjectConfig.Load(Project);
+            if (config.Entitlements == null || config.Xtool.EntitlementsPath is not { Length: > 0 } file) return;
+            bool? free = State.Status?.AuthField("Team ID") is { } team && Settings.TeamIsFree.TryGetValue(team, out var f) ? f : null;
+            foreach (var w in Capabilities.Check(config.Entitlements, free))
+                Write($"{file}:{Capabilities.LineOf(config.EntitlementsText ?? "", w.Key)}:1: warning: {w.Message}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // An unreadable project shows its problem when xtool reads it.
+        }
+    }
+
     // Output of every command: to the Build channel, the command-line clients and the issue parser.
     private void Write(string line)
     {
@@ -347,6 +367,7 @@ public sealed partial class BuildService
         var ct = _cts!.Token;
         try
         {
+            if (id is "run" or "ipa") ReportSigningProblems();
             if (needsDevice)
             {
                 SetStage(RunStage.Device);

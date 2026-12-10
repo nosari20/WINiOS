@@ -370,21 +370,18 @@ public static class Actions
     /// Provisioning profiles on the device: the app ID they sign ("TEAM.XTL-ID.com.you.app") and when
     /// they expire (UTC). A free Apple ID's profiles last 7 days; then the app stops opening. Null on failure.
     /// </summary>
-    public static async Task<List<(string AppId, DateTime ExpiresUtc)>?> ListProfilesAsync(CancellationToken ct = default)
+    public static async Task<List<DeviceProfile>?> ListProfilesAsync(CancellationToken ct = default)
     {
-        var profiles = new List<(string, DateTime)>();
+        var profiles = new List<DeviceProfile>();
         var code = await RunDeviceToolAsync("profiles", line =>
         {
-            var parts = line.Split('\t');
-            if (parts.Length == 2 && DateTime.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var expires))
-                profiles.Add((parts[0], expires));
+            if (DeviceProfile.Parse(line) is { } p) profiles.Add(p);
         }, ct);
         return code == 0 ? profiles : null;
     }
 
     /// <summary>When the newest profile signing <paramref name="bundleId"/> expires (UTC), or null.</summary>
-    public static DateTime? ExpiryFor(IEnumerable<(string AppId, DateTime ExpiresUtc)> profiles, string bundleId) =>
+    public static DateTime? ExpiryFor(IEnumerable<DeviceProfile> profiles, string bundleId) =>
         profiles.Where(p => p.AppId.EndsWith("." + bundleId, StringComparison.Ordinal))
             .Select(p => (DateTime?)p.ExpiresUtc).Max();
 

@@ -19,6 +19,8 @@ public sealed class ProjectConfig
     public XtoolConfig Xtool { get; private set; } = XtoolConfig.Create();
     public Plist? Info { get; private set; }
     public Plist? Entitlements { get; private set; }
+    /// <summary>The entitlements file as read (for line numbers), or null.</summary>
+    public string? EntitlementsText => _entitlementsText;
     public PackageManifest? Manifest { get; private set; }
     public PackageResolved? Resolved { get; private set; }
     /// <summary>A file that couldn't be read ("Info.plist: not a valid plist"), for the page.</summary>

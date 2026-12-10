@@ -120,6 +120,13 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
 
 - **Free Apple ID**: installed apps stop opening after 7 days (build and run again to renew), and
   Apple limits how many apps and app IDs you can register per week.
+- **Capabilities** are registered with Apple by xtool when it signs. With a free Apple ID, the paid
+  ones (push notifications, associated domains, Siri, Sign in with Apple...) are left out of the app
+  without an error, and an app can have one App Group. App Group IDs are renamed like the bundle ID
+  (`group.com.you.shared` becomes `group.XTL-….com.you.shared`), keychain access groups are replaced
+  by the app's own, and Access Wi-Fi information and Increased memory limit can't be set up. The
+  Signing tab marks each one, and Run and Export .ipa list the problems in Issues first.
+- **Development signing only**: no ad hoc, App Store or TestFlight distribution.
 - **Keep the app open** while you use xtool from a terminal: the bridge to the device lives in it.
 - No Simulator: apps run on a real device only.
 - No debugger yet: breakpoints need `debugserver` on the device, which Apple only offers to Xcode

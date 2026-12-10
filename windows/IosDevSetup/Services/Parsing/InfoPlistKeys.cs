@@ -8,8 +8,8 @@ public sealed record UsageDescriptionKey(string Key, string Name);
 /// <summary>One entry of CFBundleURLTypes.</summary>
 public sealed record UrlType(string? Name, IReadOnlyList<string> Schemes, string? Role = null);
 
-/// <summary>A common entitlement: key, short name and value type.</summary>
-public sealed record EntitlementKey(string Key, string Name, PlistKind Kind);
+/// <summary>A common entitlement: key, short name, value type, and what xtool's signing does with it.</summary>
+public sealed record EntitlementKey(string Key, string Name, PlistKind Kind, CapabilitySupport Support);
 
 /// <summary>
 /// Typed access to the Info.plist keys the project settings edit. xtool generates an Info.plist and
@@ -184,17 +184,20 @@ public static class EntitlementKeys
     public const string IncreasedMemoryLimit = "com.apple.developer.kernel.increased-memory-limit";
     public const string DataProtection = "com.apple.developer.default-data-protection";
 
+    // Support levels follow xtool's signing (XKit DeveloperServicesCapability.swift and
+    // DeveloperServicesAddAppOperation.swift): it registers the capabilities it knows on the App ID, and
+    // with a free team it drops the paid ones.
     public static IReadOnlyList<EntitlementKey> Common { get; } =
     [
-        new(AppGroups, "App Groups", PlistKind.Array),
-        new(KeychainAccessGroups, "Keychain sharing", PlistKind.Array),
-        new(PushEnvironment, "Push notifications", PlistKind.String),
-        new(AssociatedDomains, "Associated domains", PlistKind.Array),
-        new(WifiInfo, "Access Wi-Fi information", PlistKind.Boolean),
-        new(HealthKit, "HealthKit", PlistKind.Boolean),
-        new(HomeKit, "HomeKit", PlistKind.Boolean),
-        new(Siri, "Siri", PlistKind.Boolean),
-        new(IncreasedMemoryLimit, "Increased memory limit", PlistKind.Boolean),
-        new(DataProtection, "Data protection", PlistKind.String),
+        new(AppGroups, "App Groups", PlistKind.Array, CapabilitySupport.Any),
+        new(KeychainAccessGroups, "Keychain sharing", PlistKind.Array, CapabilitySupport.ReplacedByXtool),
+        new(PushEnvironment, "Push notifications", PlistKind.String, CapabilitySupport.PaidOnly),
+        new(AssociatedDomains, "Associated domains", PlistKind.Array, CapabilitySupport.PaidOnly),
+        new(WifiInfo, "Access Wi-Fi information", PlistKind.Boolean, CapabilitySupport.NotRegistered),
+        new(HealthKit, "HealthKit", PlistKind.Boolean, CapabilitySupport.Any),
+        new(HomeKit, "HomeKit", PlistKind.Boolean, CapabilitySupport.Any),
+        new(Siri, "Siri", PlistKind.Boolean, CapabilitySupport.PaidOnly),
+        new(IncreasedMemoryLimit, "Increased memory limit", PlistKind.Boolean, CapabilitySupport.NotRegistered),
+        new(DataProtection, "Data protection", PlistKind.String, CapabilitySupport.Any),
     ];
 }

@@ -557,6 +557,7 @@ public sealed partial class MainWindow : Window
         _expiryCheckedAt = DateTime.Now;
         var profiles = await Actions.ListProfilesAsync();
         if (profiles == null) return;
+        LearnTeams(profiles);
         if (Actions.ExpiryFor(profiles, bundle) is not { } expires)
         {
             StatusExpiry.Visibility = Visibility.Collapsed;
@@ -571,10 +572,24 @@ public sealed partial class MainWindow : Window
         else
             StatusExpiryIcon.ClearValue(IconElement.ForegroundProperty);  // the status bar's text color
         StatusExpiry.Visibility = Visibility.Visible;
-        var tip = $"The app's signing ends {expires.ToLocalTime():ddd d MMM HH:mm}: then it stops opening. Run again to renew it for 7 days (free Apple ID).";
+        var tip = $"The app's signing ends {expires.ToLocalTime():ddd d MMM HH:mm}: then it stops opening. Run again to renew it.";
         ToolTipService.SetToolTip(StatusExpiry, tip);
         AutomationProperties.SetName(StatusExpiry, StatusExpiryText.Text + ". " + tip);
         StatusExpiry.Tag = "run";
+    }
+
+    /// <summary>Remembers which signing teams are free ones (7-day profiles), for the capability checks.</summary>
+    private void LearnTeams(IEnumerable<DeviceProfile> profiles)
+    {
+        var changed = false;
+        foreach (var team in profiles.Select(p => p.TeamId).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (Capabilities.IsFreeTeam(profiles, team) is not { } free) continue;
+            if (Settings.TeamIsFree.TryGetValue(team, out var known) && known == free) continue;
+            Settings.TeamIsFree[team] = free;
+            changed = true;
+        }
+        if (changed) Settings.Save();
     }
 
     private void UpdateAppStatus()

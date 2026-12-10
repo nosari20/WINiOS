@@ -45,6 +45,9 @@ public sealed class AppSettings
     public bool Compact { get; set; }
     /// <summary>An app was opened on the device from here once (the Environment checklist's last step).</summary>
     public bool HasRunApp { get; set; }
+    /// <summary>Whether each signing team (by team ID) is a free one, learned from the lifetime of its
+    /// profiles on the device (7 days free, a year paid). Run and Export .ipa warn about paid capabilities with it.</summary>
+    public Dictionary<string, bool> TeamIsFree { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Commands run from the palette, newest first (shown first there).</summary>
     public List<string> RecentCommands { get; set; } = [];
     /// <summary>Settings of each project, by folder.</summary>

@@ -1,5 +1,7 @@
+using IosDevSetup.Models;
 using IosDevSetup.Services;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -260,18 +262,40 @@ public sealed partial class ProjectPage : Page
             }
             ToolTipService.SetToolTip(control, key.Key);
             _entitlementControls[key.Key] = control;
-            EntitlementsList.Children.Add(control);
+            var note = new TextBlock
+            {
+                Text = Capabilities.Note(key),
+                TextWrapping = TextWrapping.Wrap,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                Foreground = (Brush)Application.Current.Resources[
+                    key.Support == CapabilitySupport.Any ? "TextFillColorSecondaryBrush" : "SystemFillColorCautionBrush"],
+            };
+            AutomationProperties.SetHelpText(control, note.Text);
+            var item = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, 0, 6) };
+            item.Children.Add(control);
+            item.Children.Add(note);
+            EntitlementsList.Children.Add(item);
         }
         EntitlementsFileText.Text = (_config?.Xtool.EntitlementsPath is { Length: > 0 } path ? $"Saved in {path}. " : "")
-            + "Most need a paid developer account: a free account's signing refuses them.";
+            + "xtool registers them with Apple when it signs (Run, Export .ipa). Problems are listed in Issues before it builds.";
     }
+
+    /// <summary>Whether the signing team is a free one; null until its profiles were seen on the device.</summary>
+    private static bool? TeamIsFree(EnvStatus? s) =>
+        s?.AuthField("Team ID") is { } team && State.Settings.TeamIsFree.TryGetValue(team, out var free) ? free : null;
 
     private void UpdateAccount()
     {
         var s = State.Status;
         AccountText.Text = s?.SignedIn == true ? s.AuthField("Apple ID") ?? "Signed in" : "Not signed in";
+        var kind = TeamIsFree(s) switch
+        {
+            true => " (free account: paid capabilities are left out)",
+            false => " (paid developer account)",
+            null => "",
+        };
         AccountDetail.Text = s?.SignedIn == true
-            ? $"Team {s.AuthField("Team ID") ?? "?"}. Change it with the account menu (top right)."
+            ? $"Team {s.AuthField("Team ID") ?? "?"}{kind}. Change it with the account menu (top right)."
             : "Run asks for your Apple ID; the account menu (top right) signs in too.";
     }
 
