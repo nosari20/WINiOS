@@ -84,7 +84,8 @@ if [ "$mode" = console ]; then
   exe=$(basename "$app_path" .app)
   export PYTHONUNBUFFERED=1   # "Process launched with pid N" must come out at once
   # The stream prints "Process launched with pid N", then one log line per output line of the app.
-  coproc STREAM { "$P" developer dvt launch --userspace --kill-existing --stream "${envs[@]}" "$launch" 2>&1; }
+  # exec: STREAM_PID is then pymobiledevice3 itself, so killing it ends the stream (and this loop).
+  coproc STREAM { exec "$P" developer dvt launch --userspace --kill-existing --stream "${envs[@]}" "$launch" 2>&1; }
   stream_pid=$STREAM_PID
   watcher=""
   trap 'kill $stream_pid $watcher 2>/dev/null; rm -f "$err"' EXIT

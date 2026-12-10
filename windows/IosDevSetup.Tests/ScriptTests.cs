@@ -29,6 +29,20 @@ public class ScriptTests
         Assert.True(fixedNames.Count == 0, string.Join("\n", fixedNames));
     }
 
+    [Fact]
+    public void A_coproc_runs_its_command_in_place_so_killing_its_pid_stops_the_command()
+    {
+        // Without exec, NAME_PID is a bash subshell: killing it leaves the command running with the
+        // pipe still open, so the script waits forever (the console stayed attached after the app quit).
+        var coprocs = Lines().Where(l => Regex.IsMatch(l.Text, @"^\s*coproc\s")).ToList();
+        Assert.NotEmpty(coprocs);
+        var withoutExec = coprocs
+            .Where(l => !Regex.IsMatch(l.Text, @"coproc\s+\w+\s*\{\s*exec\s"))
+            .Select(l => $"{l.Name}:{l.Line}: {l.Text.Trim()}")
+            .ToList();
+        Assert.True(withoutExec.Count == 0, string.Join("\n", withoutExec));
+    }
+
     private static string Install() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App", "Scripts", "wsl-install.sh"));
 
     [Fact]
