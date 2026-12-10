@@ -27,7 +27,7 @@ The window is laid out like an IDE:
 | *  | Package.swift      | x ContentView.swift:6:9  cannot find 'x' in scope |
 |    | xtool.yml          |   (double-click opens VS Code at that line)       |
 +----+--------------------+---------------------------------------------------+
- x 1  ! 0  Tests 4/4                  main*   MyApp opened 10:02   Expires in 6 d
+ x 1  ! 0  Tests 4/4                   main   MyApp opened 10:02   Expires in 6 d
 ```
 
 - **Projects**: open a folder, reopen a recent one, or create a new SwiftUI app (`xtool new`) with

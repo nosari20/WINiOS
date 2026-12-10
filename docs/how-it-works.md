@@ -148,10 +148,9 @@ the command palette.
   keys it doesn't know), and `Package.swift` (only the `.iOS(...)` platform line is changed;
   packages are read from it and `Package.resolved`). Paths in `xtool.yml` that leave the project
   folder are refused.
-- The status bar's branch comes from git for Windows when installed. A repository's own config
-  can make `git status` run commands (`core.fsmonitor`, clean filters, `include`), and the project
-  is read as soon as it's opened: fsmonitor is forced off on the command line, and a repository
-  whose config has filters or includes is read from `.git/HEAD` only (branch, no change count).
+- The status bar's branch is read from `.git/HEAD`, without running git: a repository's own config
+  can make even `git status` run commands (`core.fsmonitor`, filter drivers, `include`), and the
+  project is read as soon as it's opened, before you chose to build anything from it.
 
 ### Tests
 

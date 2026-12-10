@@ -755,18 +755,12 @@ public sealed partial class MainWindow : Window
     {
         if (!Ws.IsOpen) { StatusBranch.Visibility = Visibility.Collapsed; return; }
         var path = Ws.Path;
-        var info = await GitInfo.ReadAsync(path);
+        var branch = await GitInfo.ReadBranchAsync(path);
         if (path != Ws.Path) return;
-        if (info is not { } git) { StatusBranch.Visibility = Visibility.Collapsed; return; }
+        if (branch == null) { StatusBranch.Visibility = Visibility.Collapsed; return; }
         StatusBranch.Visibility = Visibility.Visible;
-        StatusBranchText.Text = git.Changed is > 0 ? $"{git.Branch}*" : git.Branch;
-        var tip = git.Changed switch
-        {
-            null => $"Branch {git.Branch}",
-            0 => $"Branch {git.Branch}: no changes",
-            1 => $"Branch {git.Branch}: 1 changed file",
-            var n => $"Branch {git.Branch}: {n} changed files",
-        };
+        StatusBranchText.Text = branch;
+        var tip = $"Branch {branch}";
         ToolTipService.SetToolTip(StatusBranch, tip + " (click for a terminal)");
         AutomationProperties.SetName(StatusBranch, tip);
     }
