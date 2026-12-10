@@ -15,12 +15,6 @@ namespace IosDevSetup.Controls;
 /// </summary>
 public sealed partial class ProjectExplorer : UserControl
 {
-    // Build output and tool folders: large, generated, and noisy while building.
-    private static readonly HashSet<string> Hidden = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".build", ".swiftpm", "xtool", ".git", ".bsp", ".DS_Store", "DerivedData", "Packages",
-    };
-
     private readonly DispatcherQueueTimer _syncTimer;
     private FileSystemWatcher? _watcher;
     private string? _root;
@@ -75,7 +69,7 @@ public sealed partial class ProjectExplorer : UserControl
             : "No project open. Open an xtool project folder (Package.swift and xtool.yml) or create one.";
         if (!open) return;
 
-        foreach (var node in ReadFolder(root!)) Roots.Add(node);
+        foreach (var node in ReadFolder(root!, atRoot: true)) Roots.Add(node);
         // Sources is where the code is: open it, and the app's own folder inside it.
         if (Roots.FirstOrDefault(n => n.IsFolder && n.Name == "Sources") is { } sources)
         {
@@ -107,16 +101,16 @@ public sealed partial class ProjectExplorer : UserControl
     private static void AutomationProperties_SetName(DependencyObject element, string name) =>
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(element, name);
 
-    private static List<FileNode> ReadFolder(string folder)
+    private static List<FileNode> ReadFolder(string folder, bool atRoot)
     {
         var nodes = new List<FileNode>();
         try
         {
             var dir = new DirectoryInfo(folder);
             // A link to another computer's share is left out: opening it signs in there as the user.
-            foreach (var d in dir.EnumerateDirectories().Where(d => !Hidden.Contains(d.Name) && IsShown(d)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+            foreach (var d in dir.EnumerateDirectories().Where(d => !ExplorerFilter.IsHidden(d.Name, atRoot) && IsShown(d)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
                 nodes.Add(new FileNode(d.FullName, isFolder: true));
-            foreach (var f in dir.EnumerateFiles().Where(f => !Hidden.Contains(f.Name) && IsShown(f)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+            foreach (var f in dir.EnumerateFiles().Where(f => !ExplorerFilter.IsHidden(f.Name, atRoot) && IsShown(f)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
                 nodes.Add(new FileNode(f.FullName, isFolder: false));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -130,7 +124,7 @@ public sealed partial class ProjectExplorer : UserControl
     {
         if (!node.IsFolder || node.IsLoaded) return;
         node.IsLoaded = true;
-        foreach (var child in ReadFolder(node.Path)) node.Children.Add(child);
+        foreach (var child in ReadFolder(node.Path, atRoot: false)) node.Children.Add(child);
         node.HasUnrealizedChildren = false;
     }
 
@@ -168,7 +162,7 @@ public sealed partial class ProjectExplorer : UserControl
     {
         var relative = e.Name ?? "";
         if (!relative.EndsWith(".swift", StringComparison.OrdinalIgnoreCase)) return;
-        if (Hidden.Contains(relative.Split(Path.DirectorySeparatorChar, 2)[0])) return;
+        if (ExplorerFilter.IsHiddenPath(relative)) return;
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_savedTimer == null)
@@ -187,8 +181,7 @@ public sealed partial class ProjectExplorer : UserControl
     private void OnDiskChange(object sender, FileSystemEventArgs e)
     {
         var relative = e.Name ?? "";
-        var first = relative.Split(Path.DirectorySeparatorChar, 2)[0];
-        if (Hidden.Contains(first)) return;
+        if (ExplorerFilter.IsHiddenPath(relative)) return;
         DispatcherQueue.TryEnqueue(() => { _syncTimer.Stop(); _syncTimer.Start(); });
     }
 
@@ -197,12 +190,12 @@ public sealed partial class ProjectExplorer : UserControl
     {
         if (_root == null) return;
         if (!Directory.Exists(_root)) { _root = null; Load(); return; }
-        Sync(_root, Roots);
+        Sync(_root, Roots, atRoot: true);
     }
 
-    private static void Sync(string folder, ObservableCollection<FileNode> items)
+    private static void Sync(string folder, ObservableCollection<FileNode> items, bool atRoot = false)
     {
-        var fresh = ReadFolder(folder);
+        var fresh = ReadFolder(folder, atRoot);
         var keep = new HashSet<string>(fresh.Select(Key), StringComparer.OrdinalIgnoreCase);
         for (var i = items.Count - 1; i >= 0; i--)
             if (!keep.Contains(Key(items[i]))) items.RemoveAt(i);

@@ -14,6 +14,14 @@
     <Compile Include="..\IosDevSetup\Services\Parsing\**\*.cs" Link="App\Parsing\%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- The built-in editor's services too, except the bridge to the WebView2 control. -->
     <Compile Include="..\IosDevSetup\Services\Editor\**\*.cs" Exclude="..\IosDevSetup\Services\Editor\EditorBridge.cs" Link="App\Editor\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Other pure .NET services: the project's files, the settings file, the command line's exit codes,
+         what the explorer leaves out. -->
+    <Compile Include="..\IosDevSetup\Services\ProjectConfig.cs" Link="App\ProjectConfig.cs" />
+    <Compile Include="..\IosDevSetup\Services\AppSettings.cs" Link="App\AppSettings.cs" />
+    <Compile Include="..\IosDevSetup\Services\CommandChannel.cs" Link="App\CommandChannel.cs" />
+    <Compile Include="..\IosDevSetup\Services\ExplorerFilter.cs" Link="App\ExplorerFilter.cs" />
+    <!-- The menus, checked as data. -->
+    <None Include="..\IosDevSetup\MainWindow.xaml" Link="App\MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
