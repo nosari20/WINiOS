@@ -1,0 +1,31 @@
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace IosDevSetup.Tests;
+
+/// <summary>The scripts the app runs in Ubuntu, read as text.</summary>
+public class ScriptTests
+{
+    private static IEnumerable<(string Name, int Line, string Text)> Lines() =>
+        Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "App", "Scripts"), "*.sh")
+            .SelectMany(f => File.ReadAllLines(f).Select((text, i) => (Path.GetFileName(f), i + 1, text)));
+
+    [Fact]
+    public void The_scripts_are_found()
+    {
+        Assert.Contains(Lines(), l => l.Name == "launch-app.sh");
+    }
+
+    [Fact]
+    public void No_script_uses_a_fixed_file_name_in_tmp()
+    {
+        // The scripts run as root and two can run at once (a Run and the device panel): a fixed name
+        // is shared between them, and left behind owned by root. mktemp gives each run its own file.
+        var fixedNames = Lines()
+            .Where(l => !l.Text.TrimStart().StartsWith('#'))
+            .Where(l => Regex.IsMatch(l.Text, @"/tmp/[A-Za-z0-9_.-]"))
+            .Select(l => $"{l.Name}:{l.Line}: {l.Text.Trim()}")
+            .ToList();
+        Assert.True(fixedNames.Count == 0, string.Join("\n", fixedNames));
+    }
+}

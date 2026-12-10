@@ -16,6 +16,8 @@ set -o pipefail
 export USBMUXD_SOCKET_ADDRESS=/var/run/usbmuxd   # the bridge; in WSL it would try Windows' port
 export NO_COLOR=1 TERM=dumb COLUMNS=200
 P=/opt/pymobiledevice3/bin/pymobiledevice3
+err=$(mktemp)   # this run's own file: two runs at once (Run and the device panel) must not share one
+trap 'rm -f "$err"' EXIT
 
 # pymobiledevice3 log lines: drop the timestamp, host and logger name. Always succeeds, so a
 # pipeline's status is the command's (grep -v fails when it prints nothing).
@@ -37,7 +39,7 @@ case "$mode" in launch|stop|console) ;; *) echo "usage: $0 launch|stop|console <
 [ -x "$P" ] || { echo "pymobiledevice3 isn't installed: update the build tools in Setup."; exit 3; }
 
 # xtool signs with a free Apple ID as "XTL-<id>.<bundle ID>": match the exact ID or that suffix.
-apps=$(timeout 60 "$P" apps list 2>/tmp/launch-app.err) || { tidy </tmp/launch-app.err | tail -3; exit 1; }
+apps=$(timeout 60 "$P" apps list 2>"$err") || { tidy <"$err" | tail -3; exit 1; }
 found=$(printf '%s' "$apps" | python3 -c '
 import json, sys
 want = sys.argv[1]
@@ -51,7 +53,7 @@ if [ "$mode" = stop ]; then
   mount_image || exit 1
   # The app and its extensions: every process whose executable is inside the .app folder.
   # (Extensions have no bundle ID in the process list, so matching by bundle ID misses them.)
-  procs=$(timeout 60 "$P" developer dvt proclist --userspace 2>/tmp/launch-app.err) || { tidy </tmp/launch-app.err | tail -3; exit 1; }
+  procs=$(timeout 60 "$P" developer dvt proclist --userspace 2>"$err") || { tidy <"$err" | tail -3; exit 1; }
   pids=$(printf '%s' "$procs" | python3 -c '
 import json, sys
 strip = lambda p: p[len("/private"):] if p.startswith("/private/") else p
@@ -85,7 +87,7 @@ if [ "$mode" = console ]; then
   coproc STREAM { "$P" developer dvt launch --userspace --kill-existing --stream "${envs[@]}" "$launch" 2>&1; }
   stream_pid=$STREAM_PID
   watcher=""
-  trap 'kill $stream_pid $watcher 2>/dev/null' EXIT
+  trap 'kill $stream_pid $watcher 2>/dev/null; rm -f "$err"' EXIT
   pid=""
   watch_exit() {
     # No exit event comes from the stream: look for the process every 3 s (lockdown, no tunnel needed).

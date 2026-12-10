@@ -14,9 +14,10 @@ case "$1" in
       libimobiledevice-utils python3 python3-venv curl ca-certificates gnupg2 libfuse2t64 binutils git unzip \
       libcurl4-openssl-dev libxml2-dev libncurses-dev libz3-dev pkg-config
     echo "== xtool (latest release)"
-    curl -fL --progress-bar "https://github.com/xtool-org/xtool/releases/latest/download/xtool-$(uname -m).AppImage" -o /tmp/xtool
-    install -m 755 /tmp/xtool /usr/local/bin/xtool
-    rm -f /tmp/xtool
+    appimage=$(mktemp)
+    curl -fL --progress-bar "https://github.com/xtool-org/xtool/releases/latest/download/xtool-$(uname -m).AppImage" -o "$appimage"
+    install -m 755 "$appimage" /usr/local/bin/xtool
+    rm -f "$appimage"
     xtool --version
     echo "== pymobiledevice3 (opens apps on the device after install)"
     [ -x /opt/pymobiledevice3/bin/python ] || python3 -m venv /opt/pymobiledevice3
