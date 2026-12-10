@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- Everything in Services\Parsing is pure .NET (no WinUI, no app state), so it is tested here. -->
     <Compile Include="..\IosDevSetup\Services\Parsing\**\*.cs" Link="App\Parsing\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- The built-in editor's services too, except the bridge to the WebView2 control. -->
+    <Compile Include="..\IosDevSetup\Services\Editor\**\*.cs" Exclude="..\IosDevSetup\Services\Editor\EditorBridge.cs" Link="App\Editor\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
