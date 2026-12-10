@@ -65,6 +65,29 @@ public sealed class VsCodeSetupTests : IDisposable
     }
 
     [Fact]
+    public void Tasks_the_user_changed_are_kept_while_they_name_this_copy()
+    {
+        VsCodeSetup.Write(_project, Exe, LinuxExe, _ => { });
+        var changed = File.ReadAllText(TasksFile).Replace("\"tasks\": [", "\"tasks\": [\n    { \"label\": \"mine\", \"type\": \"shell\", \"command\": \"echo\" },");
+        Assert.Contains("mine", changed);
+        File.WriteAllText(TasksFile, changed);
+
+        Assert.False(VsCodeSetup.RefreshTasks(_project, Exe, LinuxExe));
+        Assert.Equal(changed, File.ReadAllText(TasksFile));
+    }
+
+    [Fact]
+    public void Tasks_with_windows_line_endings_are_left_as_they_are()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(TasksFile)!);
+        var crlf = VsCodeSetup.Tasks(Exe, LinuxExe).ReplaceLineEndings("\r\n");
+        File.WriteAllText(TasksFile, crlf);
+
+        Assert.False(VsCodeSetup.RefreshTasks(_project, Exe, LinuxExe));
+        Assert.Equal(crlf, File.ReadAllText(TasksFile));
+    }
+
+    [Fact]
     public void Tasks_the_user_wrote_are_never_touched()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(TasksFile)!);

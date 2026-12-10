@@ -50,7 +50,7 @@ public class ScriptTests
     {
         var script = Install();
         // Every download goes through the function that checks its SHA-256, for both kinds of PC.
-        var downloads = Regex.Matches(script, @"(?m)^\s*curl ").Count;
+        var downloads = Regex.Matches(script, @"(?m)^(?!\s*#).*\bcurl -").Count;
         Assert.Equal(1, downloads);   // the one inside download()
         foreach (var name in new[] { "xtool-x86_64", "xtool-aarch64", "swiftly-x86_64", "swiftly-aarch64" })
             Assert.Matches($@"{name}\) echo [0-9a-f]{{64}};;", script);

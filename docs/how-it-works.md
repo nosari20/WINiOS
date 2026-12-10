@@ -159,10 +159,11 @@ the command palette.
   `DerivedData`, `.bsp` only in the project folder, since a source folder deeper down may have one
   of those names). With "Build when a Swift file is saved", a save starts a build after 700 ms.
   New file, new folder, rename and delete are `Services/FileOps.cs`: nothing is ever replaced (an
-  existing name is refused), a change of case only goes through a temporary name, and delete moves
+  existing name is refused; for a change of case, another item with exactly that name, as a folder
+  inside Ubuntu can hold both), a change of case renames in place, and delete moves
   to the Recycle Bin with `SHFileOperation` (inside Ubuntu, where Windows has none, the dialog says
   it deletes for good). Tabs on the item are closed first and reopened at the new path after a
-  rename; an item with unsaved changes in a tab is left alone.
+  rename (or after a delete that didn't happen); an item with unsaved changes in a tab is left alone.
 - `Services/ProjectConfig.cs` reads and writes what the Project page edits: `xtool.yml`, the
   Info.plist and entitlements it names (`Parsing/Plist.cs` reads and writes XML plists, keeping
   keys it doesn't know), and `Package.swift` (only the `.iOS(...)` platform line is changed;

@@ -26,8 +26,17 @@ sha256_of() {
 
 # download <url> <file> <expected sha256>: the file is kept only if it matches.
 download() {
-  curl -fL --progress-bar "$1" -o "$2"
-  if [ -z "$3" ] || ! echo "$3  $2" | sha256sum -c --quiet - >/dev/null 2>&1; then
+  if [ -z "$3" ]; then
+    rm -f "$2"
+    echo "This app has no tested download for this PC's processor ($(uname -m)): nothing was installed."
+    exit 1
+  fi
+  if ! curl -fL --progress-bar "$1" -o "$2"; then
+    rm -f "$2"
+    echo "Couldn't download $1: nothing was installed. Check the connection and try again."
+    exit 1
+  fi
+  if ! echo "$3  $2" | sha256sum -c --quiet - >/dev/null 2>&1; then
     rm -f "$2"
     echo "The download from $1 doesn't match the file this app was tested with (SHA-256): nothing was installed."
     exit 1

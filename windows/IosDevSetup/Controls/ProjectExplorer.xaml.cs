@@ -373,7 +373,7 @@ public sealed partial class ProjectExplorer : UserControl
                         : $"Move {what} to the Recycle Bin?",
                 forGood ? "Delete for good" : "Move to Recycle Bin"))
             return;
-        if (await ReleaseAsync(node.Path) is null) return;
+        if (await ReleaseAsync(node.Path) is not { } closed) return;
         try
         {
             if (forGood) FileOps.DeleteForGood(node.Path);
@@ -384,6 +384,8 @@ public sealed partial class ProjectExplorer : UserControl
         {
             Problem?.Invoke(this, ($"Couldn't delete {node.Name}", ex.Message));
         }
+        // Not deleted, or not all of it: the tabs on what is still there come back.
+        foreach (var file in closed.Where(File.Exists)) EditorLauncher.InApp?.Invoke(file, 0, 0);
         SyncAll();
     }
 

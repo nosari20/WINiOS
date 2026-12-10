@@ -63,7 +63,7 @@ public static class VsCodeSetup
     /// <summary>
     /// Rewrites the project's tasks.json when this app wrote it for a copy of the app that is elsewhere (the
     /// exe was moved, or the project came from another PC). True when it was rewritten. A tasks.json the
-    /// user wrote, or none, is left alone.
+    /// user wrote, or none, is left alone, and so is one that names this copy, with the user's changes.
     /// </summary>
     public static bool RefreshTasks(string projectFolder, string exe, string? linuxExe)
     {
@@ -72,9 +72,13 @@ public static class VsCodeSetup
         {
             if (!File.Exists(path)) return false;
             var current = File.ReadAllText(path);
-            var wanted = Tasks(exe, linuxExe).ReplaceLineEndings("\n");
-            if (!current.Contains(Marker, StringComparison.Ordinal) || current == wanted) return false;
-            File.WriteAllText(path, wanted);
+            if (!current.Contains(Marker, StringComparison.Ordinal)) return false;
+            // It names this copy: for Windows, and for WSL when it has a part for WSL.
+            var namesThisCopy = current.Contains(Json(exe), StringComparison.Ordinal)
+                && (!current.Contains("\"linux\"", StringComparison.Ordinal)
+                    || linuxExe != null && current.Contains(Json(linuxExe), StringComparison.Ordinal));
+            if (namesThisCopy) return false;
+            File.WriteAllText(path, Tasks(exe, linuxExe).ReplaceLineEndings("\n"));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

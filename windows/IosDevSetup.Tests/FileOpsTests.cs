@@ -12,7 +12,7 @@ public sealed class FileOpsTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    private string[] Names() => Directory.GetFileSystemEntries(_dir).Select(Path.GetFileName).OrderBy(n => n).ToArray()!;
+    private string[] Names() => Directory.GetFileSystemEntries(_dir).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray()!;
 
     [Theory]
     [InlineData("Model.swift")]
@@ -106,6 +106,58 @@ public sealed class FileOpsTests : IDisposable
         Assert.Throws<IOException>(() => FileOps.Rename(a, "B.swift"));
         Assert.Equal("keep me", File.ReadAllText(Path.Combine(_dir, "B.swift")));
         Assert.True(File.Exists(a));
+    }
+
+    // A folder where case matters, as inside Ubuntu (\\wsl.localhost\...). False where Windows can't make one.
+    private bool MakeCaseSensitive()
+    {
+        try
+        {
+            using var fsutil = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                "fsutil.exe", ["file", "setCaseSensitiveInfo", _dir, "enable"])
+            { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
+            fsutil.WaitForExit();
+            return fsutil.ExitCode == 0;
+        }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+    }
+
+    [Fact]
+    public void A_change_of_case_never_replaces_an_item_whose_name_differs_only_in_case()
+    {
+        if (!MakeCaseSensitive()) return;
+        var lower = Path.Combine(_dir, "readme.md");
+        File.WriteAllText(lower, "lower");
+        File.WriteAllText(Path.Combine(_dir, "README.md"), "upper");
+
+        var ex = Assert.Throws<IOException>(() => FileOps.Rename(lower, "README.md"));
+
+        Assert.Contains("already exists", ex.Message);
+        Assert.Equal(["README.md", "readme.md"], Names());
+        Assert.Equal("lower", File.ReadAllText(lower));
+        Assert.Equal("upper", File.ReadAllText(Path.Combine(_dir, "README.md")));
+    }
+
+    [Fact]
+    public void A_change_of_case_renames_where_case_matters_too()
+    {
+        if (!MakeCaseSensitive()) return;
+        FileOps.Rename(FileOps.CreateFolder(_dir, "models"), "Models");
+        FileOps.Rename(FileOps.CreateFile(_dir, "a.swift"), "A.swift");
+
+        Assert.Equal(["A.swift", "Models"], Names());
+    }
+
+    [Theory]
+    [InlineData("sub/B.swift")]
+    [InlineData("..")]
+    [InlineData("CON")]
+    public void A_rename_to_a_name_windows_refuses_does_nothing(string name)
+    {
+        var a = FileOps.CreateFile(_dir, "A.swift");
+
+        Assert.Throws<IOException>(() => FileOps.Rename(a, name));
+        Assert.Equal(["A.swift"], Names());
     }
 
     [Fact]

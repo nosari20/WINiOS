@@ -58,19 +58,18 @@ public static class FileOps
     {
         path = Path.TrimEndingDirectorySeparator(path);
         var folder = Path.GetDirectoryName(path)!;
+        var oldName = Path.GetFileName(path);
+        if (string.Equals(oldName, newName, StringComparison.Ordinal)) return path;
+        if (NameProblem(newName) is { } problem) throw new IOException(problem);
         var target = Path.Combine(folder, newName);
-        if (string.Equals(Path.GetFileName(path), newName, StringComparison.Ordinal)) return path;
-        var isFolder = Directory.Exists(path);
-        if (string.Equals(path, target, StringComparison.OrdinalIgnoreCase))
-        {
-            // Only the case changes: Windows sees the same name, so go through another one.
-            var step = Path.Combine(folder, newName + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp");
-            Move(path, step, isFolder);
-            Move(step, target, isFolder);
-            return target;
-        }
-        if (File.Exists(target) || Directory.Exists(target)) throw new IOException($"{newName} already exists.");
-        Move(path, target, isFolder);
+        // A change of case only: Windows sees the item itself under the new name, so look for another item
+        // with exactly that name (a folder where case matters, inside Ubuntu, can hold both).
+        var taken = string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase)
+            ? Directory.EnumerateFileSystemEntries(folder).Any(e => string.Equals(Path.GetFileName(e), newName, StringComparison.Ordinal))
+            : File.Exists(target) || Directory.Exists(target);
+        if (taken) throw new IOException($"{newName} already exists.");
+        // File.Move and Directory.Move rename a change of case in place.
+        Move(path, target, Directory.Exists(path));
         return target;
     }
 
