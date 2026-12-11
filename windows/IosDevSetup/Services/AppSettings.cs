@@ -17,8 +17,6 @@ public sealed class AppSettings
     public bool LogAllProcesses { get; set; }
     /// <summary>Last Apple ID used to sign in (the password is never stored).</summary>
     public string AppleId { get; set; } = "";
-    /// <summary>The ScreenCast xtool project (ios/ScreenCast), once found or chosen.</summary>
-    public string ScreenCastPath { get; set; } = "";
 
     /// <summary>Projects opened before, newest first.</summary>
     public List<string> RecentProjects { get; set; } = [];

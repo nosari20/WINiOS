@@ -61,10 +61,8 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
 - **Device**: the device menu in the toolbar shows its state and the one action that fixes it
   (Pair, Start service...). The Device view lists the apps you installed (open, close, uninstall),
   takes screenshots and copies crash reports.
-- **Screen**: live view of the device screen over the USB cable, sent by the companion app
-  [ScreenCast](ios/ScreenCast) (installed from the same view).
 - **Device screen** (iOS 27 or later): the Device pane (Ctrl+Shift+D) and the Screen page show the live
-  device and send your mouse and keyboard to it; older systems keep ScreenCast.
+  device over the USB cable and send your mouse and keyboard to it. Nothing to install on the device.
 - **Terminals**: a Terminal tab in the bottom panel (Ctrl+`) with PowerShell and bash (WSL) tabs that start in the project folder; the Terminal menu also opens them in their own window.
 - **Apple ID sign-in** built in, including the two-factor code and team choice. A free Apple ID
   works; the status bar counts down the 7 days before the app needs a new Run.
@@ -161,8 +159,7 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
 - Tests run on Linux in WSL: only code that doesn't need UIKit or SwiftUI can be tested.
 - One device at a time.
 - No SwiftUI previews or Interface Builder (they need macOS).
-- **Screen** with ScreenCast (devices before iOS 27) is view only (no touch or keyboard from the PC) and needs the broadcast started on the
-  device; iOS shows a red indicator while it runs. It can't show DRM-protected video.
+- The **device screen** needs iOS 27 or later and a PC that can decode HEVC video in hardware.
 - What xtool supports is what you can build: Swift packages (SwiftUI or UIKit), no Xcode projects.
 - The Code view is for quick fixes: no code completion, go to definition or refactoring (that needs
   a Swift language server). Use **Open in VS Code** for real editing sessions.
@@ -194,7 +191,7 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
 | Sign-in fails with HTTP 503 | Apple sometimes refuses sign-ins from unofficial tools for a while. Wait a few minutes and try again; update xtool from Setup if it persists. |
 | App installed but doesn't open | Turn on Developer Mode and trust your Apple ID on the device (see *Getting started*). The activity area and the Project view say why it couldn't be opened. |
 | Double-clicking an issue opens Notepad | VS Code wasn't found. Install it, or choose your editor in **Settings > Code editor**. |
-| Install stays at **Installing 86%** or **0%** | iOS won't replace an app opened from the PC, or one whose extension runs (a ScreenCast broadcast). The app closes them before installing; if you installed from a terminal, close the app or stop the broadcast on the device. |
+| Install stays at **Installing 86%** or **0%** | iOS won't replace an app opened from the PC, or one whose extension runs (a screen broadcast, for example). The app closes them before installing; if you installed from a terminal, close the app or stop its broadcast on the device. |
 
 ## Building from source
 
@@ -247,13 +244,12 @@ windows/IosDevSetup/   Windows app (WinUI 3, .NET 10)
   Dialogs/             Apple ID sign-in, new project
   Services/            Build service, workspace, project config, editor launcher, VS Code setup,
                        command line server, status checks, actions, WSL and process helpers,
-                       usbmux bridge and client
+                       usbmux bridge
   Services/Parsing/    Parsers without UI (build issues, test results, device log, crash reports,
                        plists, Package.swift), unit tested
   Scripts/             Helpers run inside WSL (status, install, open/close apps, device tools,
                        usbmux-bridge.py)
 windows/IosDevSetup.Tests/  Unit tests for the parts without UI
-ios/ScreenCast/        Companion iOS app for the Screen page (xtool project, broadcast extension)
 docs/                  How it works
 ```
 

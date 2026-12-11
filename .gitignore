@@ -7,14 +7,6 @@ out/
 *.suo
 TestResults/
 
-# Swift / xtool (ios/)
-.build/
-.swiftpm/
-xtool/
-.bsp/
-*.ipa
-Package.resolved
-
 # OS
 Thumbs.db
 .DS_Store

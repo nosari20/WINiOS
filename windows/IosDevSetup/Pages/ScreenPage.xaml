@@ -8,99 +8,17 @@
     <Grid x:Name="Layout" Padding="32,20,32,24" RowSpacing="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <StackPanel x:Name="Heading" Spacing="4">
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Screen" />
             <TextBlock
-                x:Name="Description"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="Live view of the device screen over the USB cable, sent by the ScreenCast app on the device. View only."
+                Text="Live view and control of the device over the USB cable. Click to tap, drag to swipe, type to type."
                 TextWrapping="Wrap" />
         </StackPanel>
 
-        <Grid x:Name="CastControls" Grid.Row="1" ColumnSpacing="8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Button
-                x:Name="ConnectButton"
-                MinWidth="130"
-                AutomationProperties.Name="Connect to the screen"
-                Click="Connect_Click"
-                Style="{StaticResource AccentButtonStyle}">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon x:Name="ConnectIcon" FontSize="14" Glyph="&#xE768;" />
-                    <TextBlock x:Name="ConnectText" Text="Connect" />
-                </StackPanel>
-            </Button>
-            <Button
-                x:Name="SaveButton"
-                Grid.Column="1"
-                AutomationProperties.Name="Save screenshot"
-                Click="Save_Click"
-                IsEnabled="False">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon FontSize="14" Glyph="&#xE722;" />
-                    <TextBlock Text="Save screenshot" />
-                </StackPanel>
-            </Button>
-            <Button
-                x:Name="InstallButton"
-                Grid.Column="2"
-                AutomationProperties.Name="Install ScreenCast on the device"
-                Click="Install_Click">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon FontSize="14" Glyph="&#xE896;" />
-                    <TextBlock Text="Install ScreenCast" />
-                </StackPanel>
-            </Button>
-            <TextBlock
-                x:Name="StatsText"
-                Grid.Column="3"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource CaptionTextBlockStyle}" />
-        </Grid>
-
-        <InfoBar
-            x:Name="Hint"
-            Grid.Row="2"
-            IsClosable="False"
-            IsOpen="True"
-            Severity="Informational"
-            Title="Not connected"
-            Message="Install ScreenCast on the device once, then click Connect and start the broadcast from ScreenCast on the device." />
-
-        <Border
-            x:Name="CastView"
-            Grid.Row="3"
-            Background="{ThemeResource SolidBackgroundFillColorBaseAltBrush}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            CornerRadius="8">
-            <Grid>
-                <TextBlock
-                    x:Name="Placeholder"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="The device screen appears here." />
-                <Image x:Name="ScreenImage" Margin="8" Stretch="Uniform" />
-            </Grid>
-        </Border>
-
-        <controls:DeviceScreenView
-            x:Name="Remote"
-            Grid.Row="3"
-            Visibility="Collapsed" />
+        <controls:DeviceScreenView x:Name="Remote" Grid.Row="1" />
     </Grid>
 </Page>

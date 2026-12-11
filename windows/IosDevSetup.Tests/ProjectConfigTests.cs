@@ -6,7 +6,7 @@ namespace IosDevSetup.Tests;
 
 public class XtoolConfigTests
 {
-    // Like ios/ScreenCast/xtool.yml: a comment, an extension, keys in xtool's order.
+    // An app with a broadcast extension: a comment, an extension, keys in xtool's order.
     private static readonly string AppWithExtension = Lf("""
         version: 1
         # Change this to an identifier of your own (reverse domain).

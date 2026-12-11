@@ -69,9 +69,6 @@ public sealed partial class DeviceScreenView : UserControl
     /// played, null before either.</summary>
     public static bool? HevcSupported { get; private set; }
 
-    /// <summary>The page found this PC can't decode the stream.</summary>
-    public event Action? HevcUnsupported;
-
     /// <summary>Runs an app command for a shortcut pressed in the picture; true when handled.</summary>
     public Func<string, bool>? RunCommand { get; set; }
 
@@ -324,7 +321,6 @@ public sealed partial class DeviceScreenView : UserControl
             case "unsupported":
                 HevcSupported = false;
                 Update();   // leaves the page and lets the server go
-                HevcUnsupported?.Invoke();
                 break;
             default:
                 Show(text ?? "The picture stopped.", busy: false);

@@ -238,7 +238,6 @@ public sealed partial class MainWindow : Window
             TerminalSessions.Shared.CloseAll();
             // Stop for good first: closing the pop-out shows the page again, which must not start a run.
             ScreenServer.Shared.Shutdown();
-            _screen.StopViewing();
             _screen.SetShown(false);
             _screenWindow?.Close();
             _screen.SetShown(false);

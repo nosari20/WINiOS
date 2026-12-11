@@ -27,6 +27,18 @@ public sealed class AppSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Settings_from_older_versions_with_removed_keys_still_load()
+    {
+        // ScreenCastPath was saved until the ScreenCast app was removed.
+        File.WriteAllText(SettingsFile, """{ "Distro": "Debian", "ScreenCastPath": "C:\\src\\ios\\ScreenCast" }""");
+
+        var loaded = AppSettings.Load(SettingsFile, out var problem);
+
+        Assert.Equal("Debian", loaded.Distro);
+        Assert.Null(problem);
+    }
+
+    [Fact]
     public void Saved_settings_are_read_back()
     {
         new AppSettings { Distro = "Debian" }.Save(SettingsFile);

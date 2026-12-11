@@ -278,32 +278,12 @@ WebView2, for quick fixes; VS Code stays the editor for real sessions.
   external editor. Of WebView2's process failures, only the browser or the page's renderer ending
   closes the editor; WebView2 restarts its GPU and utility processes by itself, and tabs stay.
 
-## Screen
-
-The **Screen** page shows frames from [ScreenCast](../ios/ScreenCast), an iOS app with a ReplayKit
-broadcast upload extension. During a broadcast iOS hands the extension every screen frame; it
-encodes JPEGs and serves them on TCP port 52525, on the device's loopback interface only.
-
-The PC reaches that port the way `iproxy` does: `Services/Usbmux.cs` sends usbmux `ListDevices`
-and then `Connect` (device ID, port) to Apple Mobile Device Service on `127.0.0.1:27015`, and the
-socket then carries the device's TCP stream. This doesn't go through WSL or the bridge.
-`ScreenCastClient.cs` retries every 1.5 s, so it connects as soon as the broadcast starts. The page
-decodes off the UI thread and only shows the newest frame.
-
-```
-ScreenCast extension ──loopback:52525──► usbmux ══ USB ══► Apple Mobile Device Service ──► Screen page
-```
-
-Why a broadcast: iOS gives other apps' screens only to ReplayKit broadcast extensions. macOS's
-QuickTime uses a hidden USB configuration of the device instead, which Apple's Windows driver
-doesn't expose.
-
 ## Device screen
 
 On iOS 27 or later the Code view has a **Device** pane (Ctrl+Shift+D, View > Device, or the toolbar
 button) and the **Screen** page shows the live device screen, which you can touch and type into.
 The Screen page's "Open in its own window" button moves the view to a window of its own. On older
-systems, or when the PC can't decode HEVC in hardware, the Screen page keeps showing ScreenCast.
+systems, or when the PC can't decode HEVC in hardware, both say so instead of a picture.
 
 How it works: `device-tools.sh screen` mounts the developer disk image (as for opening an app) and then
 `exec`s pymobiledevice3's `developer core-device display serve-web` in WSL as root, bound to
