@@ -31,7 +31,9 @@
   let rotation = 0;         // degrees clockwise that turn a native frame upright
   let decoder = null;       // null while waiting for a key frame
   let stamp = 0;
-  let latest = null;        // a copy of the last frame drawn, for redraws and screenshots
+  let pending = null;       // the newest decoded frame, waiting for the next animation frame
+  let drawAsked = false;
+  let latest = null;        // the last frame drawn, kept for redraws and screenshots
   let offline = false;      // the server said the device went silent
 
   const held = core.createKeys();
@@ -268,19 +270,32 @@
     }
   }
 
-  // Drawn as soon as decoded: requestAnimationFrame stops while the view is hidden, decoding doesn't.
+  // Decoded frames wait in a one-frame slot and are drawn in step with the display: drawing straight from the decoder
+  // races the compositor (tear bands during fast swipes). While drawing pauses (window minimized), only the newest
+  // frame is kept.
   function show(frame) {
+    if (pending) pending.close();
+    pending = frame;
+    if (!drawAsked) {
+      drawAsked = true;
+      requestAnimationFrame(drawPending);
+    }
+  }
+
+  function drawPending() {
+    drawAsked = false;
+    const frame = pending;
+    pending = null;
+    if (!frame) return;
     try {
       paint(context, frame);
-      const copy = frame.clone();
-      if (latest) latest.close();
-      latest = copy;
-      if (!offline) setState('playing');
     } catch (error) {
-      // a frame that can't be drawn is skipped
-    } finally {
-      frame.close();
+      frame.close();   // a frame that can't be drawn is skipped
+      return;
     }
+    if (latest) latest.close();
+    latest = frame;
+    if (!offline) setState('playing');
   }
 
   // Upright, and cut to the panel's own pixels (the decoder pads them).
