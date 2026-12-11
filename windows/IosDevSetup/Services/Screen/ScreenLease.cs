@@ -40,16 +40,21 @@ public sealed class ScreenLease(
     /// <summary>Restarts the server (the device changed) if anyone holds it; does nothing otherwise.</summary>
     public void Restart()
     {
-        CancellationTokenSource? old;
-        CancellationTokenSource? start;
+        CancellationTokenSource? old = null;
+        CancellationTokenSource? start = null;
+        bool unheld;
         lock (_gate)
         {
-            if (_holders == 0) { StopNow(); return; }
-            old = _runCts;
-            start = _runCts = new CancellationTokenSource();
+            unheld = _holders == 0;
+            if (!unheld)
+            {
+                old = _runCts;
+                start = _runCts = new CancellationTokenSource();
+            }
         }
+        if (unheld) { StopNow(); return; }
         SafeCancel(old);
-        Start(start);
+        Start(start!);
     }
 
     /// <summary>Stops the server and any pending linger at once, whatever the holder count. The next Acquire starts afresh.</summary>

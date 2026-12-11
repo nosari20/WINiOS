@@ -195,4 +195,36 @@ public class ScreenLeaseTests
         Assert.True(rig.Tokens[1].IsCancellationRequested);
         Assert.False(rig.Lease.Running);
     }
+
+    // The callback hands the lease to another thread and waits for it: if the cancelling thread still held
+    // the lease's lock, that thread would block and the wait would time out.
+    private static bool CancelCallbackCanUseLeaseFromAnotherThread(Action<ScreenLease> act, bool held)
+    {
+        ScreenLease? lease = null;
+        var worked = false;
+        lease = new ScreenLease(
+            token =>
+            {
+                token.Register(() =>
+                {
+                    var t = Task.Run(() => _ = lease!.Holders);
+                    worked = t.Wait(TimeSpan.FromSeconds(5));
+                });
+                return new TaskCompletionSource().Task;
+            },
+            TimeSpan.FromSeconds(15),
+            (_, _) => new TaskCompletionSource().Task);
+        var hold = lease.Acquire();
+        if (!held) hold.Dispose();
+        act(lease);
+        return worked;
+    }
+
+    [Fact]
+    public void Restart_while_unheld_cancels_outside_the_lock()
+        => Assert.True(CancelCallbackCanUseLeaseFromAnotherThread(l => l.Restart(), held: false));
+
+    [Fact]
+    public void StopNow_cancels_outside_the_lock()
+        => Assert.True(CancelCallbackCanUseLeaseFromAnotherThread(l => l.StopNow(), held: true));
 }
