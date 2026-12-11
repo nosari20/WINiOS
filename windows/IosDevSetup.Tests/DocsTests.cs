@@ -71,6 +71,33 @@ public class DocsTests
         Assert.All(GuideShortcutKeys(), key => Assert.Contains(key, defaults));
     }
 
+    public static TheoryData<string> Documents()
+    {
+        var data = new TheoryData<string> { "README.md", "CONTRIBUTING.md" };
+        foreach (var file in Directory.GetFiles(RepoFile("docs"), "*.md"))
+            data.Add("docs/" + Path.GetFileName(file));
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(Documents))]
+    public void Relative_links_in_the_docs_point_to_files(string document)
+    {
+        var path = RepoFile(document);
+        var text = File.ReadAllText(path);
+        // [text](target) and ![alt](target), outside code spans and blocks.
+        var prose = Regex.Replace(Regex.Replace(text, "```.*?```", "", RegexOptions.Singleline), "`[^`\n]*`", "");
+        var broken = new List<string>();
+        foreach (Match m in Regex.Matches(prose, @"\]\(([^)\s]+)\)"))
+        {
+            var target = m.Groups[1].Value;
+            if (target.StartsWith('#') || Regex.IsMatch(target, "^(https?|mailto):")) continue;
+            var file = Path.Combine(Path.GetDirectoryName(path)!, Uri.UnescapeDataString(target.Split('#')[0]));
+            if (!File.Exists(file) && !Directory.Exists(file)) broken.Add(target);
+        }
+        Assert.Empty(broken);
+    }
+
     [Fact]
     public void Cli_doc_has_a_row_for_every_command_and_exit_code()
     {
