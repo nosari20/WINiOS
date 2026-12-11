@@ -169,7 +169,8 @@ public static class CommandServer
                     return;
                 }
                 var task = window.RunAgentCommandAsync(command, line => Send("L", line));
-                if (!command.Wait) { done.TrySetResult(0); await task; return; }
+                // A refusal checked before the command started (bad --managed-config: 2) has already ended the task.
+                if (!command.Wait) { done.TrySetResult(CommandChannel.NoWaitExitCode(task.IsCompletedSuccessfully ? task.Result : null)); await task; return; }
                 done.TrySetResult(await task);
             }
             catch (Exception ex)

@@ -116,6 +116,12 @@ public static class CommandChannel
     /// <param name="ran">The command ran to an end (success or failure) rather than being refused.</param>
     public static int ExitCode(string command, bool ran, bool succeeded) =>
         command == "stop" ? 0 : !ran ? 5 : succeeded ? 0 : 1;
+
+    /// <summary>The exit code with --no-wait: 0 whatever the command's result, except a bad call (2) or busy (4)
+    /// already known when the answer is sent (a check that ran before the command started, such as run's
+    /// --managed-config file).</summary>
+    /// <param name="finished">The command's exit code when it had already ended; null while it runs.</param>
+    public static int NoWaitExitCode(int? finished) => finished is 2 or 4 ? finished.Value : 0;
 }
 
 /// <summary>What iOSDevSetup.exe's arguments ask for.</summary>
