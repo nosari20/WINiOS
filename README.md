@@ -82,6 +82,8 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
 | **Tests**: results per test, with the values behind a failed expectation | **Command palette** (Ctrl+Shift+P): every command, with its shortcut |
 | ![The Environment checklist: WSL, build tools, Apple Mobile Device Support, the Xcode download, the iOS SDK and the Apple ID, each marked done](docs/images/environment.png) | ![The project's Info and permissions tab: orientation checkboxes for iPhone and iPad, permission texts and URL schemes](docs/images/project-settings.png) |
 | **Environment**: the one-time setup as a checklist | **Project settings**: orientations, permissions, URL schemes, without plists |
+| ![The Screen page: the live iPad screen showing an app's welcome sheet, with Home, Lock, screenshot and pop-out buttons above it](docs/images/device-screen.png) | ![The Code view with a source file open and the Terminal tab below: a PowerShell tab and a bash tab, the bash one showing the Swift and xtool versions and the project's xtool.yml](docs/images/terminal.png) |
+| **Device screen**: the live device, driven with your mouse and keyboard | **Terminal** (Ctrl+`): PowerShell and bash (WSL) tabs in the project folder |
 
 ![The Code view after a failed build: two tabs, one with unsaved changes, the line with the error underlined in red, the cursor's line and column in the status bar, and the Issues panel below with the same error](docs/images/quick-edit.png)
 
