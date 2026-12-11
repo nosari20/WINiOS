@@ -18,7 +18,19 @@ public sealed partial class ScreenPage : Page
     public Action<string>? Execute { get; set; }
 
     /// <summary>The page is in a window of its own (View > Screen in a window).</summary>
-    public bool PoppedOut { get; set; }
+    public bool PoppedOut
+    {
+        get => _poppedOut;
+        set
+        {
+            _poppedOut = value;
+            // The window has its own title bar: no heading or description, a tighter margin.
+            Heading.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            Layout.Padding = value ? new Thickness(12, 0, 12, 12) : new Thickness(32, 20, 32, 24);
+        }
+    }
+
+    private bool _poppedOut;
 
     private static AppState State => AppState.Current;
 
