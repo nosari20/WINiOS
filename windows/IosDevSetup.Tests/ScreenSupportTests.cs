@@ -65,4 +65,11 @@ public class ScreenSupportTests
         l.Start();
         l.Stop();
     }
+
+    [Fact]
+    public void Command_quotes_apostrophes()
+    {
+        Assert.Equal("exec bash '/mnt/c/O'\\''x/s.sh' screen 8765 'pw'",
+            ScreenSupport.Command("/mnt/c/O'x/s.sh", 8765, "pw", null));
+    }
 }

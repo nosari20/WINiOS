@@ -56,5 +56,5 @@ public static class ScreenSupport
     }
 
     // Same rule as Wsl.Quote (Wsl isn't compiled into the tests).
-    private static string Quote(string value) => "'" + value.Replace("'", "'\''") + "'";
+    private static string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
 }
