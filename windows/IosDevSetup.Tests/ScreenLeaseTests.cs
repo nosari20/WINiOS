@@ -139,4 +139,60 @@ public class ScreenLeaseTests
         b.Dispose();
         Assert.Equal(0, rig.Lease.Holders);
     }
+
+    [Fact]
+    public void Restart_during_the_linger_stops_it()
+    {
+        var rig = new Rig();
+        rig.Lease.Acquire().Dispose();
+        rig.Lease.Restart();
+        Assert.True(rig.Tokens[0].IsCancellationRequested);
+        Assert.False(rig.Lease.Running);
+        Assert.Single(rig.Tokens);
+        using var again = rig.Lease.Acquire();
+        Assert.Equal(2, rig.Tokens.Count);
+    }
+
+    [Fact]
+    public void StopNow_stops_at_once()
+    {
+        var rig = new Rig();
+        using var hold = rig.Lease.Acquire();
+        rig.Lease.StopNow();
+        Assert.True(rig.Tokens[0].IsCancellationRequested);
+        Assert.False(rig.Lease.Running);
+        Assert.Equal(1, rig.Lease.Holders);
+        using var again = rig.Lease.Acquire();
+        Assert.Equal(2, rig.Tokens.Count);
+        Assert.True(rig.Lease.Running);
+    }
+
+    [Fact]
+    public void StopNow_cancels_a_pending_linger()
+    {
+        var rig = new Rig();
+        rig.Lease.Acquire().Dispose();
+        rig.Lease.StopNow();
+        using var again = rig.Lease.Acquire();
+        rig.Delays[0].SetResult();
+        Assert.False(rig.Tokens[1].IsCancellationRequested);
+        Assert.True(rig.Lease.Running);
+    }
+
+    [Fact]
+    public void A_throwing_cancellation_callback_does_not_break_restart_or_linger()
+    {
+        var rig = new Rig();
+        var hold = rig.Lease.Acquire();
+        rig.Tokens[0].Register(() => throw new InvalidOperationException());
+        rig.Lease.Restart();
+        Assert.Equal(2, rig.Tokens.Count);
+        Assert.True(rig.Lease.Running);
+
+        rig.Tokens[1].Register(() => throw new InvalidOperationException());
+        hold.Dispose();
+        rig.Delays[0].SetResult();
+        Assert.True(rig.Tokens[1].IsCancellationRequested);
+        Assert.False(rig.Lease.Running);
+    }
 }

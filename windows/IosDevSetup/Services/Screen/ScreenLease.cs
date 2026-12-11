@@ -32,7 +32,7 @@ public sealed class ScreenLease(
             _lingerCts = null;
             start = _runCts == null ? _runCts = new CancellationTokenSource() : null;
         }
-        abandoned?.Cancel();
+        SafeCancel(abandoned);
         if (start != null) Start(start);
         return new Hold(this);
     }
@@ -44,12 +44,35 @@ public sealed class ScreenLease(
         CancellationTokenSource? start;
         lock (_gate)
         {
-            if (_holders == 0) return;
+            if (_holders == 0) { StopNow(); return; }
             old = _runCts;
             start = _runCts = new CancellationTokenSource();
         }
-        old?.Cancel();
+        SafeCancel(old);
         Start(start);
+    }
+
+    /// <summary>Stops the server and any pending linger at once, whatever the holder count. The next Acquire starts afresh.</summary>
+    public void StopNow()
+    {
+        CancellationTokenSource? stop;
+        CancellationTokenSource? linger;
+        lock (_gate)
+        {
+            stop = _runCts;
+            linger = _lingerCts;
+            _runCts = null;
+            _lingerCts = null;
+        }
+        SafeCancel(linger);
+        SafeCancel(stop);
+    }
+
+    // Cancel runs registered callbacks synchronously and rethrows theirs; nothing may escape the lease.
+    private static void SafeCancel(CancellationTokenSource? cts)
+    {
+        try { cts?.Cancel(); }
+        catch { }
     }
 
     private void Release()
@@ -81,7 +104,7 @@ public sealed class ScreenLease(
             stop = _runCts;
             _runCts = null;
         }
-        stop?.Cancel();
+        SafeCancel(stop);
     }
 
     private void Start(CancellationTokenSource cts)
