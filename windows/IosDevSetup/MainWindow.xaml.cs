@@ -313,6 +313,7 @@ public sealed partial class MainWindow : Window
     // ------------------------------------------------------------------ layout
     private void SetUpLayout()
     {
+        DevicePane.CanPopOut = true;
         DevicePane.RunCommand = c => { _ = RunCommandAsync(c); return true; };
         DevicePane.Keys = _keys.ForScreen();
         _screen.RemoteKeys = _keys.ForScreen();
@@ -1572,11 +1573,16 @@ public sealed partial class MainWindow : Window
             _screen.SetShown(false);
             window.Content = null;
             _screenWindow = null;
+            _screen.RemoteCanPopOut = true;
             if (_view == "screen") PageHost.Content = _screen;
             _screen.SetShown(_view == "screen");
         };
         _screenWindow = window;
         _screen.PoppedOut = true;
+        _screen.RemoteCanPopOut = false;
+        Settings.DeviceVisible = false;     // the device isn't shown twice; closing the window doesn't bring the pane back
+        Settings.Save();
+        ApplyDevice();
         window.Activate();
         if (_view == "screen") PageHost.Content = ScreenElsewhere();
         _screen.SetShown(true);

@@ -17,6 +17,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Button
@@ -54,9 +55,21 @@
                 ToolTipService.ToolTip="Save a screenshot in Pictures\iOS Dev Setup">
                 <FontIcon FontSize="14" Glyph="&#xE722;" />
             </Button>
+            <Button
+                x:Name="PopOutButton"
+                Grid.Column="3"
+                AllowFocusOnInteraction="False"
+                AutomationProperties.Name="Open in its own window"
+                Click="PopOut_Click"
+                IsTabStop="True"
+                Style="{StaticResource ConsoleBarButton}"
+                ToolTipService.ToolTip="Open in its own window"
+                Visibility="Collapsed">
+                <FontIcon FontSize="14" Glyph="&#xE8A7;" />
+            </Button>
             <Border
                 x:Name="KeyboardBadge"
-                Grid.Column="3"
+                Grid.Column="4"
                 Margin="4,0"
                 Padding="6,1,6,2"
                 VerticalAlignment="Center"
@@ -73,7 +86,7 @@
             </Border>
             <TextBlock
                 x:Name="StatusText"
-                Grid.Column="4"
+                Grid.Column="5"
                 Margin="4,0"
                 VerticalAlignment="Center"
                 AutomationProperties.LiveSetting="Polite"

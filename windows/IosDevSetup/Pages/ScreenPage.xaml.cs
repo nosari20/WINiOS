@@ -39,6 +39,7 @@ public sealed partial class ScreenPage : Page
         ScreenImage.Source = _source;
         _statsTimer.Tick += (_, _) => UpdateStats();
 
+        Remote.CanPopOut = true;
         Remote.RunCommand = c => { Execute?.Invoke(c); return true; };
         Remote.HevcUnsupported += UpdateMode;
         State.StatusChanged += (_, _) => UpdateMode();
@@ -48,6 +49,9 @@ public sealed partial class ScreenPage : Page
 
     /// <summary>The app's shortcuts for the live control (the host's <c>Keybindings.ForScreen()</c>).</summary>
     public IReadOnlyList<(DomChord Chord, string Command)> RemoteKeys { set => Remote.Keys = value; }
+
+    /// <summary>True while the page is in the main window (the live control offers "Open in its own window"), false in the pop-out.</summary>
+    public bool RemoteCanPopOut { set => Remote.CanPopOut = value; }
 
     private bool _hostShown;     // the host shows this page (in the main window or the pop-out)
     private bool _remote;     // the live control replaces the ScreenCast viewer

@@ -75,6 +75,13 @@ public sealed partial class DeviceScreenView : UserControl
     /// <summary>Runs an app command for a shortcut pressed in the picture; true when handled.</summary>
     public Func<string, bool>? RunCommand { get; set; }
 
+    /// <summary>Shows the "Open in its own window" button, which runs <c>screen-window</c>. Off by default.</summary>
+    public bool CanPopOut
+    {
+        get => PopOutButton.Visibility == Visibility.Visible;
+        set => PopOutButton.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     /// <summary>The app's shortcuts (the host's <c>Keybindings.ForScreen()</c>): pressed in the picture, they run
     /// the app command instead of reaching the device. A change applies at the next page load.</summary>
     public IReadOnlyList<(DomChord Chord, string Command)> Keys { get; set; } = [];
@@ -347,6 +354,8 @@ public sealed partial class DeviceScreenView : UserControl
     private void Lock_Click(object sender, RoutedEventArgs e) => Post(ScreenProtocol.Button("lock"));
 
     private void Shot_Click(object sender, RoutedEventArgs e) => Post(ScreenProtocol.Screenshot());
+
+    private void PopOut_Click(object sender, RoutedEventArgs e) => RunCommand?.Invoke("screen-window");
 
     private void Post(string json)
     {
