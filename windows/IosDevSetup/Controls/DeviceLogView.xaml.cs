@@ -40,6 +40,10 @@ public sealed partial class DeviceLogView : UserControl
     /// <summary>Raised on the UI thread when streaming starts or stops.</summary>
     public event EventHandler? RunningChanged;
 
+    /// <summary>Raised on the UI thread when the view is stopped (Stop): the window drops the command line's launch
+    /// hold too, so the stream stops unless a following log command holds it.</summary>
+    public event EventHandler? Stopped;
+
     /// <summary>The view is started (it holds the stream).</summary>
     public bool IsRunning => _hold != null;
 
@@ -330,8 +334,10 @@ public sealed partial class DeviceLogView : UserControl
     public void Stop()
     {
         if (_hold == null) return;
-        _hold.Dispose();
+        var hold = _hold;
         _hold = null;
+        Stopped?.Invoke(this, EventArgs.Empty);   // the launch hold first: one restart less if it read another app
+        hold.Dispose();
         UpdateState();
         RunningChanged?.Invoke(this, EventArgs.Empty);
     }

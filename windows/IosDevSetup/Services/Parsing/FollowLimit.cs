@@ -100,7 +100,9 @@ public sealed class FollowLimit(TimeSpan? forDuration, string? until, TimeSpan d
 /// One command's follow of the console: prints each app line until the first end, which it keeps (a line holding
 /// the text, the time, the client gone, or what the console reports through <see cref="End"/>). Any thread.
 /// </summary>
-public sealed class ConsoleFollower(FollowLimit limit, Action<string> report)
+/// <param name="beforeTimeUp">Called when the time is up, just before the follow ends, while lines still print (log
+/// prints the entry it held back); not when the client is gone or the follow ended otherwise.</param>
+public sealed class ConsoleFollower(FollowLimit limit, Action<string> report, Action? beforeTimeUp = null)
 {
     private readonly object _gate = new();
     private readonly TaskCompletionSource<(FollowEnd End, string? Detail)> _ended =
@@ -142,7 +144,11 @@ public sealed class ConsoleFollower(FollowLimit limit, Action<string> report)
         using (clientGone.Register(() => End(FollowEnd.Detached)))
         {
             var timeUp = Task.Delay(limit.Deadline, timer.Token);
-            if (await Task.WhenAny(_ended.Task, timeUp) == timeUp && timeUp.IsCompletedSuccessfully) End(FollowEnd.TimeUp);
+            if (await Task.WhenAny(_ended.Task, timeUp) == timeUp && timeUp.IsCompletedSuccessfully)
+            {
+                if (!IsDone) beforeTimeUp?.Invoke();
+                End(FollowEnd.TimeUp);
+            }
             timer.Cancel();
         }
         return await _ended.Task;

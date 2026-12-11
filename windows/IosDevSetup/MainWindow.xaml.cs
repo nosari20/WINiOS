@@ -157,6 +157,7 @@ public sealed partial class MainWindow : Window
             return open.Select(d => d.Path).ToList();
         };
         IssuesPanel.CountsChanged += (_, _) => UpdateIssueCounts();
+        DeviceLog.Stopped += (_, _) => DropLaunchLogHold();
         DeviceLog.RunningChanged += (_, _) => { LogTab.Text = DeviceLog.IsRunning ? "Device log ●" : "Device log"; UpdateAppStatus(); };
         AppConsole.RunningChanged += (_, _) => { ConsoleTab.Text = AppConsole.IsRunning ? "Console ●" : "Console"; UpdateAppStatus(); };
         AppConsole.AppQuitReport = product => { Build.AppEnded(); return ShowAppQuitAsync(product); };
@@ -1297,7 +1298,9 @@ public sealed partial class MainWindow : Window
             foreach (var line in entry.Split('\n')) report(line);
         }
 
-        if (LogFormat.Follow(request, stream.Running) is not { } limit)
+        // A stream reading another app (or one app, for --all-processes) counts as not running: this command holds
+        // it for its own request and follows, as when none ran.
+        if (LogFormat.Follow(request, LogFormat.Covers(stream.Running, stream.App, all ? null : app)) is not { } limit)
         {
             foreach (var entry in stream.Buffer.Snapshot(filter)) Print(LogFormat.Line(entry));
             report(LogFormat.Result(count));
@@ -1307,8 +1310,10 @@ public sealed partial class MainWindow : Window
         // New entries go through the follower (it ends at --until's text, the time, or the client gone); those in
         // the buffer are printed first, and the tail drops them when the stream reports them too.
         const int QuietMs = 250;
-        var follower = new ConsoleFollower(limit, Print);
+        ConsoleFollower follower = null!;
         var tail = new LogTail(filter, entry => follower.OnLine(LogFormat.Line(entry)));
+        // When the time is up, the entry held back for its continuation lines is printed first.
+        follower = new ConsoleFollower(limit, Print, beforeTimeUp: tail.FlushAll);
         void OnEntry(LogEntry entry) => tail.OnEntry(entry, Environment.TickCount64);
         stream.Entry += OnEntry;
         IDisposable? hold = null;
@@ -1365,17 +1370,31 @@ public sealed partial class MainWindow : Window
     }
 
     // The device log stream held for the latest command-line run or launch, so what the app logs is in the buffer
-    // for log. One at a time: the next launch's hold replaces it.
+    // for log. One at a time: the next launch's hold replaces it; Stop in the Device log tab drops it.
     private IDisposable? _launchLogHold;
 
-    /// <summary>A command-line run or launch opened the app: hold the log stream for it (its product name), and
-    /// release the previous launch's hold once the new one is taken (the stream doesn't stop in between).</summary>
-    private void HoldLogForLaunch()
+    /// <summary>A command-line run or launch is about to start: hold the log stream for the project's app (its
+    /// product name) before it builds or launches, so the app's first lines are caught, and release the previous
+    /// launch's hold once the new one is taken (the stream doesn't stop in between). The hold stays whatever the
+    /// launch's result, until the next command-line launch or Stop in the tab. False when it wasn't taken (no
+    /// device ready, no product name): then it is taken once the app is open.</summary>
+    private bool HoldLogForLaunch()
     {
-        if (State.Status?.ProductName is not { Length: > 0 } product) return;
+        if (State.Status?.DeviceReady != true) return false;
+        if (((Ws.IsOpen ? ProjectFiles.ReadProductName(Ws.Path) : null) ?? State.Status?.ProductName) is not { Length: > 0 } product)
+            return false;
         var previous = _launchLogHold;
         _launchLogHold = DeviceLogStream.Shared.Hold(product);
         previous?.Dispose();
+        return true;
+    }
+
+    /// <summary>Stop in the Device log tab: the user's Stop wins over the command-line launch's hold (a following
+    /// log command keeps its own).</summary>
+    private void DropLaunchLogHold()
+    {
+        _launchLogHold?.Dispose();
+        _launchLogHold = null;
     }
 
     /// <summary>A toolbar command from the command line: its output as it comes, then its result line.</summary>
@@ -1393,9 +1412,10 @@ public sealed partial class MainWindow : Window
         {
             var finishes = Build.Finishes;
             var opens = Build.AppOpens;
+            var heldLog = command is "run" or "open-app" && HoldLogForLaunch();
             // Notices (why it didn't run) come back as output lines; no dialog waits for an answer.
             await RunFromCommandLineAsync(command, OnLine, launchOptions, follow);
-            if (Build.AppOpens != opens) HoldLogForLaunch();
+            if (!heldLog && Build.AppOpens != opens) HoldLogForLaunch();
             var ran = Build.Finishes != finishes;
             // stop fails only when closing the app fails (cancelling a command is a success).
             var exitRan = command == "stop" ? ran && Build.CommandId == "close-app" : ran;

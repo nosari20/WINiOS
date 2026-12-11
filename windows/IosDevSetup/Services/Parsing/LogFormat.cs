@@ -94,7 +94,8 @@ public static class LogFormat
     }
 
     /// <summary>How long log follows new entries: --for and --until as given; without them, <see cref="DefaultFollow"/>
-    /// when the stream wasn't running (log starts it), else not at all (null: print the buffer and end).</summary>
+    /// when no stream ran for the request (log starts or widens it, see <see cref="Covers"/>), else not at all
+    /// (null: print the buffer and end).</summary>
     public static FollowLimit? Follow(AgentRequest request, bool streamRunning)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -102,6 +103,12 @@ public static class LogFormat
         var until = request.Value(FollowLimit.UntilOption);
         return forDuration == null && until == null && streamRunning ? null : new FollowLimit(forDuration, until, DefaultFollow);
     }
+
+    /// <summary>The running stream reads what a log command asks for: all processes, or an app whose processes
+    /// it streams (<paramref name="requestApp"/> starts with the stream's app; null: all processes). A stream that
+    /// doesn't counts as not running: the command holds it for its own app and follows.</summary>
+    public static bool Covers(bool streamRunning, string? streamApp, string? requestApp) =>
+        streamRunning && (streamApp == null || (requestApp != null && requestApp.StartsWith(streamApp, StringComparison.Ordinal)));
 
     /// <summary>log's result line.</summary>
     public static string Result(int count) => $"{count} log lines.";

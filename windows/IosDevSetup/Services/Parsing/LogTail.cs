@@ -48,6 +48,17 @@ public sealed class LogTail(LogFilter filter, Action<LogEntry> print)
         }
     }
 
+    /// <summary>Prints the held-back entry now (the follow is ending).</summary>
+    public void FlushAll()
+    {
+        lock (_gate)
+        {
+            if (_pending == null) return;
+            Print(_pending);
+            _pending = null;
+        }
+    }
+
     // Under the lock.
     private void Accept(LogEntry entry, long now)
     {

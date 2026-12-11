@@ -205,7 +205,9 @@ iOSDevSetup.exe log [--level debug|info|notice|error|fault] [--all-processes] [-
 Prints what the app logged with `Logger`, `os_log` or `NSLog` (its `print()` output is the
 console's: `--console`). The device keeps no history: the window keeps the entries in a buffer
 while its log stream runs, and every command-line `run` and `launch` starts the stream for the
-app once it is open. `log` prints the entries of that buffer, oldest first, one per line:
+app before it launches, so its first lines are kept. The stream stays on after the launch, whether
+it succeeded or not, until the next command-line `run` or `launch`, or Stop in the window's Device
+log tab. `log` prints the entries of that buffer, oldest first, one per line:
 
 ```
 HH:mm:ss.fff LEVEL Process[pid] Subsystem: message
@@ -221,8 +223,9 @@ spaces. The last line is the result, `<n> log lines.`, and the exit code is 0 (e
   code 2: `Run log in a project folder, give --project, or use --all-processes.`).
 - `--level`: that level and the ones above it; default `info` (debug entries are hidden, as in the
   window). `--grep`: only entries whose message, process or subsystem holds the text, in any case.
-- Without `--for` and `--until` it prints the buffer and ends. When no stream was running, it
-  starts one and follows for 10 s (there is nothing to print yet). With `--for` or `--until` it
+- Without `--for` and `--until` it prints the buffer and ends. When no stream was running for
+  this request (none, or one reading another app, or one app for `--all-processes`), it holds
+  the stream for its own request and follows for 10 s. With `--for` or `--until` it
   then prints new entries as they come, until the time passes or a new entry holds the `--until`
   text (case-sensitive; at most 60 minutes with `--until` alone). Not with `--no-wait`.
 - The window has one stream, for the Device log tab, a following `log` and the latest command-line

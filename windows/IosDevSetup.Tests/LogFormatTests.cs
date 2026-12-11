@@ -187,4 +187,73 @@ public class LogFormatTests
         tail.OnEntry(Added(buffer, "A", "last"), now: 0);
         Assert.Equal(["later"], shown);
     }
+    // ----- fix round 1 -----
+
+    [Fact]
+    public void A_running_stream_covers_a_request_only_when_it_reads_that_app()
+    {
+        Assert.False(LogFormat.Covers(streamRunning: false, streamApp: null, requestApp: "MyApp"));
+        Assert.True(LogFormat.Covers(true, null, "MyApp"));          // all processes covers any app
+        Assert.True(LogFormat.Covers(true, null, null));
+        Assert.True(LogFormat.Covers(true, "MyApp", "MyApp"));
+        Assert.True(LogFormat.Covers(true, "MyApp", "MyAppWidget")); // the stream reads MyApp's extensions too
+        Assert.False(LogFormat.Covers(true, "OtherApp", "MyApp"));   // another project's app
+        Assert.False(LogFormat.Covers(true, "MyApp", null));         // --all-processes needs every process
+    }
+
+    [Fact]
+    public void A_stream_for_another_app_counts_as_not_running_for_the_follow()
+    {
+        var covered = LogFormat.Covers(true, "OtherApp", "MyApp");
+        Assert.Equal(LogFormat.DefaultFollow, LogFormat.Follow(Request(), covered)!.Deadline);
+    }
+
+    [Fact]
+    public void Releasing_the_launch_hold_keeps_a_following_command_holding()
+    {
+        var holds = new LogHolds();
+        var follow = holds.Add("MyApp");
+        var launch = holds.Add("MyApp");
+        holds.Remove(launch);   // the tab's Stop drops the launch hold
+        Assert.True(holds.Held);
+        Assert.Equal("MyApp", holds.Filter);
+        holds.Remove(follow);
+        Assert.False(holds.Held);
+    }
+
+    [Fact]
+    public void Tail_flush_all_prints_the_held_back_entry_once()
+    {
+        var buffer = new LogBuffer();
+        var shown = new List<string>();
+        var tail = new LogTail(LogFormat.Filter(null, null, null, true), e => shown.Add(e.Message));
+        tail.Start(0);
+        tail.OnEntry(Added(buffer, "A", "last"), now: 0);
+        Assert.Empty(shown);
+        tail.FlushAll();
+        tail.FlushAll();
+        Assert.Equal(["last"], shown);
+    }
+
+    [Fact]
+    public async Task The_follower_flushes_before_time_is_up_but_not_when_the_client_is_gone()
+    {
+        var lines = new List<string>();
+        ConsoleFollower? follower = null;
+        follower = new ConsoleFollower(new FollowLimit(TimeSpan.FromMilliseconds(20), null, LogFormat.DefaultFollow), lines.Add,
+            beforeTimeUp: () => follower!.OnLine("held back"));
+        var (end, _) = await follower.WaitAsync(CancellationToken.None);
+        Assert.Equal(FollowEnd.TimeUp, end);
+        Assert.Equal(["held back"], lines);
+
+        var gone = new List<string>();
+        using var cts = new CancellationTokenSource();
+        ConsoleFollower? second = null;
+        second = new ConsoleFollower(new FollowLimit(TimeSpan.FromSeconds(30), null, LogFormat.DefaultFollow), gone.Add,
+            beforeTimeUp: () => second!.OnLine("held back"));
+        var wait = second.WaitAsync(cts.Token);
+        cts.Cancel();
+        Assert.Equal(FollowEnd.Detached, (await wait).End);
+        Assert.Empty(gone);
+    }
 }
