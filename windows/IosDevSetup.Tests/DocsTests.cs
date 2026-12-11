@@ -41,6 +41,36 @@ public class DocsTests
         Assert.All(lines, line => Assert.True(line.Length <= 100, $"{line.Length} characters: {line}"));
     }
 
+    /// <summary>The keys in the first column of the user guide's "Keyboard shortcuts" table.</summary>
+    private static List<string> GuideShortcutKeys()
+    {
+        var lines = File.ReadAllLines(RepoFile("docs/user-guide.md"));
+        var start = Array.FindIndex(lines, l => l.StartsWith("## Keyboard shortcuts", StringComparison.Ordinal));
+        Assert.True(start >= 0, "The guide has no \"## Keyboard shortcuts\" section.");
+        var keys = new List<string>();
+        foreach (var line in lines.Skip(start + 1).TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal)))
+            if (line.StartsWith('|') && line.Split('|') is { Length: > 2 } cells)
+                // `F5`, or `` Ctrl+` `` for a key that is itself a backtick.
+                foreach (Match m in Regex.Matches(cells[1], "``\\s(.+?)\\s``|`([^`]+)`"))
+                    keys.Add(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);
+        return keys;
+    }
+
+    [Fact]
+    public void Guide_lists_every_built_in_shortcut()
+    {
+        var keys = GuideShortcutKeys();
+        foreach (var (key, _) in Keybindings.Defaults)
+            Assert.Contains(key, keys);
+    }
+
+    [Fact]
+    public void Guide_lists_no_shortcut_that_isnt_built_in()
+    {
+        var defaults = Keybindings.Defaults.Select(d => d.Key).ToHashSet();
+        Assert.All(GuideShortcutKeys(), key => Assert.Contains(key, defaults));
+    }
+
     [Fact]
     public void Cli_doc_has_a_row_for_every_command_and_exit_code()
     {
