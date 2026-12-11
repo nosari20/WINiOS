@@ -67,6 +67,21 @@ public readonly record struct KeyChord(int Key, KeyMods Mods)
     public DomChord ToDom() =>
         new(Key, Mods.HasFlag(KeyMods.Ctrl), Mods.HasFlag(KeyMods.Shift), Mods.HasFlag(KeyMods.Alt));
 
+    /// <summary>Whether the app keeps this key while a terminal has the focus (rule A): F-keys with any
+    /// modifiers, every Ctrl+Shift and Alt+Shift chord, Ctrl+Tab, Ctrl+J, Ctrl+`, Ctrl+top-row digit, Ctrl+, and
+    /// Ctrl+. Everything else goes to the shell, Ctrl+Alt (AltGr) keys included.</summary>
+    public static bool StaysWithAppInTerminal(KeyChord key)
+    {
+        if (key.Key is >= 0x70 and <= 0x87) return true;
+        var ctrl = key.Mods.HasFlag(KeyMods.Ctrl);
+        var alt = key.Mods.HasFlag(KeyMods.Alt);
+        var shift = key.Mods.HasFlag(KeyMods.Shift);
+        if (ctrl && alt) return false;
+        if (shift) return ctrl || alt;
+        if (!ctrl) return false;
+        return key.Key is 0x09 or 'J' or 0xC0 or 0xBC or 0xBE or (>= '0' and <= '9');
+    }
+
     public override string ToString()
     {
         var text = new StringBuilder();
@@ -98,7 +113,7 @@ public sealed class Keybindings
         ("F8", "next-issue"), ("Shift+F8", "prev-issue"),
         ("Ctrl+Shift+N", "new-project"), ("Ctrl+O", "open-folder"), ("Ctrl+Shift+O", "editor"),
         ("Ctrl+Shift+P", "palette"), ("F1", "palette"),
-        ("Ctrl+Shift+E", "toggle-explorer"), ("Ctrl+J", "toggle-panel"), ("Ctrl+Shift+D", "toggle-device"),
+        ("Ctrl+Shift+E", "toggle-explorer"), ("Ctrl+J", "toggle-panel"), ("Ctrl+`", "toggle-terminal"), ("Ctrl+Shift+D", "toggle-device"),
         ("Ctrl+Shift+U", "show-output"), ("Ctrl+Shift+M", "show-issues"), ("Ctrl+Shift+Y", "show-log"),
         ("Ctrl+Shift+C", "show-console"),
         ("Ctrl+,", "view:settings"),
@@ -163,6 +178,14 @@ public sealed class Keybindings
     /// them, the user's included, <c>save</c> too (the page has no editor behaviour of its own).</summary>
     public IReadOnlyList<(DomChord Chord, string Command)> ForScreen() =>
         Bindings.Select(b => (b.Key.ToDom(), b.Command)).ToList();
+
+    /// <summary>The shortcuts the terminal page passes on to the app while it has the keyboard focus: the
+    /// bindings, the user's included, whose key stays with the app (<see cref="KeyChord.StaysWithAppInTerminal"/>);
+    /// every other key belongs to the shell.</summary>
+    public IReadOnlyList<(DomChord Chord, string Command)> ForTerminal() =>
+        Bindings.Where(b => KeyChord.StaysWithAppInTerminal(b.Key))
+            .Select(b => (b.Key.ToDom(), b.Command))
+            .ToList();
 
     /// <summary>The first shortcut of a command, for menus and the palette.</summary>
     public string? ShortcutFor(string command) =>
