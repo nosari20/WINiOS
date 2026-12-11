@@ -4,5 +4,7 @@ namespace IosDevSetup.Services;
 /// first, and a project folder holding its own wsl.exe would win (CWE-427).</summary>
 public static class SystemPrograms
 {
+    public static string Cmd { get; } = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+
     public static string WslExe { get; } = Path.Combine(Environment.SystemDirectory, "wsl.exe");
 }

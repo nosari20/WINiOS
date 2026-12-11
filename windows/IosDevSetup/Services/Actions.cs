@@ -15,8 +15,8 @@ public static class Actions
     public static void InstallWsl(Action<string> log)
     {
         log("> wsl --install -d " + Distro + "   (new window; restart Windows if asked)");
-        var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe",
-            $"/c wsl --install -d {Distro} & echo. & pause") { UseShellExecute = true };
+        var psi = new System.Diagnostics.ProcessStartInfo(SystemPrograms.Cmd,
+            $"/c \"\"{SystemPrograms.WslExe}\" --install -d {Distro} & echo. & pause\"") { UseShellExecute = true };
         System.Diagnostics.Process.Start(psi);
     }
 
