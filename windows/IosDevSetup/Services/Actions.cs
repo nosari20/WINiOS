@@ -200,8 +200,8 @@ public static class Actions
 
     /// <summary>
     /// The managed app configuration of the project (Project settings > Run) as a launch argument, read from its
-    /// file now; null when none is set or it is switched off. Throws <see cref="FormatException"/> naming the file
-    /// and why it can't be passed (missing, unreadable, not a plist with a dictionary at the top, too long).
+    /// file now; null when none is set or it is switched off. Throws <see cref="ManagedConfigException"/> naming the
+    /// file and why it can't be passed (missing, unreadable, not a plist with a dictionary at the top, too long).
     /// </summary>
     public static string? ManagedConfigArgument(string projectPath)
     {
@@ -215,12 +215,12 @@ public static class Actions
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            throw new FormatException($"The managed configuration file {path} doesn't exist.", ex);
+            throw new ManagedConfigException(path, "it doesn't exist.", ex);
         }
         catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException
                                        or ArgumentException or NotSupportedException)
         {
-            throw new FormatException($"The managed configuration file {path} can't be used: {ex.Message}", ex);
+            throw new ManagedConfigException(path, ex.Message, ex);
         }
     }
 
@@ -462,4 +462,12 @@ public static class Actions
         log($"> xtool {arguments}");
         return Wsl.RunAsync(Distro, "exec xtool " + arguments, log, projectPath ?? Settings.ProjectPath, cancellationToken: ct);
     }
+}
+
+/// <summary>The managed app configuration file (Project settings > Run) can't be passed to the app.</summary>
+public sealed class ManagedConfigException(string path, string reason, Exception? inner)
+    : FormatException($"The managed configuration file {path} can't be used: {reason}", inner)
+{
+    public string FilePath { get; } = path;
+    public string Reason { get; } = reason;
 }

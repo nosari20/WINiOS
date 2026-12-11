@@ -399,6 +399,47 @@
                             MinHeight="80"
                             TextChanged="Field_Changed"
                             TextWrapping="Wrap" />
+                        <StackPanel Spacing="4">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Name="ManagedConfigBox"
+                                    Header="Managed app configuration (MDM)"
+                                    PlaceholderText="Config\ManagedAppConfig.plist"
+                                    TextChanged="ManagedConfig_Changed" />
+                                <Button
+                                    Grid.Column="1"
+                                    Margin="0,28,0,0"
+                                    VerticalAlignment="Top"
+                                    AutomationProperties.Name="Choose the managed app configuration file"
+                                    Click="ChooseManagedConfig_Click"
+                                    Content="Choose..." />
+                            </Grid>
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="An XML plist like the one you give your MDM, read again each time the app is opened from here. The app gets it in UserDefaults.standard.dictionary(forKey: &quot;com.apple.configuration.managed&quot;), with the same types as from an MDM."
+                                TextWrapping="Wrap" />
+                            <ToggleSwitch
+                                x:Name="ManagedConfigSwitch"
+                                AutomationProperties.Name="Pass the managed app configuration"
+                                OffContent="Not passed"
+                                OnContent="Passed to the app"
+                                Toggled="ManagedConfig_Changed" />
+                            <TextBlock
+                                x:Name="ManagedConfigStatus"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="ManagedConfigError"
+                                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                TextWrapping="Wrap"
+                                Visibility="Collapsed" />
+                        </StackPanel>
                         <TextBox
                             x:Name="PreBuildBox"
                             AcceptsReturn="True"

@@ -167,6 +167,9 @@ public sealed partial class ProjectPage : Page
         var prefs = Settings.For(Ws.Path);
         ArgsBox.Text = prefs.LaunchArguments;
         EnvBox.Text = prefs.LaunchEnvironment;
+        ManagedConfigBox.Text = prefs.ManagedConfigPath;
+        ManagedConfigSwitch.IsOn = prefs.ManagedConfigOn;
+        UpdateManagedConfigStatus();
         PreBuildBox.Text = prefs.PreBuild;
         PostBuildBox.Text = prefs.PostBuild;
         SetDirty(false);
@@ -368,6 +371,59 @@ public sealed partial class ProjectPage : Page
         IconBox.Text = relative.Replace('\\', '/');
     }
 
+    // ------------------------------------------------------------------ managed app configuration
+    private async void ChooseManagedConfig_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Ws.IsOpen || await Ui.PickFileAsync(".plist") is not { } file) return;
+        ManagedConfigBox.Text = ManagedConfig.StoredPath(Ws.Path, file);
+    }
+
+    private void ManagedConfig_Changed(object sender, object e)
+    {
+        Field_Changed(sender, e);
+        UpdateManagedConfigStatus();
+    }
+
+    /// <summary>Says what the file gives the app (its top keys) or why it can't be passed, as Run would read it now.</summary>
+    private void UpdateManagedConfigStatus()
+    {
+        var stored = ManagedConfigBox.Text.Trim();
+        string? problem = null;
+        string status;
+        if (!Ws.IsOpen || stored.Length == 0)
+            status = "No file: the app gets no managed configuration from here.";
+        else
+        {
+            var path = stored;
+            status = "";
+            try
+            {
+                path = ManagedConfig.ResolvePath(Ws.Path, stored);
+                var xml = File.ReadAllText(path);
+                ManagedConfig.Argument(xml);   // what Run checks: a plist with a dictionary at the top, not too long
+                var keys = ManagedConfig.TopKeys(xml);
+                var listed = keys.Count == 1 ? "1 key" : $"{keys.Count} keys";
+                if (keys.Count > 0) listed += ": " + string.Join(", ", keys);
+                status = ManagedConfigSwitch.IsOn
+                    ? $"Passed when the app is opened from here ({listed})."
+                    : $"Not passed while switched off ({listed}).";
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                problem = $"{path} doesn't exist.";
+            }
+            catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException
+                                           or ArgumentException or NotSupportedException)
+            {
+                problem = ex.Message;
+            }
+        }
+        ManagedConfigStatus.Text = status;
+        ManagedConfigStatus.Visibility = problem == null ? Visibility.Visible : Visibility.Collapsed;
+        ManagedConfigError.Text = ScreenshotMode.Text(problem ?? "");
+        ManagedConfigError.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void MinIos_Changed(object sender, SelectionChangedEventArgs e) => Field_Changed(sender, e);
 
     private void MinIos_Submitted(ComboBox sender, ComboBoxTextSubmittedEventArgs args) => Field_Changed(sender, args);
@@ -446,6 +502,8 @@ public sealed partial class ProjectPage : Page
             var prefs = Settings.For(Ws.Path);
             prefs.LaunchArguments = ArgsBox.Text.Trim();
             prefs.LaunchEnvironment = EnvBox.Text.Trim();
+            prefs.ManagedConfigPath = ManagedConfigBox.Text.Trim();
+            prefs.ManagedConfigOn = ManagedConfigSwitch.IsOn;
             prefs.PreBuild = PreBuildBox.Text.Trim();
             prefs.PostBuild = PostBuildBox.Text.Trim();
             Settings.Save();
