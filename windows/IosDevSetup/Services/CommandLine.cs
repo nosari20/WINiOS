@@ -65,13 +65,7 @@ public static partial class CommandLine
         return 1;
     }
 
-    private static void Usage() => Console.Out.WriteLine(
-        "iOSDevSetup.exe build|run|test|stop|ipa|clean [--project <folder>] [--paths windows|wsl] [--no-wait]\n" +
-        "  Runs the command in iOS Dev Setup (started if needed) for the project in the current folder\n" +
-        "  and prints its output. Exit code 0 when it succeeded.\n" +
-        "  In cmd and PowerShell, > and | don't capture the output: Windows passes them to console programs\n" +
-        "  only, and this is a windowed one. VS Code's tasks and WSL (iOSDevSetup.exe build > log) capture it.\n" +
-        "iOSDevSetup.exe <folder>\n  Opens the project in iOS Dev Setup.");
+    private static void Usage() => Console.Out.WriteLine(CommandChannel.Usage);
 
     /// <summary>Sends a request to the running app without waiting for an answer. False when none runs.</summary>
     public static bool TrySend(string request)
