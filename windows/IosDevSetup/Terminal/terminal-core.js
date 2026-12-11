@@ -1,5 +1,5 @@
 'use strict';
-// Pure, DOM-free key routing for the terminal page. Works as a classic <script>
+// Pure, DOM-free key routing and flow-control counting for the terminal page. Works as a classic <script>
 // (globalThis.TerminalCore) and under Node require (module.exports).
 (function () {
   const KEY_C = 67;
@@ -31,7 +31,34 @@
     return routeKey(event, shortcuts, hasSelection);
   }
 
-  const api = { routeKey, routeEvent };
+  // Flow control (the host's TerminalPump): the host stops sending a terminal output while the page holds too much it
+  // hasn't acknowledged. This counts, per terminal, what xterm has parsed (its write callbacks) and acknowledges it
+  // with send(id, chars) in batches: once `batch` chars are counted, or as soon as that terminal has nothing left to
+  // parse, so a short echo is acknowledged at once.
+  function createAckCounter(send, batch) {
+    const counts = new Map(); // id -> { writing: writes xterm hasn't parsed yet, parsed: chars not yet acknowledged }
+    return {
+      written(id) {
+        let c = counts.get(id);
+        if (!c) { c = { writing: 0, parsed: 0 }; counts.set(id, c); }
+        c.writing++;
+      },
+      parsed(id, chars) {
+        const c = counts.get(id);
+        if (!c) return; // closed meanwhile: the host has forgotten it too
+        c.writing = Math.max(0, c.writing - 1);
+        c.parsed += chars;
+        if (c.parsed > 0 && (c.parsed >= batch || c.writing === 0)) {
+          const n = c.parsed;
+          c.parsed = 0;
+          send(id, n);
+        }
+      },
+      forget(id) { counts.delete(id); },
+    };
+  }
+
+  const api = { routeKey, routeEvent, createAckCounter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.TerminalCore = api;
 })();

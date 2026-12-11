@@ -19,6 +19,9 @@ public abstract record TerminalEvent
     public sealed record Copy(string Text) : TerminalEvent;
     /// <summary>The page wants the clipboard text pasted into this terminal.</summary>
     public sealed record PasteRequest(string Id) : TerminalEvent;
+    /// <summary>Flow control: the terminal has written this many more chars of its output (counted in UTF-16 units,
+    /// like the host counts what it sends).</summary>
+    public sealed record Ack(string Id, int Chars) : TerminalEvent;
 }
 
 /// <summary>
@@ -29,6 +32,10 @@ public abstract record TerminalEvent
 public static class TerminalProtocol
 {
     private const int MaxMessageChars = 8 * 1024 * 1024;
+
+    /// <summary>The largest <c>ack</c> the app takes: far more than the page is ever sent at once (see
+    /// <see cref="TerminalPump"/>), so a bigger count is not an acknowledgement.</summary>
+    public const int MaxAckChars = 16 * 1024 * 1024;
 
     public static string Init(string theme, int fontSize, IReadOnlyList<(DomChord Chord, string Command)> keys) => Write("init", w =>
     {
@@ -106,6 +113,8 @@ public static class TerminalProtocol
                 "cmd" when TryString(r, "command", out var command) => new TerminalEvent.Command(command),
                 "copy" when TryString(r, "text", out var text) => new TerminalEvent.Copy(text),
                 "pasteRequest" when TryString(r, "id", out var id) => new TerminalEvent.PasteRequest(id),
+                "ack" when TryString(r, "id", out var id) && TryInt(r, "chars", out var chars) && chars is >= 0 and <= MaxAckChars
+                    => new TerminalEvent.Ack(id, chars),
                 _ => null,
             };
         }

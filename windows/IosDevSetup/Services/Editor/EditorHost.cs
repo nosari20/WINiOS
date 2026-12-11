@@ -9,13 +9,6 @@ public static class EditorHost
     public const string TerminalPageUrl = Origin + "/terminal/terminal.html";
 
     /// <summary>
-    /// How WebView2 starts for the editor:
-    /// - Chromium asks the system resolver for the host even though WebView2 answers its requests from a folder,
-    ///   and holds the page's files until the lookup ends: about 2 s for a ".local" name. Failing the lookup at
-    ///   once keeps the first open fast; nothing for this host ever goes to the network.
-    /// - No GPU process (about 68 MB): the editor is text in the page, minimap off, and draws fine in software.
-    /// </summary>
-    /// <summary>
     /// Whether a WebView2 process failure took the page, and the unsaved text it holds, with it. WebView2
     /// restarts its GPU, utility (network, storage) and other helper processes by itself, and a page that
     /// stopped answering may answer again: only the browser process or the page's own renderer ending loses it.
@@ -23,7 +16,18 @@ public static class EditorHost
     public static bool LosesPage(WebViewProcessFailure kind) =>
         kind is WebViewProcessFailure.BrowserProcessExited or WebViewProcessFailure.RenderProcessExited;
 
-    public const string BrowserArguments = "--host-resolver-rules=\"MAP " + Name + " ~NOTFOUND\" --disable-gpu";
+    /// <summary>
+    /// How WebView2 starts, for the editor and the terminal page alike (they share one environment, whose options
+    /// must be identical):
+    /// - Chromium asks the system resolver for the host even though WebView2 answers its requests from a folder,
+    ///   and holds the page's files until the lookup ends: about 2 s for a ".local" name. Failing the lookup at
+    ///   once keeps the first open fast; nothing for this host ever goes to the network.
+    /// - No GPU process (about 68 MB): the editor is text in the page, minimap off, and draws fine in software.
+    /// - No throttling of hidden pages: the terminal page parses shell output and acknowledges it on timers; slowed
+    ///   down while the panel is hidden or the window minimised, it would stall the shells behind flow control.
+    /// </summary>
+    public const string BrowserArguments = "--host-resolver-rules=\"MAP " + Name + " ~NOTFOUND\" --disable-gpu" +
+        " --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 }
 
 /// <summary>WebView2's COREWEBVIEW2_PROCESS_FAILED_KIND with the same values: the bridge casts its enum to this

@@ -58,3 +58,52 @@ test('a handled keydown leaves no state: a later keypress of the same key is not
   assert.deepEqual(core.routeEvent(key(74), [], false), { kind: 'shell' });
   assert.deepEqual(core.routeEvent(key(74, {}, { type: 'keypress' }), [], false), { kind: 'shell' });
 });
+
+// Flow control: the page acknowledges what xterm has parsed, per terminal, in batches.
+function acker(batch = 100) {
+  const acks = [];
+  const counter = core.createAckCounter((id, chars) => acks.push({ id, chars }), batch);
+  return { acks, counter };
+}
+
+test('a short write is acknowledged as soon as xterm has parsed it', () => {
+  const { acks, counter } = acker();
+  counter.written('t1');
+  assert.deepEqual(acks, []);
+  counter.parsed('t1', 3);
+  assert.deepEqual(acks, [{ id: 't1', chars: 3 }]);
+});
+
+test('while more writes wait, acks come in batches', () => {
+  const { acks, counter } = acker(100);
+  for (let i = 0; i < 5; i++) counter.written('t1');
+  counter.parsed('t1', 60);
+  assert.deepEqual(acks, []);
+  counter.parsed('t1', 60);
+  assert.deepEqual(acks, [{ id: 't1', chars: 120 }]);
+  counter.parsed('t1', 30);
+  counter.parsed('t1', 30);
+  assert.equal(acks.length, 1);
+  counter.parsed('t1', 5);           // the last one: nothing left to parse, so whatever is counted goes now
+  assert.deepEqual(acks, [{ id: 't1', chars: 120 }, { id: 't1', chars: 65 }]);
+});
+
+test('each terminal counts on its own', () => {
+  const { acks, counter } = acker(100);
+  counter.written('t1');
+  counter.written('t1');
+  counter.written('t2');
+  counter.parsed('t1', 10);
+  counter.parsed('t2', 7);
+  assert.deepEqual(acks, [{ id: 't2', chars: 7 }]);
+  counter.parsed('t1', 10);
+  assert.deepEqual(acks, [{ id: 't2', chars: 7 }, { id: 't1', chars: 20 }]);
+});
+
+test('a closed terminal acknowledges nothing more', () => {
+  const { acks, counter } = acker();
+  counter.written('t1');
+  counter.forget('t1');
+  counter.parsed('t1', 50);
+  assert.deepEqual(acks, []);
+});

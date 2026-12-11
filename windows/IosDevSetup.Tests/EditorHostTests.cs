@@ -20,6 +20,17 @@ public sealed class EditorHostTests
         Assert.Contains("--disable-gpu", EditorHost.BrowserArguments.Split(' '));
     }
 
+    [Theory]
+    [InlineData("--disable-background-timer-throttling")]
+    [InlineData("--disable-renderer-backgrounding")]
+    [InlineData("--disable-backgrounding-occluded-windows")]
+    public void A_hidden_page_keeps_its_timers(string flag)
+    {
+        // The terminal page parses output and acknowledges it on timers: throttled while the panel is hidden or
+        // the window minimised, it would stall the shells (a build in a hidden terminal) behind flow control.
+        Assert.Contains(flag, EditorHost.BrowserArguments.Split(' '));
+    }
+
     // WebView2 restarts its GPU, network and storage helpers by itself, and a busy page may answer again:
     // only the browser or the page's own process ending loses the page, and its unsaved text with it.
     [Theory]

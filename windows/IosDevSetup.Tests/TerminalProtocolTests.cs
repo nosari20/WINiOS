@@ -71,6 +71,26 @@ public class TerminalProtocolTests
         Assert.Equal(new TerminalEvent.Command("build"), TerminalProtocol.Parse("{\"t\":\"cmd\",\"command\":\"build\"}"));
         Assert.Equal(new TerminalEvent.Copy("sel"), TerminalProtocol.Parse("{\"t\":\"copy\",\"text\":\"sel\"}"));
         Assert.Equal(new TerminalEvent.PasteRequest("t1"), TerminalProtocol.Parse("{\"t\":\"pasteRequest\",\"id\":\"t1\"}"));
+        Assert.Equal(new TerminalEvent.Ack("t1", 65536), TerminalProtocol.Parse("{\"t\":\"ack\",\"id\":\"t1\",\"chars\":65536}"));
+        Assert.Equal(new TerminalEvent.Ack("t1", 0), TerminalProtocol.Parse("{\"t\":\"ack\",\"id\":\"t1\",\"chars\":0}"));
+    }
+
+    [Theory]
+    [InlineData("{\"t\":\"ack\",\"chars\":10}")]                        // no id
+    [InlineData("{\"t\":\"ack\",\"id\":1,\"chars\":10}")]               // id not a string
+    [InlineData("{\"t\":\"ack\",\"id\":\"t1\"}")]                       // no count
+    [InlineData("{\"t\":\"ack\",\"id\":\"t1\",\"chars\":\"10\"}")]      // count not a number
+    [InlineData("{\"t\":\"ack\",\"id\":\"t1\",\"chars\":-1}")]          // negative
+    [InlineData("{\"t\":\"ack\",\"id\":\"t1\",\"chars\":1.5}")]         // not whole
+    [InlineData("{\"t\":\"ack\",\"id\":\"t1\",\"chars\":4294967296}")]  // past int
+    [InlineData("{\"t\":\"ack\",\"id\":\"t1\",\"chars\":16777217}")]    // past the cap
+    public void Parse_reads_an_ack_strictly(string json) => Assert.Null(TerminalProtocol.Parse(json));
+
+    [Fact]
+    public void Ack_cap_is_far_above_what_the_page_is_ever_sent_at_once()
+    {
+        Assert.Equal(16777216, TerminalProtocol.MaxAckChars);
+        Assert.Equal(new TerminalEvent.Ack("t1", 16777216), TerminalProtocol.Parse("{\"t\":\"ack\",\"id\":\"t1\",\"chars\":16777216}"));
     }
 
     [Theory]

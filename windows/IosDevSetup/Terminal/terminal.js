@@ -23,6 +23,7 @@
   };
 
   const FONT_FAMILY = "'Cascadia Mono', Consolas, monospace";
+  const ACK_BATCH = 65536; // chars parsed before the page acknowledges them to the host (sooner when idle)
   const host = document.getElementById('terminals');
   const menu = document.getElementById('menu');
   const terms = new Map(); // id -> { term, fit, el, cols, rows }
@@ -30,6 +31,7 @@
   let fontSize = 14;
   let shortcuts = [];
   let shownId = null;
+  const acks = TerminalCore.createAckCounter((id, chars) => post({ t: 'ack', id, chars }), ACK_BATCH);
 
   function applyTheme(name) {
     theme = name === 'light' ? 'light' : 'dark';
@@ -109,9 +111,21 @@
     t.term.focus();
   }
 
+  // Output from the host. Acknowledged once xterm has parsed it (flow control: the host holds the rest back until
+  // then); output for a terminal the page doesn't have, or that xterm refused, is acknowledged at once.
+  function writeOutput(id, data) {
+    if (typeof data !== 'string' || !data) return;
+    const t = terms.get(id);
+    if (!t) { post({ t: 'ack', id, chars: data.length }); return; }
+    acks.written(id);
+    try { t.term.write(data, () => acks.parsed(id, data.length)); }
+    catch (e) { acks.parsed(id, data.length); }
+  }
+
   function closeTerminal(id) {
     const t = terms.get(id);
     if (!t) return;
+    acks.forget(id);
     t.term.dispose();
     t.el.remove();
     terms.delete(id);
@@ -157,7 +171,7 @@
       case 'theme': applyTheme(m.theme); break;
       case 'open': openTerminal(m.id); break;
       case 'show': showTerminal(m.id); break;
-      case 'out': { const t = terms.get(m.id); if (t) t.term.write(m.data); break; }
+      case 'out': writeOutput(m.id, m.data); break;
       case 'close': closeTerminal(m.id); break;
       case 'clear': { const t = terms.get(m.id); if (t) t.term.clear(); break; }
       case 'paste': { const t = terms.get(m.id); if (t) t.term.paste(m.text); break; }

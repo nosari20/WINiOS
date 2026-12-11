@@ -13,12 +13,10 @@ namespace IosDevSetup.Controls;
 /// The terminals: a row of tab buttons over the xterm.js page (Terminal\terminal.*) in a WebView2. The shells and
 /// their tabs belong to <see cref="TerminalSessions.Shared"/> (call <see cref="TerminalSessions.Init"/> before this
 /// view is created); the view draws them, sends keystrokes and sizes to them, and moves their output into the page
-/// on a 16 ms timer. The WebView2 starts with the first terminal.
+/// on a 16 ms timer, with flow control (<see cref="TerminalPump"/>). The WebView2 starts with the first terminal.
 /// </summary>
 public sealed partial class TerminalView : UserControl
 {
-    private const int DrainBudget = 65536;   // chars per terminal per tick
-
     private static AppSettings Settings => AppState.Current.Settings;
     private static TerminalSessions Sessions => TerminalSessions.Shared;
 
@@ -27,6 +25,7 @@ public sealed partial class TerminalView : UserControl
     private DateTime? _lastRestart;
     private bool _focusWhenReady;
     private readonly DispatcherQueueTimer _timer;
+    private readonly TerminalPump _pump;
     private Task<bool>? _start;
     private bool _ready;             // the page said ready and got init
     private bool _restarted;         // the page was lost and loaded again: tell the shells
@@ -40,6 +39,8 @@ public sealed partial class TerminalView : UserControl
         InitializeComponent();
         _web = View;
         _bridge = NewBridge(_web);
+        _pump = new TerminalPump((id, text) => _bridge.Post(TerminalProtocol.Out(id, text)));
+        foreach (var tab in Sessions.Tabs) if (tab.Session is { } session) _pump.Add(tab.Id, session.Output);
         _timer = DispatcherQueue.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(16);
         _timer.Tick += (_, _) => Drain();
@@ -198,6 +199,7 @@ public sealed partial class TerminalView : UserControl
     /// <summary>The page loaded: give it the settings and every terminal, and show the one that is selected.</summary>
     private void OnPageReady()
     {
+        _pump.Reset(); // a new page: it holds none of the output sent before
         SendInit();
         _ready = true;
         foreach (var tab in Sessions.Tabs)
@@ -206,7 +208,7 @@ public sealed partial class TerminalView : UserControl
             if (tab.StartError != null) _bridge.Post(TerminalProtocol.Out(tab.Id, TerminalText.StartFailedLine(tab.StartError)));
             else if (tab.ExitCode is { } code)
             {
-                DrainAll(tab);
+                _pump.DrainAll(tab.Id);
                 _bridge.Post(TerminalProtocol.Out(tab.Id, TerminalText.ExitLine(code)));
             }
             else if (_restarted) _bridge.Post(TerminalProtocol.Out(tab.Id, TerminalText.DisplayRestartedLine));
@@ -245,6 +247,9 @@ public sealed partial class TerminalView : UserControl
             case TerminalEvent.PasteRequest paste:
                 _ = PasteAsync(paste.Id);
                 break;
+            case TerminalEvent.Ack ack:
+                _pump.Acked(ack.Id, ack.Chars);
+                break;
         }
     }
 
@@ -277,6 +282,7 @@ public sealed partial class TerminalView : UserControl
 
     private void OnAdded(TerminalTab tab)
     {
+        if (tab.Session is { } session) _pump.Add(tab.Id, session.Output);
         if (_currentId == null) _currentId = tab.Id;
         if (_ready)
         {
@@ -292,6 +298,7 @@ public sealed partial class TerminalView : UserControl
 
     private void OnRemoved(TerminalTab tab)
     {
+        _pump.Remove(tab.Id);
         if (_ready) _bridge.Post(TerminalProtocol.Close(tab.Id));
         if (_currentId == tab.Id)
         {
@@ -308,7 +315,7 @@ public sealed partial class TerminalView : UserControl
     {
         if (tab.ExitCode is { } code && _ready)
         {
-            DrainAll(tab);
+            _pump.DrainAll(tab.Id);
             _bridge.Post(TerminalProtocol.Out(tab.Id, TerminalText.ExitLine(code)));
         }
         RebuildStrip();
@@ -329,31 +336,7 @@ public sealed partial class TerminalView : UserControl
         else _timer.Stop();
     }
 
-    private void Drain()
-    {
-        foreach (var tab in Sessions.Tabs) Drain(tab, DrainBudget);
-    }
-
-    private void DrainAll(TerminalTab tab)
-    {
-        while (Drain(tab, DrainBudget)) { }
-    }
-
-    /// <summary>Sends up to <paramref name="budget"/> chars of the tab's pending output to the page; true when it sent some.</summary>
-    private bool Drain(TerminalTab tab, int budget)
-    {
-        if (tab.Session == null) return false;
-        var sent = false;
-        while (budget > 0)
-        {
-            var text = tab.Session.Output.Take(budget);
-            if (text.Length == 0) break;
-            _bridge.Post(TerminalProtocol.Out(tab.Id, text));
-            budget -= text.Length;
-            sent = true;
-        }
-        return sent;
-    }
+    private void Drain() => _pump.Drain();
 
     // ------------------------------------------------------------------ the strip and the empty state
 

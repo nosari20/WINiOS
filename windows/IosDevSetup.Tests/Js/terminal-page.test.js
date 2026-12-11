@@ -70,6 +70,9 @@ function loadPage() {
   return { posted, send, terminals: FakeTerminal.all };
 }
 
+// The page's ack messages, copied out of the page's realm so deepEqual compares them as plain objects.
+const acksOf = (page) => page.posted.filter((m) => m.t === 'ack').map((m) => ({ ...m }));
+
 test('the page posts its messages as objects, like the editor page (the host reads WebMessageAsJson)', () => {
   const page = loadPage();
   assert.equal(page.posted.length, 1);
@@ -86,4 +89,50 @@ test('keystrokes reach the host as an object with the terminal id', () => {
   assert.equal(input.id, 't1');
   assert.equal(input.data, 'ls\r');
   for (const m of page.posted) assert.equal(typeof m, 'object');
+});
+
+test('output is written with a callback and acknowledged, as an object, once xterm has parsed it', () => {
+  const page = loadPage();
+  page.send({ t: 'open', id: 't1', name: 'PowerShell 1' });
+  page.send({ t: 'out', id: 't1', data: 'hello' });
+  const term = page.terminals[0];
+  assert.equal(term.written.length, 1);
+  assert.equal(term.written[0].data, 'hello');
+  assert.equal(typeof term.written[0].callback, 'function');
+  assert.equal(acksOf(page).length, 0, 'acknowledged before xterm parsed it');
+  term.parseAll();
+  assert.deepEqual(acksOf(page), [{ t: 'ack', id: 't1', chars: 5 }]);
+});
+
+test('a flood is acknowledged in batches that add up to everything written', () => {
+  const page = loadPage();
+  page.send({ t: 'open', id: 't1', name: 'bash 1' });
+  const chunk = 'x'.repeat(65536);
+  for (let i = 0; i < 8; i++) page.send({ t: 'out', id: 't1', data: chunk });
+  const term = page.terminals[0];
+  term.parseOne();
+  term.parseOne();
+  const early = acksOf(page);
+  assert.ok(early.length >= 1 && early.length <= 2, 'acks: ' + JSON.stringify(early));
+  term.parseAll();
+  const acks = acksOf(page);
+  assert.ok(acks.length < 8 + 1);
+  assert.equal(acks.reduce((n, m) => n + m.chars, 0), 8 * 65536);
+  for (const m of acks) { assert.equal(typeof m, 'object'); assert.equal(m.id, 't1'); }
+});
+
+test('output for a terminal the page no longer has is acknowledged at once', () => {
+  const page = loadPage();
+  page.send({ t: 'out', id: 't9', data: 'late' });
+  assert.deepEqual(acksOf(page), [{ t: 'ack', id: 't9', chars: 4 }]);
+});
+
+test('a closed terminal sends no more acks', () => {
+  const page = loadPage();
+  page.send({ t: 'open', id: 't1', name: 'bash 1' });
+  page.send({ t: 'out', id: 't1', data: 'abc' });
+  const term = page.terminals[0];
+  page.send({ t: 'close', id: 't1' });
+  term.parseAll();
+  assert.deepEqual(acksOf(page), []);
 });
