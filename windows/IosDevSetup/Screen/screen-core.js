@@ -128,7 +128,7 @@
       epoch(lane) { return epochs[lane]; },
       alive(lane, epoch) { return epochs[lane] === epoch; },
       owe(point) { owed = point; },
-      settle() { owed = null; },
+      settle(point) { if (owed === point) owed = null; },
       // Returns what to send at once: usages (key release, or null) and touch (the point to release, or null).
       letGo(usages, touching, point) {
         let touch = null;
@@ -136,7 +136,8 @@
         if (touching) touch = point;
         else if (owed) touch = owed;
         if (touch) { epochs.touch++; owed = null; }
-        return { usages: usages || null, touch };
+        // clearMove: the move queued ahead of a release is dropped with the epoch, so its bookkeeping is reset too.
+        return { usages: usages || null, touch, clearMove: touching || touch !== null };
       },
     };
   }

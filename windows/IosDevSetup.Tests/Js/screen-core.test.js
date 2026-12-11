@@ -130,8 +130,8 @@ test('a queued touch release survives a key letGo', () => {
   r.owe(p);
   const epoch = r.epoch('touch');
   const plan = r.letGo([], false, null);
-  // The queued task dies with its epoch only because the plan carries the release: it is never lost.
-  assert.equal(r.alive('touch', epoch) || plan.touch !== null, true);
+  // The queued release dies with its epoch (the owed release was sent at once), so the plan must carry it.
+  assert.equal(r.alive('touch', epoch), false);
   assert.deepEqual(plan.touch, p);
 });
 
@@ -163,4 +163,23 @@ test('a held touch is released at its point, and a settled release is no longer 
   r.owe(p);
   r.settle();
   assert.equal(r.letGo(null, false, null).touch, null);
+});
+
+test('an owed release also clears the pending move', () => {
+  const r = core.createLanes();
+  r.owe({ x: 1, y: 2 });
+  assert.equal(r.letGo(null, false, null).clearMove, true);
+  // Nothing owed, no finger down: a key letGo leaves the pending move alone.
+  assert.equal(r.letGo([], false, null).clearMove, false);
+  assert.equal(r.letGo(null, true, { x: 3, y: 4 }).clearMove, true);
+});
+
+test('settling an older release keeps the newer one owed', () => {
+  const r = core.createLanes();
+  const p1 = { x: 1, y: 1 };
+  const p2 = { x: 2, y: 2 };
+  r.owe(p1);
+  r.owe(p2);
+  r.settle(p1);
+  assert.equal(r.letGo(null, false, null).touch, p2);
 });

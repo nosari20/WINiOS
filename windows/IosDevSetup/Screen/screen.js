@@ -415,7 +415,7 @@
     queueMove();
     const p = point;
     laneState.owe(p);
-    inLane('touch', () => { laneState.settle(); return postTouch('release', p); });
+    inLane('touch', () => { laneState.settle(p); return postTouch('release', p); });
   }
 
   // Released where the pointer is let go, which may be outside the picture (held at its edge).
@@ -466,8 +466,8 @@
     const touching = pointer !== null;
     const plan = laneState.letGo(held.clear(), touching, point);
     if (plan.usages && auth) send('/key', { usages: plan.usages }, true).catch(() => {});
-    if (touching) {
-      pointer = null;
+    if (touching) pointer = null;
+    if (plan.clearMove) {
       moved = null;
       moveQueued = false;
     }
