@@ -168,6 +168,39 @@ public class ScreenLeaseTests
     }
 
     [Fact]
+    public void Acquire_after_shutdown_never_starts_a_run()
+    {
+        var rig = new Rig();
+        rig.Lease.Shutdown();
+        using var hold = rig.Lease.Acquire();
+        Assert.Empty(rig.Tokens);
+        Assert.False(rig.Lease.Running);
+        Assert.Equal(1, rig.Lease.Holders);
+    }
+
+    [Fact]
+    public void Restart_after_shutdown_never_starts_a_run()
+    {
+        var rig = new Rig();
+        using var hold = rig.Lease.Acquire();
+        rig.Lease.Shutdown();
+        Assert.True(rig.Tokens[0].IsCancellationRequested);
+        rig.Lease.Restart();
+        Assert.Single(rig.Tokens);
+        Assert.False(rig.Lease.Running);
+    }
+
+    [Fact]
+    public void A_hold_released_after_shutdown_does_not_linger()
+    {
+        var rig = new Rig();
+        var hold = rig.Lease.Acquire();
+        rig.Lease.Shutdown();
+        hold.Dispose();
+        Assert.Empty(rig.Delays);
+    }
+
+    [Fact]
     public void StopNow_cancels_a_pending_linger()
     {
         var rig = new Rig();

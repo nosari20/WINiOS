@@ -75,10 +75,11 @@ public sealed class ScreenServer
     public IDisposable Acquire() => _lease.Acquire();
 
     /// <summary>Stops the server now, whoever holds it (app exit), and waits a moment until its process is killed:
-    /// the app may end right after, before a kill left to a background thread would happen.</summary>
+    /// the app may end right after, before a kill left to a background thread would happen. Final: nothing starts a
+    /// run afterwards (a view shown while the app closes must not start one that never gets stopped).</summary>
     public void StopNow()
     {
-        _lease.StopNow();
+        _lease.Shutdown();
         Task[] runs;
         lock (_gate) runs = [.. _runs];
         try { Task.WhenAll(runs).Wait(StopWait); }

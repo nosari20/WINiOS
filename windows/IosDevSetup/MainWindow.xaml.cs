@@ -231,10 +231,12 @@ public sealed partial class MainWindow : Window
             DeviceLog.Stop();
             AppConsole.Stop();
             MonitorPanel.Stop();
-            ScreenServer.Shared.StopNow();
+            // Release the views first, then stop for good: the pop-out's Closed handler shows the page again.
             _screen.StopViewing();
+            _screen.SetShown(false);
             _screenWindow?.Close();
             _screen.SetShown(false);
+            ScreenServer.Shared.StopNow();
             UsbmuxBridge.Stop();
             Notifier.Unregister();
             CommandServer.Stop();

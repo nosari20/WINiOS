@@ -13,6 +13,7 @@ public sealed partial class ScreenLease(
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
 
     private int _holders;
+    private bool _shutdown;                      // app exit: nothing starts again
     private CancellationTokenSource? _runCts;   // non-null while Running
     private CancellationTokenSource? _lingerCts; // non-null while a linger is pending
 
@@ -30,7 +31,7 @@ public sealed partial class ScreenLease(
             _holders++;
             abandoned = _lingerCts;
             _lingerCts = null;
-            start = _runCts == null ? _runCts = new CancellationTokenSource() : null;
+            start = _runCts == null && !_shutdown ? _runCts = new CancellationTokenSource() : null;
         }
         SafeCancel(abandoned);
         if (start != null) Start(start);
@@ -45,7 +46,7 @@ public sealed partial class ScreenLease(
         bool unheld;
         lock (_gate)
         {
-            unheld = _holders == 0;
+            unheld = _holders == 0 || _shutdown;
             if (!unheld)
             {
                 old = _runCts;
@@ -71,6 +72,13 @@ public sealed partial class ScreenLease(
         }
         SafeCancel(linger);
         SafeCancel(stop);
+    }
+
+    /// <summary>The final stop (app exit): stops now like <see cref="StopNow"/>, and no Acquire or Restart starts a run afterwards.</summary>
+    public void Shutdown()
+    {
+        lock (_gate) _shutdown = true;
+        StopNow();
     }
 
     // Cancel runs registered callbacks synchronously and rethrows theirs; nothing may escape the lease.
