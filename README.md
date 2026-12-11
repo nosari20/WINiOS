@@ -124,7 +124,8 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
 
 - [User guide](docs/user-guide.md): the window, view by view, and every keyboard shortcut.
 - [Command line](docs/cli.md): `iOSDevSetup.exe build|run|test|...` for scripts and AI agents, with
-  the exit codes and the call that works in each shell.
+  the exit codes and the call that works in each shell. For an agent, paste its
+  [AGENTS.md block](docs/cli.md#for-your-projects-agentsmd-or-claudemd) into your project.
 - [How it works](docs/how-it-works.md): what happens behind each button.
 - [Contributing](CONTRIBUTING.md): building, testing and changing iOS Dev Setup itself.
 

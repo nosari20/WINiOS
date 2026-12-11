@@ -43,7 +43,8 @@ Bin). **Refresh**, **Collapse all**, and **Open the project in the editor** sit 
 
 ## Views
 
-Switch with Ctrl+1 to Ctrl+5 and Ctrl+, (settings), or the View menu.
+Switch with Ctrl+1 to Ctrl+5 and Ctrl+, (settings), or the menus: Project, Environment and Code in
+View, Screen and Device and apps in Device, Settings in File.
 
 ### Project (Ctrl+1)
 
@@ -144,7 +145,7 @@ menu.
   the app on the device, next and previous issue, project settings.
 - **Device**: device and apps, the screen (also in its own window), a screenshot, crash reports,
   restart the connection, pair.
-- **View**: all commands, the views, and each area and panel tab.
+- **View**: all commands, the Project, Environment and Code views, and each area and panel tab.
 - **Terminal**: new PowerShell or bash tab, or a window of either in the project folder.
 - **Help**: the keyboard shortcuts, `keybindings.json`, the data folder (settings and logs), about.
 

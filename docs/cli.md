@@ -5,6 +5,9 @@ AI agent. The command runs in the iOS Dev Setup window (started if needed), exac
 would, and its output is printed in the terminal as it comes, with the result on the last line.
 `iOSDevSetup.exe --help` prints the short version of this page.
 
+The command comes first, in lower case (`build`, not `Build`); anything else prints the help and
+exits with code 2, so a typo never passes for success.
+
 Examples below come from real runs. Paths, names and the device are replaced by placeholders:
 the project is `C:\src\MyApp`, the app `MyApp`.
 
@@ -13,14 +16,19 @@ the project is `C:\src\MyApp`, the app `MyApp`.
 The exe is a windowed program, not a console one. Whether its output and exit code reach you
 depends on how the shell starts it:
 
-| Shell | Call | Output and exit code |
-|---|---|---|
-| Git Bash (Claude Code's Bash tool) | `iOSDevSetup.exe build` | captured, as usual |
-| PowerShell | `iOSDevSetup.exe build 2>&1 \| Out-String` | captured; `$LASTEXITCODE` is the exit code |
-| PowerShell, not piped | `iOSDevSetup.exe build` or `$x = iOSDevSetup.exe build` | **lost**: returns at once, no output, no exit code, while the build goes on |
-| cmd | `iOSDevSetup.exe build` | lost: use PowerShell or bash |
-| WSL | `/mnt/c/<folder>/iOSDevSetup.exe build --paths wsl` | captured, paths as `/mnt/c/...` |
-| VS Code task | the tasks iOS Dev Setup writes (Ctrl+Shift+B) | captured, errors in Problems |
+- **Git Bash** (Claude Code's Bash tool): `iOSDevSetup.exe build`. Output and `$?` as usual.
+- **PowerShell**: always pipe it, then read `$LASTEXITCODE`:
+
+  ```powershell
+  iOSDevSetup.exe build 2>&1 | Out-String
+  ```
+
+  Not piped (`iOSDevSetup.exe build`, or `$x = iOSDevSetup.exe build`), the call returns at once
+  with no output and no exit code, while the build goes on in the window.
+- **WSL**: `/mnt/c/<folder>/iOSDevSetup.exe build --paths wsl` from the project folder. Output
+  and `$?` as usual, paths as `/mnt/c/...`. For `--project`, see [Options](#options).
+- **cmd**: output lost: use PowerShell or bash.
+- **VS Code**: the tasks iOS Dev Setup writes (Ctrl+Shift+B) capture it, errors in Problems.
 
 The exe isn't on `PATH`: call it by its full path, or add its folder to `PATH`.
 
@@ -32,14 +40,23 @@ and `Package.swift`. Builds use the scheme chosen in the window's toolbar (Debug
 | Command | What it does | Needs | Returns |
 |---|---|---|---|
 | `build` | Builds the app into the project's `xtool` folder | | when the build ends |
-| `run` | Builds, installs and opens the app on the device (closing the old one first) | the device, an Apple ID | once the app is open |
+| `run` | Builds, installs and opens the app on the device (closing the old one first) | the device, an Apple ID | once the app is open, or installed but not opened (see below) |
 | `test` | `swift test` in WSL for the package's test targets (XCTest and Swift Testing) | | when the tests end |
-| `stop` | Stops what is running: a build, a run, tests. Never refused as busy | | at once |
+| `stop` | Stops what is running: a build, a run, tests. Never refused as busy. With nothing running, closes the app `run` opened | | once stopped or closed |
 | `ipa` | Builds and writes a signed `.ipa` to the project's `xtool` folder | an Apple ID | when it's written |
 | `clean` | Deletes the project's `.build` and `xtool` folders, without asking | | when they're gone |
 
 Only one command runs at a time, whether started here or in the window. Files open in the
-window's Code view are saved before `build`, `run`, `test` and `ipa`.
+window's Code view are saved before `build`, `run`, `test` and `ipa`. With `--project`, the
+window switches to that project, as the person using it will see.
+
+`run` can succeed (exit code 0) without opening the app: when Developer Mode is off (always so
+on a device's first install), the last line is `Run succeeded: The app is installed. To open it,
+turn on Developer Mode...`; when the device refuses to open it, `The app is installed, but it
+couldn't be opened from here...`. Read the last line, and ask the user in both cases.
+
+`stop` stops whatever runs, even a build the user started in the window: stop only what you
+started.
 
 `iOSDevSetup.exe <folder>` (a folder and no command) opens that project in the window and prints
 nothing.
@@ -48,9 +65,18 @@ nothing.
 
 | Option | Meaning |
 |---|---|
-| `--project <folder>` | The project. Default: the current folder. A `/mnt/c/...` path is accepted. Quote a path with spaces. |
-| `--paths wsl` | Print file paths as `/mnt/c/...`, for a tool running in WSL. Default: `--paths windows`. |
-| `--no-wait` | Return once the command has started, with exit code 0. Only the first lines are printed. |
+| `--project <folder>` | The project. Default: the current folder. Quote a path with spaces. |
+| `--paths windows\|wsl` | `wsl` prints file paths as `/mnt/c/...`, for a tool running in WSL. Default: `windows`. Any other value is an error (exit code 2). |
+| `--no-wait` | Return once the command has started: exit code 0 whatever its result (2 and 4 still apply). The first lines may be printed. |
+
+The project's path, per shell:
+
+- **PowerShell**: `--project "C:\src\My App"`.
+- **Git Bash**: single quotes, `--project 'C:\src\My App'` (in double quotes, `\\` becomes `\`),
+  or `--project "C:/src/My App"`.
+- **WSL**: `--project "$(wslpath -w <dir>)"`, which works for `/mnt/c/...` folders and for a
+  project inside WSL (it gives `\\wsl.localhost\<distro>\...`). A `/mnt/c/...` path is also
+  accepted as it is; a Linux path like `/home/me/MyApp` is not.
 
 ## Output
 
@@ -64,7 +90,7 @@ nothing.
   `Tests passed: ...`, `Run succeeded: The app is open on the device. ...`.
 - Output can be long: progress lines like `[12 / 97]`, and on a failed compile the compiler's
   whole command line. To save reading, keep it in a file and read the errors and the last line
-  (a pipe into `grep` would hide the exit code):
+  (a pipe into `grep` would hide the exit code). In bash (Git Bash, WSL):
   `iOSDevSetup.exe build > build.log 2>&1; echo $?; grep -E ': (error|warning):' build.log; tail -1 build.log`
 - `run` prints the device's name and its UDID (`Installing to device: <name> (udid: ...)`). Leave
   them out of anything you publish.
@@ -76,17 +102,21 @@ Known limits, in this version:
 - Characters outside ASCII are printed as `?` (Swift Testing's symbols, accented file names).
 - Some result lines name places in the window ("Open the Issues panel"): the same information is
   in the lines above.
+- For a project inside WSL (`\\wsl.localhost\...`), file paths stay `/home/...` even with
+  `--paths windows`.
 
 ## Exit codes
 
 | Code | Meaning | What to do |
 |---|---|---|
-| 0 | Succeeded | Go on. |
-| 1 | Failed; the last line says why | Compile errors or failed tests: fix them, run again. `Not signed in` or `Device not ready`: ask the user (see below). |
-| 2 | Not a project, or bad arguments | Check `--project` (a folder with `xtool.yml` and `Package.swift`) and the spelling of the command and options. |
+| 0 | Succeeded | Go on. After `run`, a last line `The app is installed...` means the app isn't open: ask the user. |
+| 1 | Failed; the last line says why | Compile errors or failed tests: fix them, run again. Anything else (`Not signed in`, `Apple ID sign-in needed`, `Device not ready`, `Install failed`): ask the user. |
+| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option: fix the call. `The Code view has unsaved changes...`: ask the user. |
 | 3 | The window didn't start | Ask the user to look at iOS Dev Setup. |
-| 4 | Busy with another command | Wait until it ends and run again, or run `stop` first. |
-| 5 | Didn't run; the output says why | Usually a file open in the window that couldn't be saved: ask the user. |
+| 4 | Busy with another command, maybe the user's | Wait (half a minute or so) and run again. Don't `stop` what you didn't start. |
+| 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`): ask the user. |
+
+If the last line isn't about your code, ask the user rather than retrying.
 
 ## What only the user can do
 
@@ -113,7 +143,7 @@ $ iOSDevSetup.exe build
 Building for debugging...
 [6 / 31]
 ...
-C:\src\MyApp\Sources\MyApp\ContentView.swift:33:19: error: cannot convert value of type 'String' to specified type 'Int'
+C:\src\MyApp\Sources\MyApp\ContentView.swift:33:18: error: cannot convert value of type 'String' to specified type 'Int'
 31 | }
 32 |
 33 | let count: Int = "not a number"
@@ -165,7 +195,7 @@ A second command while one runs (exit code 4), and a folder that isn't a project
 ```
 $ iOSDevSetup.exe test
 iOS Dev Setup is busy (Build). Stop it there, or run test when it ends.
-$ iOSDevSetup.exe build --project C:\src
+$ iOSDevSetup.exe build --project 'C:\src'
 C:\src isn't an xtool project (no Package.swift and xtool.yml).
 ```
 
@@ -181,7 +211,7 @@ From WSL (exit code 1 here), paths as WSL sees them:
 ```
 $ /mnt/c/Tools/iOSDevSetup.exe build --project "/mnt/c/src/My App" --paths wsl
 ...
-/mnt/c/src/My App/Sources/MyApp/ContentView.swift:33:19: error: cannot convert value of type 'String' to specified type 'Int'
+/mnt/c/src/My App/Sources/MyApp/ContentView.swift:33:18: error: cannot convert value of type 'String' to specified type 'Int'
 Build failed: 1 error: Open the Issues panel (F8 goes to the first). xtool exit code 1.
 ```
 
@@ -199,9 +229,12 @@ This project is built with iOS Dev Setup (xtool in WSL). Use its command line, f
 - Git Bash: `"C:/Tools/iOSDevSetup.exe" build` (also `test`, `run`, `stop`, `clean`, `ipa`)
 - PowerShell: `& "C:\Tools\iOSDevSetup.exe" build 2>&1 | Out-String`, then read `$LASTEXITCODE`.
   Always pipe: without it the call returns at once with no output.
+- WSL: `/mnt/c/Tools/iOSDevSetup.exe build --paths wsl`
+- The command comes first, in lower case. Stop only what you started.
 
-Exit codes: 0 ok, 1 failed (the last line says why), 2 not a project or bad arguments,
-3 the app didn't start, 4 busy (wait, run again), 5 didn't run (the output says why).
+Exit codes: 0 ok (after `run`, "The app is installed..." means it isn't open: ask me),
+1 failed (the last line says why), 2 not a project or bad arguments, 3 the app didn't start,
+4 busy (wait, run again), 5 didn't run (the output says why).
 Errors come as `path:line:col: error: message`. Run `iOSDevSetup.exe --help` for details.
 
 Ask me instead of retrying when the output asks to sign in with an Apple ID, to connect,

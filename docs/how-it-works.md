@@ -220,13 +220,15 @@ exit code (`E<TAB>code`: 0 succeeded, 1 failed, 2 project not opened, 4 busy, 5 
 A command that doesn't run (nothing to build yet, a file not saved) says why: the window's notice
 is sent as an output line too. Nothing waits on a dialog: a command started with the app waits
 for its first status check instead of refusing, `clean` doesn't ask, Run without a sign-in says
-to sign in at the window, and a project with unsaved tabs isn't closed for another. Without a command, a
-second start hands its folder to the running window (`open<TAB>folder`) and exits. `--paths wsl`
+to sign in at the window, and a project with unsaved tabs isn't closed for another. With a folder
+alone, a second start hands it to the running window (`open<TAB>folder`) and exits; any other first
+argument that isn't a command prints the help with exit code 2. `--paths wsl`
 prints `/mnt/c/...` paths for VS Code's problem matcher when VS Code runs in WSL.
 
-The exe is a windowed (GUI subsystem) program, so cmd and PowerShell don't hand it their `>` or
-`|`: its output goes to the console it attaches to. Programs that start it with pipes (VS Code's
-process tasks, WSL interop, a script's process API) get the output and the exit code. When the
+The exe is a windowed (GUI subsystem) program, so cmd doesn't hand it its `>` or `|`, and
+PowerShell doesn't wait for it unless its output is piped: unpiped, its output goes to the console
+it attaches to. Programs that start it with pipes (PowerShell's `2>&1 | Out-String`, Git Bash, VS
+Code's process tasks, WSL interop, a script's process API) get the output and the exit code. When the
 client starts the window, it first makes its own input and output handles non-inheritable, so the
 window doesn't hold the caller's pipe open: a caller reading to the end returns when the client
 exits, not when the window closes.

@@ -18,29 +18,26 @@ namespace IosDevSetup.Services;
 /// </summary>
 public static partial class CommandLine
 {
-    /// <summary>True when the arguments ask for a command rather than the window.</summary>
+    /// <summary>True when the arguments are for the command line (a command, help, or a typo) rather than the window.</summary>
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && (CommandChannel.Commands.Contains(args[0]) || args[0] is "--help" or "-h" or "/?");
+        CommandChannel.Classify(args, Directory.Exists) is CommandArgs.Command or CommandArgs.Help or CommandArgs.Unknown;
 
     public static int Run(string[] args)
     {
         AttachConsole(-1);  // a GUI program: print to the terminal that started it
-        if (args[0] is "--help" or "-h" or "/?") { Usage(); return 0; }
+        switch (CommandChannel.Classify(args, Directory.Exists))
+        {
+            case CommandArgs.Help: Usage(); return 0;
+            case CommandArgs.Unknown:
+                Console.Error.WriteLine($"Unknown command: {args[0]} (commands: {string.Join(", ", CommandChannel.Commands)}).");
+                Usage();
+                return 2;
+        }
 
         var command = args[0];
-        var project = Environment.CurrentDirectory;
-        var wslPaths = false;
-        var wait = true;
-        for (var i = 1; i < args.Length; i++)
-        {
-            switch (args[i])
-            {
-                case "--project" when i + 1 < args.Length: project = args[++i]; break;
-                case "--paths" when i + 1 < args.Length: wslPaths = args[++i] == "wsl"; break;
-                case "--no-wait": wait = false; break;
-                default: Console.Error.WriteLine($"Unknown argument: {args[i]}"); Usage(); return 2;
-            }
-        }
+        var (options, error) = CommandChannel.ParseOptions(args[1..]);
+        if (options == null) { Console.Error.WriteLine(error); Usage(); return 2; }
+        var (project, wslPaths, wait) = (options.Project ?? Environment.CurrentDirectory, options.WslPaths, options.Wait);
         // From WSL, a path may come as /mnt/c/...: the app wants a Windows path.
         if (WslDriveRegex().Match(project) is { Success: true } m)
             project = $"{char.ToUpperInvariant(m.Groups[1].Value[0])}:\\" + m.Groups[2].Value.Replace('/', '\\');
