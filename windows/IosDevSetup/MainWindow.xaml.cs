@@ -294,6 +294,7 @@ public sealed partial class MainWindow : Window
 
     public void ApplyTheme()
     {
+        _popOutThemeChanged?.Invoke();
         Root.RequestedTheme = Settings.Theme switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
         // Minimize, maximize and close are drawn by Windows: tell it the theme.
         AppWindow.TitleBar.PreferredTheme = Settings.Theme switch
@@ -1587,6 +1588,21 @@ public sealed partial class MainWindow : Window
         };
     }
 
+    private Action? _popOutThemeChanged;
+
+    /// <summary>The pop-out follows the app theme like the main window (<see cref="ApplyTheme"/>).</summary>
+    private static void ApplyPopOutTheme(Window window)
+    {
+        if (window.Content is FrameworkElement el)
+            el.RequestedTheme = Settings.Theme switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
+        window.AppWindow.TitleBar.PreferredTheme = Settings.Theme switch
+        {
+            "light" => TitleBarTheme.Light,
+            "dark" => TitleBarTheme.Dark,
+            _ => TitleBarTheme.UseDefaultAppMode,
+        };
+    }
+
     /// <summary>Moves the Screen view into a window of its own (always on top), to watch the app while reading the log.</summary>
     private void PopOutScreen()
     {
@@ -1594,7 +1610,31 @@ public sealed partial class MainWindow : Window
         _screen.SetShown(false);    // the WebView2 goes through about:blank before it changes window
         if (ReferenceEquals(PageHost.Content, _screen)) PageHost.Content = null;
         var window = new Window { Title = "Screen - iOS Dev Setup", SystemBackdrop = new MicaBackdrop() };
-        window.Content = _screen;
+        // The IDE's title bar: Mica, the icon and "Screen", caption buttons in the app theme.
+        var titleBar = new Grid { Height = 40, Padding = new Thickness(12, 0, 0, 0), ColumnSpacing = 8 };
+        titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        titleBar.Children.Add(new FontIcon
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 16,
+            Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"],
+            Glyph = "",
+        });
+        var titleText = new TextBlock { Text = "Screen", VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(titleText, 1);
+        titleBar.Children.Add(titleText);
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.Children.Add(titleBar);
+        Grid.SetRow(_screen, 1);
+        root.Children.Add(_screen);
+        window.Content = root;
+        window.ExtendsContentIntoTitleBar = true;
+        window.SetTitleBar(titleBar);
+        ApplyPopOutTheme(window);
+        _popOutThemeChanged = () => ApplyPopOutTheme(window);
         var scale = WindowChrome.GetDpiForWindow(Hwnd) / 96.0;
         window.AppWindow.Resize(new SizeInt32((int)(520 * scale), (int)(860 * scale)));
         if (window.AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
@@ -1603,7 +1643,10 @@ public sealed partial class MainWindow : Window
         window.Closed += (_, _) =>
         {
             _screen.SetShown(false);
+            root.Children.Remove(_screen);
             window.Content = null;
+            _popOutThemeChanged = null;
+            _screen.PoppedOut = false;
             _screenWindow = null;
             _screen.RemoteCanPopOut = true;
             if (_view == "screen") PageHost.Content = _screen;

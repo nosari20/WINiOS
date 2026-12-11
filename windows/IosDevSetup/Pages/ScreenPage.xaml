@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:IosDevSetup.Controls">
 
-    <Grid Padding="32,20,32,24" RowSpacing="14">
+    <Grid x:Name="Layout" Padding="32,20,32,24" RowSpacing="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -14,7 +14,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Spacing="4">
+        <StackPanel x:Name="Heading" Spacing="4">
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Screen" />
             <TextBlock
                 x:Name="Description"
