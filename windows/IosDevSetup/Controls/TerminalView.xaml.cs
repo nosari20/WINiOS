@@ -22,7 +22,10 @@ public sealed partial class TerminalView : UserControl
     private static AppSettings Settings => AppState.Current.Settings;
     private static TerminalSessions Sessions => TerminalSessions.Shared;
 
-    private readonly TerminalBridge _bridge;
+    private TerminalBridge _bridge;
+    private WebView2 _web;
+    private DateTime? _lastRestart;
+    private bool _focusWhenReady;
     private readonly DispatcherQueueTimer _timer;
     private Task<bool>? _start;
     private bool _ready;             // the page said ready and got init
@@ -35,17 +38,15 @@ public sealed partial class TerminalView : UserControl
     public TerminalView()
     {
         InitializeComponent();
-        _bridge = new TerminalBridge(View);
-        _bridge.Received += OnReceived;
-        _bridge.Failed += (_, _) => OnPageLost();
+        _web = View;
+        _bridge = NewBridge(_web);
         _timer = DispatcherQueue.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(16);
         _timer.Tick += (_, _) => Drain();
         Sessions.Added += OnAdded;
         Sessions.Removed += OnRemoved;
         Sessions.Changed += OnChanged;
-        View.GotFocus += (_, _) => _focused = true;
-        View.LostFocus += (_, _) => _focused = false;
+        HookFocus(_web);
         ActualThemeChanged += (_, _) => ApplyTheme();
         Loaded += OnLoaded;
         _currentId = Sessions.Tabs.FirstOrDefault()?.Id;
@@ -85,9 +86,10 @@ public sealed partial class TerminalView : UserControl
     /// <summary>Puts the keyboard focus in the shown terminal.</summary>
     public void FocusCurrent()
     {
-        if (!_ready || _currentId == null) return;
-        _bridge.Focus();
-        _bridge.Post(TerminalProtocol.Focus());
+        if (_currentId == null && Sessions.Tabs.Count == 0) return;
+        _bridge.Focus();                 // the XAML focus at once, so keys never stay in the button just clicked
+        if (_ready) _bridge.Post(TerminalProtocol.Focus());
+        else _focusWhenReady = true;     // the page isn't up yet: focus it when it is
     }
 
     /// <summary>Clears the shown terminal's screen and scrollback.</summary>
@@ -136,16 +138,61 @@ public sealed partial class TerminalView : UserControl
         return false;
     }
 
-    private void OnPageLost()
+    private TerminalBridge NewBridge(WebView2 web)
     {
+        var bridge = new TerminalBridge(web);
+        bridge.Received += OnReceived;
+        bridge.Failed += (_, f) => OnPageLost(f.Kind, f.CoreGone);
+        return bridge;
+    }
+
+    private void HookFocus(WebView2 web)
+    {
+        web.GotFocus += (_, _) => _focused = true;
+        web.LostFocus += (_, _) => _focused = false;
+    }
+
+    private void OnPageLost(WebViewProcessFailure kind, bool coreGone)
+    {
+        var action = TerminalRecoveryPolicy.Decide(kind, coreGone || _web.CoreWebView2 is null, _lastRestart, DateTime.UtcNow);
+        if (action == TerminalRecovery.Ignore) return;
         _ready = false;
         _restarted = true;
         _timer.Stop();
-        if (!_bridge.Reload())
+        if (action == TerminalRecovery.GiveUp) { GiveUp(); return; }
+        _lastRestart = DateTime.UtcNow;
+        if (action == TerminalRecovery.ReloadPage && _bridge.Reload()) return;
+        _ = ReplaceViewAsync();
+    }
+
+    /// <summary>The WebView2 lost its browser process: a new control in the same place, started the same way. The
+    /// page's ready message then rebuilds everything, and the live shells keep running.</summary>
+    private async Task ReplaceViewAsync()
+    {
+        try
         {
-            _viewGone = true;
-            ShowOverlay("The terminal display stopped. Restart iOS Dev Setup to use terminals here.", buttons: false);
+            _bridge.Detach();
+            var old = _web;
+            var index = ViewHost.Children.IndexOf(old);
+            _web = new WebView2();
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_web, "Terminal");
+            HookFocus(_web);
+            ViewHost.Children.Remove(old);
+            ViewHost.Children.Insert(Math.Max(0, index), _web);
+            try { old.Close(); } catch (Exception) { }
+            _bridge = NewBridge(_web);
+            _focused = false;
+            _start = StartAsync();
+            if (await _start) return;
         }
+        catch (Exception) { }
+        GiveUp();
+    }
+
+    private void GiveUp()
+    {
+        _viewGone = true;
+        ShowOverlay("The terminal display stopped. Restart iOS Dev Setup to use terminals here.", buttons: false);
     }
 
     /// <summary>The page loaded: give it the settings and every terminal, and show the one that is selected.</summary>
@@ -168,6 +215,7 @@ public sealed partial class TerminalView : UserControl
         if (_currentId != null) _bridge.Post(TerminalProtocol.Show(_currentId));
         UpdateOverlay();
         UpdateTimer();
+        if (_focusWhenReady) { _focusWhenReady = false; FocusCurrent(); }
     }
 
     private void SendInit() => _bridge.Post(TerminalProtocol.Init(ThemeName, _fontSize, _keys));
@@ -362,7 +410,13 @@ public sealed partial class TerminalView : UserControl
         Overlay.Visibility = Visibility.Visible;
     }
 
-    private void New_Click(SplitButton sender, SplitButtonClickEventArgs args) => NewTerminal(TerminalKind.PowerShell);
-    private void NewPowerShell_Click(object sender, RoutedEventArgs e) => NewTerminal(TerminalKind.PowerShell);
-    private void NewBash_Click(object sender, RoutedEventArgs e) => NewTerminal(TerminalKind.Bash);
+    private void New_Click(SplitButton sender, SplitButtonClickEventArgs args) => NewAndFocus(TerminalKind.PowerShell);
+    private void NewPowerShell_Click(object sender, RoutedEventArgs e) => NewAndFocus(TerminalKind.PowerShell);
+    private void NewBash_Click(object sender, RoutedEventArgs e) => NewAndFocus(TerminalKind.Bash);
+
+    private void NewAndFocus(TerminalKind kind)
+    {
+        NewTerminal(kind);
+        FocusCurrent();
+    }
 }

@@ -41,7 +41,7 @@
             </SplitButton>
         </Grid>
 
-        <Grid Grid.Row="1">
+        <Grid x:Name="ViewHost" Grid.Row="1">
             <WebView2 x:Name="View" AutomationProperties.Name="Terminal" />
             <Grid x:Name="Overlay" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
                 <StackPanel

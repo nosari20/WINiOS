@@ -43,6 +43,25 @@ public sealed class EditorAssetsTests : IDisposable
     private string Extract(string stamp) => EditorAssets.EnsureExtracted(_root, Resource, ["editor/editor.html"], stamp);
 
     [Fact]
+    public void Two_concurrent_extractions_both_succeed_with_every_file()
+    {
+        Stream? Slow(string name) { Thread.Sleep(150); return Resource(name); }
+        var start = new ManualResetEventSlim();
+        var tasks = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+        {
+            start.Wait();
+            return EditorAssets.EnsureExtracted(_root, Slow, ["editor/editor.html", "terminal/terminal.html"], "race");
+        })).ToArray();
+        start.Set();
+        var folders = Task.WhenAll(tasks).GetAwaiter().GetResult();
+        Assert.Equal(Path.Combine(_root, "race"), folders[0]);
+        Assert.Equal(folders[0], folders[1]);
+        Assert.True(File.Exists(Path.Combine(folders[0], "editor.html")));
+        Assert.True(File.Exists(Path.Combine(folders[0], "terminal", "terminal.html")));
+        Assert.True(File.Exists(Path.Combine(folders[0], "monaco", "vs", "loader.js")));
+    }
+
+    [Fact]
     public void Extracts_the_page_and_monaco()
     {
         var folder = Extract("s1");

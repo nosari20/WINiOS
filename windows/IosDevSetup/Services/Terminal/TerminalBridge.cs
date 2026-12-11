@@ -17,13 +17,14 @@ public sealed class TerminalBridge
     private readonly WebView2 _view;
     private readonly List<string> _pending = [];
     private bool _loaded;
+    private bool _detached;
 
     public TerminalBridge(WebView2 view) => _view = view;
 
     public event EventHandler<TerminalEvent>? Received;
 
     /// <summary>The page's process ended (crash, out of memory): what it showed is gone.</summary>
-    public event EventHandler? Failed;
+    public event EventHandler<(WebViewProcessFailure Kind, bool CoreGone)>? Failed;
 
     /// <summary>Starts WebView2 and loads the page. False when the WebView2 runtime is missing.</summary>
     public async Task<bool> StartAsync(string assetsFolder, string userDataFolder)
@@ -40,7 +41,7 @@ public sealed class TerminalBridge
             return false;
         }
 
-        var core = _view.CoreWebView2;
+        if (_view.CoreWebView2 is not { } core) return false;
         var settings = core.Settings;
         settings.AreBrowserAcceleratorKeysEnabled = false;
         settings.AreDefaultContextMenusEnabled = false;   // the page draws its own Copy / Paste / Clear menu
@@ -65,22 +66,25 @@ public sealed class TerminalBridge
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         core.NavigationCompleted += (_, e) =>
         {
-            if (!e.IsSuccess) return;
+            if (_detached || !e.IsSuccess) return;
             _loaded = true;
             foreach (var json in _pending) core.PostWebMessageAsJson(json);
             _pending.Clear();
         };
         core.WebMessageReceived += (_, e) =>
         {
-            if (!IsFromPage(e.Source)) return;
+            if (_detached || !IsFromPage(e.Source)) return;
             if (TerminalProtocol.Parse(e.WebMessageAsJson) is not { } message) return;
             Received?.Invoke(this, message);
         };
         core.ProcessFailed += (_, e) =>
         {
-            if (!EditorHost.LosesPage((WebViewProcessFailure)(int)e.ProcessFailedKind)) return;
+            if (_detached) return;
+            var kind = (WebViewProcessFailure)(int)e.ProcessFailedKind;
+            var gone = _view.CoreWebView2 is null;
+            if (!gone && !EditorHost.LosesPage(kind)) return;
             _loaded = false;
-            Failed?.Invoke(this, EventArgs.Empty);
+            Failed?.Invoke(this, (kind, gone));
         };
         core.Navigate(PageUrl);
         return true;
@@ -105,14 +109,18 @@ public sealed class TerminalBridge
         _pending.Clear();
         try
         {
-            _view.CoreWebView2.Navigate(PageUrl);
+            if (_view.CoreWebView2 is not { } core) return false;
+            core.Navigate(PageUrl);
             return true;
         }
-        catch (Exception e) when (e is COMException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception e) when (e is COMException or InvalidOperationException or ObjectDisposedException or NullReferenceException)
         {
             return false;
         }
     }
+
+    /// <summary>Stops listening: the control it was made for is being replaced.</summary>
+    public void Detach() { _detached = true; _pending.Clear(); }
 
     public void Focus() => _view.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
 }

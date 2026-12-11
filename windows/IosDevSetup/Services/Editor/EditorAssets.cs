@@ -27,7 +27,16 @@ public static class EditorAssets
         return EnsureExtracted(root, assembly.GetManifestResourceStream, pages, stamp);
     }
 
+    // One extraction at a time per process: the editor and the terminal may both ask on first use, and the second
+    // must not delete the first's half-written folder.
+    private static readonly object ExtractLock = new();
+
     internal static string EnsureExtracted(string root, Func<string, Stream?> resource, IReadOnlyList<string> pages, string stamp)
+    {
+        lock (ExtractLock) return Extract(root, resource, pages, stamp);
+    }
+
+    private static string Extract(string root, Func<string, Stream?> resource, IReadOnlyList<string> pages, string stamp)
     {
         var folder = Path.Combine(root, stamp);
         if (File.Exists(Path.Combine(folder, CompleteMarker))) return folder;
