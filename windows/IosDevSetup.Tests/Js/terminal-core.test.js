@@ -45,3 +45,16 @@ test('other keys go to the shell', () => {
 test('a chord with the wrong modifiers does not match', () => {
   assert.deepEqual(core.routeKey(key(116, { shift: true }), F5, false), { kind: 'shell' });
 });
+
+test('only keydown is routed; a keyup or keypress of a bound key goes to xterm untouched', () => {
+  assert.deepEqual(core.routeEvent(key(116, {}, { type: 'keyup' }), F5, false), { kind: 'shell' });
+  assert.deepEqual(core.routeEvent(key(116, {}, { type: 'keypress' }), F5, false), { kind: 'shell' });
+  assert.deepEqual(core.routeEvent(key(116), F5, false), { kind: 'app', command: 'run' });
+});
+
+test('a handled keydown leaves no state: a later keypress of the same key is not swallowed', () => {
+  assert.deepEqual(core.routeEvent(key(74, { ctrl: true }), [{ keyCode: 74, ctrl: true, shift: false, alt: false, command: 'toggle' }], false), { kind: 'app', command: 'toggle' });
+  // focus left before the keyup; the next plain "j" (keydown, then keypress) must reach the shell
+  assert.deepEqual(core.routeEvent(key(74), [], false), { kind: 'shell' });
+  assert.deepEqual(core.routeEvent(key(74, {}, { type: 'keypress' }), [], false), { kind: 'shell' });
+});

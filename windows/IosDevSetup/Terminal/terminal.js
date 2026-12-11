@@ -69,14 +69,8 @@
     term.loadAddon(fit);
     term.open(el);
     const t = { term, fit, el, cols: 0, rows: 0 };
-    const handled = new Set();
     term.attachCustomKeyEventHandler((e) => {
-      if (e.type !== 'keydown') {
-        // Release/press of a key the page handled on keydown stays out of xterm; everything else it sees as usual.
-        if (e.type === 'keyup') return !handled.delete(e.keyCode);
-        return !handled.has(e.keyCode);
-      }
-      const route = TerminalCore.routeKey(e, shortcuts, term.hasSelection());
+      const route = TerminalCore.routeEvent(e, shortcuts, term.hasSelection());
       switch (route.kind) {
         case 'app':
           post({ t: 'cmd', command: route.command });
@@ -91,7 +85,6 @@
         default:
           return true;
       }
-      handled.add(e.keyCode);
       e.preventDefault();
       return false;
     });

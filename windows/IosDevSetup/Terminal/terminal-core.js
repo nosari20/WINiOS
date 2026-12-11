@@ -23,7 +23,15 @@
     return { kind: 'shell' };
   }
 
-  const api = { routeKey };
+  // What xterm's custom key handler asks for every key event. Only keydown is routed; keyup and keypress always
+  // go to xterm. No state is kept between events: the page cancels a handled keydown with preventDefault(), so the
+  // browser sends no keypress for it, and a keyup that never arrives (focus left the page) can't swallow a later key.
+  function routeEvent(event, shortcuts, hasSelection) {
+    if (event.type !== 'keydown') return { kind: 'shell' };
+    return routeKey(event, shortcuts, hasSelection);
+  }
+
+  const api = { routeKey, routeEvent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.TerminalCore = api;
 })();
