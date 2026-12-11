@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -8,7 +9,9 @@ namespace IosDevSetup.Services.Terminal;
 
 /// <summary>
 /// One shell running under a Windows pseudo-console. Output is decoded into <see cref="Output"/>; input goes in
-/// through <see cref="Write"/>. The process is in the given (app-wide) job and in a job of its own, so
+/// through <see cref="Write"/>, which only queues it: a writer thread feeds the input pipe in order, so a console
+/// that stops reading (its output is full) never blocks the caller. The process is in the given (app-wide) job and
+/// in a job of its own, so
 /// <see cref="Dispose"/> can end the whole tree even if the shell ignores the closing console.
 /// </summary>
 public sealed partial class TerminalSession : IDisposable
@@ -18,7 +21,9 @@ public sealed partial class TerminalSession : IDisposable
     bool _waiterRef;
     FileStream? _in, _out;
     readonly ProcessJob _own = new();
-    readonly Thread _reader, _waiter;
+    readonly Thread _reader, _waiter, _writer;
+    // Unbounded and first-in first-out: keystrokes and pastes reach the shell in the order they were typed.
+    readonly BlockingCollection<byte[]> _input = new(new ConcurrentQueue<byte[]>());
     readonly object _lock = new();
     volatile bool _closing;
     bool _disposed;
@@ -53,7 +58,12 @@ public sealed partial class TerminalSession : IDisposable
 
     public int? ExitCode { get { lock (_lock) return _exited ? _exitCode : null; } }
 
-    TerminalSession() { _reader = new Thread(ReadLoop) { IsBackground = true, Name = "terminal-read" }; _waiter = new Thread(WaitLoop) { IsBackground = true, Name = "terminal-wait" }; }
+    TerminalSession()
+    {
+        _reader = new Thread(ReadLoop) { IsBackground = true, Name = "terminal-read" };
+        _waiter = new Thread(WaitLoop) { IsBackground = true, Name = "terminal-wait" };
+        _writer = new Thread(WriteLoop) { IsBackground = true, Name = "terminal-write" };
+    }
 
     public static TerminalSession Start(string fileName, string arguments, string workingDirectory, short cols, short rows, ProcessJob job)
     {
@@ -114,6 +124,7 @@ public sealed partial class TerminalSession : IDisposable
             _ph.DangerousAddRef(ref _waiterRef);
             _reader.Start();
             _waiter.Start();
+            _writer.Start();
         }
         finally
         {
@@ -173,15 +184,30 @@ public sealed partial class TerminalSession : IDisposable
         if (hpc != IntPtr.Zero) ClosePseudoConsole(hpc);
     }
 
+    /// <summary>Queues keystrokes or pasted text for the shell and returns at once; never blocks, whatever the shell
+    /// is doing. Ignored once the session is closing.</summary>
     public void Write(string text)
     {
-        var bytes = Encoding.UTF8.GetBytes(text);
-        lock (_lock)
+        if (string.IsNullOrEmpty(text)) return;
+        try { _input.Add(Encoding.UTF8.GetBytes(text)); }
+        catch (InvalidOperationException) { } // closed: Dispose completed the queue
+    }
+
+    /// <summary>The only thread that writes the input pipe. A write can block for as long as the console doesn't read
+    /// (its output is full); closing the pseudo-console ends that write with an error.</summary>
+    void WriteLoop()
+    {
+        var input = _in!; // set before this thread started
+        try
         {
-            if (_disposed || _in == null) return;
-            try { _in.Write(bytes, 0, bytes.Length); _in.Flush(); }
-            catch (IOException) { }
+            foreach (var bytes in _input.GetConsumingEnumerable())
+            {
+                if (_closing) break; // what is still queued is for a shell that is going away
+                input.Write(bytes, 0, bytes.Length);
+            }
         }
+        catch (IOException) { }            // the console has gone
+        catch (ObjectDisposedException) { }
     }
 
     public void Resize(short cols, short rows)
@@ -201,6 +227,7 @@ public sealed partial class TerminalSession : IDisposable
             _disposed = true;
             _closing = true;
         }
+        _input.CompleteAdding(); // the writer stops after the write it is in, which closing the console ends
         // Closing the console can block until its output is read, so the reader keeps draining (see ReadLoop).
         CloseConsole();
         if (_ph != null)
@@ -211,7 +238,8 @@ public sealed partial class TerminalSession : IDisposable
         if (_reader.IsAlive && Thread.CurrentThread != _reader) _reader.Join(2000);
         if (_waiter.IsAlive && Thread.CurrentThread != _waiter) _waiter.Join(2000);
         _own.Dispose();
-        lock (_lock) { _in?.Dispose(); _in = null; }
+        // Not waiting for the writer: a write still in the pipe keeps the handle open until it returns.
+        _in?.Dispose();
         if (!_reader.IsAlive) _out?.Dispose();
         _ph?.Dispose(); // the real close waits for the waiter's reference, if it still holds one
     }
