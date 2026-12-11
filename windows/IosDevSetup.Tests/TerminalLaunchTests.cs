@@ -9,10 +9,13 @@ public class TerminalLaunchTests
     private const string Pwsh = @"C:\Program Files\PowerShell\7\pwsh.exe";
     private const string WinPs = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
     private const string Wsl = @"C:\Windows\System32\wsl.exe";
+    private const string Tail = " -- env USBMUXD_SOCKET_ADDRESS=/var/run/usbmuxd bash -l";
+
+    private static ShellPaths Paths(bool wt, bool pwsh) => new(wt ? Wt : null, pwsh ? Pwsh : null, WinPs, Wsl);
 
     private static (string FileName, string Arguments, string WorkingDirectory) Build(
         TerminalKind kind, string folder, bool wt, bool pwsh, string distro = "Ubuntu") =>
-        TerminalLaunch.Build(kind, folder, distro, wt ? Wt : null, pwsh ? Pwsh : null, WinPs, Wsl);
+        TerminalLaunch.Build(kind, folder, distro, Paths(wt, pwsh));
 
     [Fact]
     public void Powershell_in_windows_terminal_uses_pwsh_when_present()
@@ -51,7 +54,7 @@ public class TerminalLaunchTests
         var r = Build(TerminalKind.Bash, @"C:\proj", wt: true, pwsh: true, distro: "Ubuntu-24.04");
 
         Assert.Equal(Wt, r.FileName);
-        Assert.Equal(@"-d ""C:\proj"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu-24.04 --cd ""C:\proj""", r.Arguments);
+        Assert.Equal(@"-d ""C:\proj"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu-24.04 --cd ""C:\proj""" + Tail, r.Arguments);
         Assert.Equal(@"C:\proj", r.WorkingDirectory);
     }
 
@@ -61,7 +64,7 @@ public class TerminalLaunchTests
         var r = Build(TerminalKind.Bash, @"C:\proj", wt: false, pwsh: false);
 
         Assert.Equal(Wsl, r.FileName);
-        Assert.Equal(@"-d Ubuntu --cd ""C:\proj""", r.Arguments);
+        Assert.Equal(@"-d Ubuntu --cd ""C:\proj""" + Tail, r.Arguments);
         Assert.Equal(@"C:\proj", r.WorkingDirectory);
     }
 
@@ -86,7 +89,7 @@ public class TerminalLaunchTests
     {
         var r = Build(TerminalKind.Bash, @"C:\My Projects\app", wt: true, pwsh: true);
 
-        Assert.Equal(@"-d ""C:\My Projects\app"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu --cd ""C:\My Projects\app""", r.Arguments);
+        Assert.Equal(@"-d ""C:\My Projects\app"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu --cd ""C:\My Projects\app""" + Tail, r.Arguments);
         Assert.Equal(@"C:\My Projects\app", r.WorkingDirectory);
     }
 
@@ -117,8 +120,8 @@ public class TerminalLaunchTests
         var wt = Build(TerminalKind.Bash, @"C:\a;b", wt: true, pwsh: true);
         var direct = Build(TerminalKind.Bash, @"C:\a;b", wt: false, pwsh: true);
 
-        Assert.Equal(@"-d ""C:\a\;b"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu --cd ""C:\a\;b""", wt.Arguments);
-        Assert.Equal(@"-d Ubuntu --cd ""C:\a;b""", direct.Arguments);
+        Assert.Equal(@"-d ""C:\a\;b"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu --cd ""C:\a\;b""" + Tail, wt.Arguments);
+        Assert.Equal(@"-d Ubuntu --cd ""C:\a;b""" + Tail, direct.Arguments);
         Assert.Equal(@"C:\a;b", wt.WorkingDirectory);
     }
 
@@ -129,8 +132,53 @@ public class TerminalLaunchTests
         var wt = Build(TerminalKind.Bash, folder, wt: true, pwsh: true);
         var direct = Build(TerminalKind.Bash, folder, wt: false, pwsh: true);
 
-        Assert.Equal(@"-d ""\\wsl.localhost\Ubuntu\root\proj"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu --cd ""/root/proj""", wt.Arguments);
-        Assert.Equal(@"-d Ubuntu --cd ""/root/proj""", direct.Arguments);
+        Assert.Equal(@"-d ""\\wsl.localhost\Ubuntu\root\proj"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu --cd ""/root/proj""" + Tail, wt.Arguments);
+        Assert.Equal(@"-d Ubuntu --cd ""/root/proj""" + Tail, direct.Arguments);
         Assert.Equal(folder, wt.WorkingDirectory);
+    }
+
+    [Fact]
+    public void Bash_gets_the_bridge_and_a_login_shell()
+    {
+        var external = Build(TerminalKind.Bash, @"C:\proj", wt: false, pwsh: false);
+        var inWt = Build(TerminalKind.Bash, @"C:\proj", wt: true, pwsh: false);
+        var embedded = TerminalLaunch.BuildEmbedded(TerminalKind.Bash, @"C:\proj", "Ubuntu", Paths(true, true), @"C:\Users\x");
+
+        foreach (var args in new[] { external.Arguments, inWt.Arguments, embedded.Arguments })
+        {
+            Assert.EndsWith(Tail, args);
+            Assert.DoesNotContain(" -u ", args);
+        }
+    }
+
+    [Fact]
+    public void Embedded_powershell_starts_in_the_project()
+    {
+        var r = TerminalLaunch.BuildEmbedded(TerminalKind.PowerShell, @"C:\p\App", "Ubuntu", Paths(true, true), @"C:\Users\x");
+        var noPwsh = TerminalLaunch.BuildEmbedded(TerminalKind.PowerShell, @"C:\p\App", "Ubuntu", Paths(true, false), @"C:\Users\x");
+
+        Assert.Equal((Pwsh, "-NoLogo", @"C:\p\App"), r);
+        Assert.Equal((WinPs, "-NoLogo", @"C:\p\App"), noPwsh);
+    }
+
+    [Fact]
+    public void Embedded_without_project_starts_at_home()
+    {
+        var ps = TerminalLaunch.BuildEmbedded(TerminalKind.PowerShell, null, "Ubuntu", Paths(true, true), @"C:\Users\x");
+        var bash = TerminalLaunch.BuildEmbedded(TerminalKind.Bash, null, "Ubuntu", Paths(true, true), @"C:\Users\x");
+
+        Assert.Equal(@"C:\Users\x", ps.WorkingDirectory);
+        Assert.Equal(Wsl, bash.FileName);
+        Assert.Contains("--cd ~", bash.Arguments);
+        Assert.Equal(@"C:\Users\x", bash.WorkingDirectory);
+    }
+
+    [Fact]
+    public void Embedded_bash_works_from_home_on_windows()
+    {
+        var r = TerminalLaunch.BuildEmbedded(TerminalKind.Bash, @"\\wsl.localhost\Ubuntu\root\proj", "Ubuntu", Paths(true, true), @"C:\Users\x");
+
+        Assert.Equal(@"C:\Users\x", r.WorkingDirectory);
+        Assert.Equal(@"-d Ubuntu --cd ""/root/proj""" + Tail, r.Arguments);
     }
 }

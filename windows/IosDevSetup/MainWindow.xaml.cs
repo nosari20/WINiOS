@@ -1066,8 +1066,8 @@ public sealed partial class MainWindow : Window
         new("vscode-setup", "Set up VS Code for this project (language server, tasks)", ""),
         new("reveal", "Reveal the project in File Explorer", ""),
         new("terminal", "Open a terminal in the project", ""),
-        new("terminal-powershell", "Terminal: Open PowerShell here", ""),
-        new("terminal-bash", "Terminal: Open bash (WSL) here", ""),
+        new("terminal-powershell", "Terminal: Open PowerShell window here", ""),
+        new("terminal-bash", "Terminal: Open bash window here", ""),
         new("view:project", "View: Project", ""),
         new("view:screen", "View: Screen", ""),
         new("screen-window", "View: Screen in its own window", ""),
@@ -1371,10 +1371,7 @@ public sealed partial class MainWindow : Window
             ShowNotice(InfoBarSeverity.Informational, "Open a project first.", "", null);
             return;
         }
-        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
-        var launch = TerminalLaunch.Build(kind, folder, Settings.Distro,
-            WindowsTerminalPath(folder), FindOnPath("pwsh.exe", folder),
-            Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe"), SystemPrograms.WslExe);
+        var launch = TerminalLaunch.Build(kind, folder, Settings.Distro, ShellPaths.Current(folder));
         try
         {
             // An absolute program path, never a bare name: a project folder holding its own wsl.exe must not win.
@@ -1388,34 +1385,6 @@ public sealed partial class MainWindow : Window
         {
             ShowNotice(InfoBarSeverity.Warning, "Could not open the terminal", ex.Message, null);
         }
-    }
-
-    /// <summary>wt.exe is an app execution alias in the user's WindowsApps folder; else an absolute PATH match.</summary>
-    private static string? WindowsTerminalPath(string projectFolder)
-    {
-        var alias = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe");
-        return File.Exists(alias) ? alias : FindOnPath("wt.exe", projectFolder);
-    }
-
-    /// <summary>The full path of a program on PATH; relative and empty entries and the project folder are skipped.</summary>
-    private static string? FindOnPath(string exe, string projectFolder)
-    {
-        var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectFolder));
-        foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            try
-            {
-                var dir = entry.Trim().Trim('"');
-                if (dir.Length == 0 || !Path.IsPathRooted(dir)) continue;
-                dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
-                if (string.Equals(dir, project, StringComparison.OrdinalIgnoreCase)) continue;
-                var file = Path.Combine(dir, exe);
-                if (File.Exists(file)) return file;
-            }
-            catch (ArgumentException) { }
-            catch (NotSupportedException) { }
-        }
-        return null;
     }
 
     /// <summary>When a command is running: asks whether to stop it first (like Xcode's "replace the running build?").</summary>

@@ -388,12 +388,12 @@
                         AccessKey="P"
                         Click="Command_Click"
                         Tag="terminal-powershell"
-                        Text="Open PowerShell here" />
+                        Text="Open PowerShell window here" />
                     <MenuFlyoutItem
                         AccessKey="B"
                         Click="Command_Click"
                         Tag="terminal-bash"
-                        Text="Open bash (WSL) here" />
+                        Text="Open bash window here" />
                 </MenuBarItem>
                 <MenuBarItem AccessKey="H" Title="Help">
                     <MenuFlyoutItem
