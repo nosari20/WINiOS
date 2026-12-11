@@ -52,11 +52,14 @@ public sealed class FollowLimit(TimeSpan? forDuration, string? until, TimeSpan d
         if (request.Has(UntilOption) && !console) return $"{UntilOption} needs {ConsoleOption}.";
         if (!console) return null;
         if (!request.Wait) return $"{ConsoleOption} needs to wait: leave out {CommandSpecs.NoWaitOption}.";
-        if (request.Value(ForOption) is { } text && Durations.Parse(text) == null)
-            return $"{ForOption} {text}: write a duration such as 30s, 2m or 1500ms, at most {Durations.Max.TotalMinutes:0}m.";
+        if (request.Value(ForOption) is { } text && Durations.Parse(text) == null) return BadDuration(text);
         if (request.Value(UntilOption) is { Length: 0 }) return $"{UntilOption} needs a text.";
         return null;
     }
+
+    /// <summary>What a --for that isn't a duration gets (exit 2).</summary>
+    public static string BadDuration(string text) =>
+        $"{ForOption} {text}: write a duration such as 30s, 2m or 1500ms, at most {Durations.Max.TotalMinutes:0}m.";
 
     /// <summary>The request's follow (null without --console). Call <see cref="RequestError"/> first.</summary>
     public static FollowLimit? FromRequest(AgentRequest request) =>

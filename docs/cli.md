@@ -48,6 +48,7 @@ the window's toolbar (Debug or Release).
 | `ipa` | Builds and writes a signed `.ipa` to the project's `xtool` folder | an Apple ID | when it's written |
 | `clean` | Deletes the project's `.build` and `xtool` folders, without asking | | when they're gone |
 | `screenshot` | Saves the device's screen as a PNG and prints its path and pixel size; works while a build runs and never switches the window's project (see [Screenshot](#screenshot)) | the device | when it's saved |
+| `log` | Prints the app's device log (`Logger`, `os_log`, `NSLog`) kept since `run` or `launch`, then follows new entries with `--for`/`--until`; works any time and never switches the window's project (see [Device log](#device-log)) | the device | when it's printed, or the follow ends |
 | `new` | `new <Name> --bundle-id <id>`: makes a project in a new folder `<Name>`, then opens it in the window (see [Making a project](#making-a-project-new-and-init)) | xtool | when it's made |
 | `init` | `init --bundle-id <id>`: makes the current folder (or `--project`), empty or a fresh clone, a project in place, then opens it | xtool | when it's made |
 
@@ -120,7 +121,7 @@ the first of:
 Ending the follow never stops the app: `stop` does. Busy ends once the app is open, as without
 `--console`: while it follows, other commands (`screenshot`, `stop`, even another `run`) work from
 another shell. If the command is killed, the follow ends quietly and the app keeps running.
-Durations are `1500ms`, `30s` or `2m`, at most `60m`. `--for` and `--until` need `--console`;
+Durations are `1500ms`, `30s` or `2m`, at most `60m`. For `run` and `launch`, `--for` and `--until` need `--console`;
 `--console` doesn't go with `--no-wait`; an empty `--until` is refused (exit code 2 for each).
 When the run fails or only installs the app, nothing is followed: its result line is the last.
 
@@ -195,6 +196,50 @@ Screenshot: C:\src\MyApp\xtool\screenshots\20261211-213105.png (1640 × 2360 px,
 Without a device that is ready (plugged in, trusted, tools installed) it prints why and returns 5;
 when the tool fails, 1 with its text. The size is remembered per device, for the touch commands.
 
+### Device log
+
+```
+iOSDevSetup.exe log [--level debug|info|notice|error|fault] [--all-processes] [--grep <text>] [--for <duration>] [--until <text>]
+```
+
+Prints what the app logged with `Logger`, `os_log` or `NSLog` (its `print()` output is the
+console's: `--console`). The device keeps no history: the window keeps the entries in a buffer
+while its log stream runs, and every command-line `run` and `launch` starts the stream for the
+app once it is open. `log` prints the entries of that buffer, oldest first, one per line:
+
+```
+HH:mm:ss.fff LEVEL Process[pid] Subsystem: message
+```
+
+`LEVEL` is `DEBUG`, `INFO`, `NOTICE`, `ERROR` or `FAULT`; `Subsystem: ` is left out when the entry
+has none (or it is the process itself). The lines of a multi-line message follow, indented by 4
+spaces. The last line is the result, `<n> log lines.`, and the exit code is 0 (even for 0 lines).
+
+- The app is the product of the project (`--project`, or the current folder, when it is an xtool
+  project, else the project open in the window), with its extensions (`MyAppWidget` for `MyApp`).
+  The window's project isn't switched. Without a project, `--all-processes` is needed (else exit
+  code 2: `Run log in a project folder, give --project, or use --all-processes.`).
+- `--level`: that level and the ones above it; default `info` (debug entries are hidden, as in the
+  window). `--grep`: only entries whose message, process or subsystem holds the text, in any case.
+- Without `--for` and `--until` it prints the buffer and ends. When no stream was running, it
+  starts one and follows for 10 s (there is nothing to print yet). With `--for` or `--until` it
+  then prints new entries as they come, until the time passes or a new entry holds the `--until`
+  text (case-sensitive; at most 60 minutes with `--until` alone). Not with `--no-wait`.
+- The window has one stream, for the Device log tab, a following `log` and the latest command-line
+  launch: it reads all processes when any of them asks for that, else the app of the latest one,
+  restarting when that changes (the buffer stays).
+- Without a device that is ready, it prints why and returns 5.
+
+```
+$ iOSDevSetup.exe launch
+...
+$ iOSDevSetup.exe log --for 5s
+09:38:14.748 NOTICE MyApp[412] Loaded 12 items
+09:38:15.102 ERROR MyApp[412] Network: Request failed
+    URL: https://example.com/items
+2 log lines.
+```
+
 ## Options
 
 | Option | Meaning |
@@ -206,8 +251,11 @@ when the tool fails, 1 with its text. The size is remembered per device, for the
 | `--env KEY=VALUE` | `run`, `launch`: an environment variable for this launch; repeatable. |
 | `--managed-config <file.plist>` | `run`, `launch`: a managed app configuration (a dictionary plist) for this launch. Any of these three replaces all the saved Run options for that launch; nothing is saved. |
 | `--console` | `run`, `launch`: then print the app's output until it quits, `--until`'s text or `--for`'s time; see [Reading the app's output](#reading-the-apps-output---console). |
-| `--for <duration>` | `run`, `launch` with `--console`: follow at most this long (`1500ms`, `30s`, `2m`; at most `60m`). Default: 60 s without `--until`. |
-| `--until <text>` | `run`, `launch` with `--console`: stop following at the first line holding this text (case-sensitive). |
+| `--for <duration>` | `run`, `launch` with `--console`, and `log`: follow at most this long (`1500ms`, `30s`, `2m`; at most `60m`). Default: 60 s without `--until` (`log`: no follow, or 10 s when it starts the stream). |
+| `--until <text>` | `run`, `launch` with `--console`, and `log`: stop following at the first new line holding this text (case-sensitive). |
+| `--level <level>` | `log`: `debug`, `info`, `notice`, `error` or `fault`: that level and the ones above. Default: `info`. |
+| `--all-processes` | `log`: every process's entries, not only the project's app and its extensions. Needed without a project. |
+| `--grep <text>` | `log`: only entries whose message, process or subsystem holds this text (any case). |
 | `--out <file.png>` | `screenshot`: where to save: a `.png` path in an existing folder. Default: the project's `xtool\screenshots` folder. |
 | `--bundle-id <id>` | `new`, `init`: the app's bundle ID, `com.<you>.<name>`. Required; `com.example.*` is refused. |
 | `--in <folder>` | `new`: the folder the project's folder is made in. Default: the current folder. |
@@ -257,10 +305,10 @@ Known limits, in this version:
 |---|---|---|
 | 0 | Succeeded | Go on. After `run`, a last line `The app is installed...` means the app isn't open: ask the user. |
 | 1 | Failed; the last line says why | Compile errors or failed tests: fix them, run again. After `--console`, `App crashed: ...`: fix the crash. Anything else (`Not signed in`, `Apple ID sign-in needed`, `Device not ready`, `Install failed`): ask the user. |
-| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file, `--for`/`--until` without `--console`, `--console` with `--no-wait`; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
+| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file, `--for`/`--until` without `--console`, `--console` with `--no-wait`; for `log`, no project and no `--all-processes`, a bad `--level`, `--for`/`--until` with `--no-wait`; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
 | 3 | The window didn't start | Ask the user to look at iOS Dev Setup. |
 | 4 | Busy with another command, maybe the user's | Wait (half a minute or so) and run again. Don't `stop` what you didn't start. |
-| 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`): ask the user. |
+| 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`), or no device ready for `screenshot` or `log`: ask the user. |
 
 If the last line isn't about your code, ask the user rather than retrying.
 

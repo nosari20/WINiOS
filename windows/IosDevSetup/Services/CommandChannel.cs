@@ -54,7 +54,7 @@ public static class CommandChannel
         The command runs in the iOS Dev Setup window (started if needed), as its toolbar would, on the
         project in the current folder, with the scheme chosen there (Debug or Release). Its output is
         printed as it comes; the last line is the result. build, run, launch, test, ipa, clean, new, init:
-        one at a time, here or in the window; stop and screenshot any time.
+        one at a time, here or in the window; stop, screenshot and log any time.
 
         Commands (each returns when it has finished)
           build   Build the app. Errors: path/File.swift:12:5: error: message (warnings alike).
@@ -67,6 +67,9 @@ public static class CommandChannel
           clean   Delete the project's .build and xtool folders (no question asked).
           screenshot  Save the device screen as a PNG (--out, else <project>\xtool\screenshots);
                   last line: Screenshot: <path> (<w> × <h> px, portrait|landscape). Needs the device.
+          log     Print the app's device log (Logger, os_log, NSLog) kept since run or launch, one
+                  entry per line: HH:mm:ss.fff LEVEL Process[pid] Subsystem: message; last line:
+                  <n> log lines. No log kept yet: it starts one and follows 10s. Needs the device.
           new     new <Name> --bundle-id <id>: make a project in <Name> (in --in or the current folder).
           init    init --bundle-id <id>: make the current folder (empty or a fresh clone) a project;
                   README, LICENSE and .gitignore stay. Other files there: exit 2, naming them.
@@ -88,8 +91,11 @@ public static class CommandChannel
                               a line holds --until's text, or --for's time passes (default 60s);
                               the last line says which. The app keeps running; other commands
                               run meanwhile. Not with --no-wait.
-          --for <duration>    run, launch --console: follow at most this long: 30s, 2m, 1500ms (max 60m).
-          --until <text>      run, launch --console: stop following at a line holding this text.
+          --for <duration>    run, launch --console, log: follow at most: 30s, 2m, 1500ms (max 60m).
+          --until <text>      run, launch --console, log: stop following at a new line holding this text.
+          --level <level>     log: debug, info (default), notice, error or fault, and the levels above.
+          --all-processes     log: every process, not only the project's app and its extensions.
+          --grep <text>       log: only entries holding this text (any case).
           --out <file.png>    screenshot: a full or relative path to a .png (its folder must exist).
           --bundle-id <id>    new, init: the app's ID, com.<you>.<name>. Required: ask the user for
                               their prefix (com.example is refused).

@@ -69,6 +69,15 @@ public static class CommandSpecs
         new("clean", 0, 0, None, OneAtATime: true) { OpensProject = true },
         // Never busy, never switches the project: it works while a build runs.
         new("screenshot", 0, 0, new Dictionary<string, OptionKind> { [ScreenGeometry.OutOption] = OptionKind.Value }, OneAtATime: false),
+        // Never busy, never switches the project: prints (and follows) the app's device log.
+        new("log", 0, 0, new Dictionary<string, OptionKind>
+        {
+            [LogFormat.LevelOption] = OptionKind.Value,
+            [LogFormat.AllProcessesOption] = OptionKind.Flag,
+            [LogFormat.GrepOption] = OptionKind.Value,
+            [FollowLimit.ForOption] = OptionKind.Value,
+            [FollowLimit.UntilOption] = OptionKind.Value,
+        }, OneAtATime: false),
         // They make the project, then open it themselves.
         new("new", 1, 1, new Dictionary<string, OptionKind>
         {

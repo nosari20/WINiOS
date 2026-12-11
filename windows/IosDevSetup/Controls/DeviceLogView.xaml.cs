@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Text.RegularExpressions;
 using IosDevSetup.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -14,33 +13,35 @@ namespace IosDevSetup.Controls;
 
 /// <summary>
 /// Live log of the device, like Console.app: "Only my app" streams the project's processes, app and
-/// extensions (pymobiledevice3 syslog live --regex); "All processes" streams everything. Lines go
-/// into a ring buffer; levels, image and text filters apply to it while streaming, and are kept per
-/// project. Messages from os_log, Logger and NSLog show up; print() output goes to the app console.
+/// extensions (pymobiledevice3 syslog live --regex); "All processes" streams everything. The stream and
+/// its ring buffer are the app's one <see cref="DeviceLogStream"/>, which this view holds while it is
+/// started (the command line holds it too); levels, image and text filters apply to the buffer while
+/// streaming, and are kept per project. Messages from os_log, Logger and NSLog show up; print() output
+/// goes to the app console.
 /// </summary>
 public sealed partial class DeviceLogView : UserControl
 {
-    private const string Pymobiledevice3 = "/opt/pymobiledevice3/bin/pymobiledevice3";
     private const int MaxShown = 20000;
 
     private static AppState State => AppState.Current;
     private static AppSettings Settings => State.Settings;
+    private static DeviceLogStream Stream => DeviceLogStream.Shared;
 
-    private readonly LogBuffer _buffer = new();
-    private readonly LogLineParser _parser = new();
+    private readonly LogBuffer _buffer = Stream.Buffer;
     private readonly ObservableCollection<LogEntry> _rows = [];
     private readonly List<LogEntry> _fresh = [];
     private readonly DispatcherQueueTimer _timer;
     private LogFilter _filter = new();
     private long _shownVersion;
-    private CancellationTokenSource? _cts;
-    private string? _streamApp;
+    private IDisposable? _hold;     // this view's hold on the stream, while it is started
+    private string? _streamApp;     // the app it was started for (null: all processes)
     private bool _loading;
 
     /// <summary>Raised on the UI thread when streaming starts or stops.</summary>
     public event EventHandler? RunningChanged;
 
-    public bool IsRunning => _cts != null;
+    /// <summary>The view is started (it holds the stream).</summary>
+    public bool IsRunning => _hold != null;
 
     public DeviceLogView()
     {
@@ -54,6 +55,19 @@ public sealed partial class DeviceLogView : UserControl
         _timer.Interval = TimeSpan.FromMilliseconds(150);
         _timer.Tick += (_, _) => Pull();
         _timer.Start();
+        Stream.RunningChanged += () => DispatcherQueue.TryEnqueue(OnStreamRunningChanged);
+    }
+
+    /// <summary>The tool ended by itself (the device went away): the view stops, as the stream did.</summary>
+    private void OnStreamRunningChanged()
+    {
+        if (!Stream.Running && _hold != null)
+        {
+            _hold.Dispose();
+            _hold = null;
+            RunningChanged?.Invoke(this, EventArgs.Empty);
+        }
+        UpdateState();
     }
 
     private bool AppOnly => ScopeBox.SelectedIndex == 0;
@@ -220,7 +234,9 @@ public sealed partial class DeviceLogView : UserControl
                              "print() output goes to the Console tab instead (Settings > Run > Show the app's console). " +
                              "Debug lines are hidden until you turn on the Debug chip.";
         }
-        var stream = IsRunning ? $"Streaming {Description()}" : total > 0 ? "Stopped" : "";
+        var stream = IsRunning ? $"Streaming {Description()}"
+            : Stream.Running ? $"Streaming {Description()} for the command line"
+            : total > 0 ? "Stopped" : "";
         var shown = total > 0 ? $"{_rows.Count:N0} of {total:N0} lines shown" : "";
         var paused = PauseButton.IsChecked == true ? "view paused" : "";
         StateText.Text = string.Join("  ·  ", new[] { stream, shown, paused, _problem }.Where(s => !string.IsNullOrEmpty(s)));
@@ -262,21 +278,24 @@ public sealed partial class DeviceLogView : UserControl
         Settings.LogAllProcesses = !AppOnly;
         Settings.Save();
         UpdateState();
-        // The scope is applied where the log is read: restart the stream with the new one.
-        if (IsRunning) { Stop(); DispatcherQueue.TryEnqueue(() => _ = StartWhenStoppedAsync()); }
+        // The scope is applied where the log is read: hold the stream with the new one (it restarts).
+        if (IsRunning) Restart();
         else ApplyFilter(save: false);
     }
 
-    private async Task StartWhenStoppedAsync()
+    // A new hold for the current scope, then the old one released: the stream doesn't stop in between.
+    private void Restart()
     {
-        for (var i = 0; i < 50 && IsRunning; i++) await Task.Delay(100);
-        await StartAsync();
+        var old = _hold;
+        _hold = null;
+        Start();
+        old?.Dispose();
     }
 
     private void StartStop_Click(object sender, RoutedEventArgs e)
     {
         if (IsRunning) Stop();
-        else _ = StartAsync();
+        else Start();
     }
 
     /// <summary>Starts following the project's app (after Run), unless a log is already running.</summary>
@@ -284,60 +303,38 @@ public sealed partial class DeviceLogView : UserControl
     {
         if (State.Status?.DeviceReady != true || AppName == null) return;
         if (IsRunning && (!AppOnly || _streamApp == AppName)) return;
-        if (IsRunning) Stop();
+        var old = _hold;   // released once the new hold is taken: the stream doesn't stop in between
+        _hold = null;
         ScopeBox.SelectedIndex = 0;
-        _ = StartWhenStoppedAsync();
+        Start();
+        old?.Dispose();
     }
 
+    // What the stream reads now: the command line may have widened it to all processes.
     private string Description() =>
-        _streamApp != null ? $"{_streamApp} and its extensions" : "all processes";
+        Stream.App is { } app ? $"{app} and its extensions" : "all processes";
 
-    public async Task StartAsync()
+    /// <summary>Starts the view: holds the stream for the scope chosen (Only my app, or All processes).</summary>
+    public void Start()
     {
         if (IsRunning) return;
         var app = AppOnly ? AppName : null;
-        string command;
-        if (State.Status?.LauncherInstalled == true)
-        {
-            // The app and its extensions (a broadcast or widget extension runs as "<App>Broadcast"...):
-            // processes whose name starts with the product name. The regex applies to the whole line,
-            // "date time Process{image}[pid] <Level>: message". Other names: that process only.
-            var processes = app == null ? ""
-                : PlainNameRegex().IsMatch(app) ? " -e " + Wsl.Quote($@"^\S+ \S+ {app}[A-Za-z0-9_]*[\[{{]")
-                : " --process-name " + Wsl.Quote(app);
-            command = "export USBMUXD_SOCKET_ADDRESS=/var/run/usbmuxd NO_COLOR=1 TERM=dumb; " +
-                      $"exec {Pymobiledevice3} syslog live{processes}";
-        }
-        else
-        {
-            // Without pymobiledevice3: idevicesyslog, filtered here by process name.
-            command = "exec idevicesyslog --no-colors" + (app != null ? " --process " + Wsl.Quote(app) : "");
-        }
-
         _streamApp = app;
-        _cts = new CancellationTokenSource();
-        _parser.Reset();
+        _hold = Stream.Hold(app);
         ApplyFilter(save: false);
         UpdateState();
         RunningChanged?.Invoke(this, EventArgs.Empty);
-        try
-        {
-            await Wsl.RunAsync(Settings.Distro, command, line =>
-            {
-                var result = _parser.Feed(line);
-                if (result.Entry != null) _buffer.Apply(result);
-            }, user: "root", cancellationToken: _cts.Token);
-        }
-        finally
-        {
-            _cts.Dispose();
-            _cts = null;
-            UpdateState();
-            RunningChanged?.Invoke(this, EventArgs.Empty);
-        }
     }
 
-    public void Stop() => _cts?.Cancel();
+    /// <summary>Stops the view: releases its hold (the stream goes on while the command line holds it).</summary>
+    public void Stop()
+    {
+        if (_hold == null) return;
+        _hold.Dispose();
+        _hold = null;
+        UpdateState();
+        RunningChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public void Clear()
     {
@@ -396,7 +393,4 @@ public sealed partial class DeviceLogView : UserControl
         if (args.TryGetPosition(sender, out var point)) menu.ShowAt(sender, point);
         else menu.ShowAt(args.OriginalSource as FrameworkElement ?? (FrameworkElement)sender);
     }
-
-    [GeneratedRegex("^[A-Za-z0-9_]+$")]
-    private static partial Regex PlainNameRegex();
 }

@@ -24,11 +24,15 @@ public static class DeviceHint
         _ => (Level.Warning, "Not trusted yet", "Unlock the device, click Pair and tap Trust on it. " + s.DeviceError),
     };
 
-    /// <summary>Why the device's tools (screenshot, apps) can't run, as the Device page says it; null when they can.</summary>
-    public static string? ToolsProblem(EnvStatus? s)
+    /// <summary>Why the device can't be reached (not plugged in, not trusted...), as the Device page says it; null when it's ready.</summary>
+    public static string? DeviceProblem(EnvStatus? s)
     {
         if (s == null) return "The setup status isn't known yet: try again in a moment.";
         if (!s.DeviceReady) { var (_, title, message) = Of(s); return $"{title}. {message}"; }
-        return s.LauncherInstalled ? null : "pymobiledevice3 isn't installed (Environment > Build tools).";
+        return null;
     }
+
+    /// <summary>Why the device's tools (screenshot, apps) can't run, as the Device page says it; null when they can.</summary>
+    public static string? ToolsProblem(EnvStatus? s) =>
+        DeviceProblem(s) ?? (s!.LauncherInstalled ? null : "pymobiledevice3 isn't installed (Environment > Build tools).");
 }

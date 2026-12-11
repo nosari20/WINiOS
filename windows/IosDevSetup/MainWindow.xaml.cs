@@ -235,6 +235,7 @@ public sealed partial class MainWindow : Window
             SavePlacement();
             Build.Stop();
             DeviceLog.Stop();
+            DeviceLogStream.Shared.Shutdown();
             AppConsole.Stop();
             MonitorPanel.Stop();
             TerminalSessions.Shared.CloseAll();
@@ -1207,6 +1208,8 @@ public sealed partial class MainWindow : Window
                 return await CreateFromCommandLineAsync(request, report);
             case "screenshot":
                 return await ScreenshotFromCommandLineAsync(request, report);
+            case "log":
+                return await LogFromCommandLineAsync(request, report, clientGone);
             default:
                 report($"Unknown command: {request.Command}.");
                 return 2;
@@ -1265,6 +1268,76 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
+    /// log from the command line: prints the buffered entries of the app (the product of the project given, else of
+    /// the open one; never opens or switches it) or of every process, then follows new ones with --for/--until, or
+    /// for <see cref="LogFormat.DefaultFollow"/> when it had to start the stream. It holds the stream while it
+    /// follows, and releases it on every way out.
+    /// </summary>
+    private async Task<int> LogFromCommandLineAsync(AgentRequest request, Action<string> report, CancellationToken clientGone)
+    {
+        if (LogFormat.RequestError(request) is { } bad) { report(bad); return 2; }
+        var all = request.Has(LogFormat.AllProcessesOption);
+        string? app = null;
+        if (!all)
+        {
+            var project = new[] { request.Project, Ws.IsOpen ? Ws.Path : null }
+                .FirstOrDefault(folder => folder != null && File.Exists(Path.Combine(folder, "xtool.yml")));
+            app = project != null ? ProjectFiles.ReadProductName(project) : null;
+            if (app == null) { report(LogFormat.NoAppText); return 2; }
+        }
+        if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
+        if (DeviceHint.DeviceProblem(State.Status) is { } noDevice) { report(noDevice); return 5; }
+
+        var stream = DeviceLogStream.Shared;
+        var filter = LogFormat.Filter(app, request.Value(LogFormat.LevelOption), request.Value(LogFormat.GrepOption), all);
+        var count = 0;
+        void Print(string entry)
+        {
+            Interlocked.Increment(ref count);
+            foreach (var line in entry.Split('\n')) report(line);
+        }
+
+        if (LogFormat.Follow(request, stream.Running) is not { } limit)
+        {
+            foreach (var entry in stream.Buffer.Snapshot(filter)) Print(LogFormat.Line(entry));
+            report(LogFormat.Result(count));
+            return 0;
+        }
+
+        // New entries go through the follower (it ends at --until's text, the time, or the client gone); those in
+        // the buffer are printed first, and the tail drops them when the stream reports them too.
+        const int QuietMs = 250;
+        var follower = new ConsoleFollower(limit, Print);
+        var tail = new LogTail(filter, entry => follower.OnLine(LogFormat.Line(entry)));
+        void OnEntry(LogEntry entry) => tail.OnEntry(entry, Environment.TickCount64);
+        stream.Entry += OnEntry;
+        IDisposable? hold = null;
+        try
+        {
+            hold = stream.Hold(app);
+            var buffered = stream.Buffer.Snapshot(null);
+            foreach (var entry in buffered)
+                if (filter.Matches(entry)) Print(LogFormat.Line(entry));
+            tail.Start(buffered.Count > 0 ? buffered[^1].Id : 0);
+            var wait = follower.WaitAsync(clientGone);
+            while (!wait.IsCompleted)
+            {
+                await Task.WhenAny(wait, Task.Delay(QuietMs));
+                tail.Flush(Environment.TickCount64, QuietMs);
+            }
+            await wait;
+        }
+        finally
+        {
+            stream.Entry -= OnEntry;
+            follower.End(FollowEnd.Detached);   // no more lines from here
+            hold?.Dispose();
+        }
+        report(LogFormat.Result(Volatile.Read(ref count)));
+        return 0;
+    }
+
+    /// <summary>
     /// run/launch --console: launches with the console (taking it over), then prints the app's lines until it
     /// quits, the --until text or the time; the result line says which. Busy ends once the app is open, as
     /// without --console: other commands run meanwhile. Ending never stops the app.
@@ -1291,6 +1364,20 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // The device log stream held for the latest command-line run or launch, so what the app logs is in the buffer
+    // for log. One at a time: the next launch's hold replaces it.
+    private IDisposable? _launchLogHold;
+
+    /// <summary>A command-line run or launch opened the app: hold the log stream for it (its product name), and
+    /// release the previous launch's hold once the new one is taken (the stream doesn't stop in between).</summary>
+    private void HoldLogForLaunch()
+    {
+        if (State.Status?.ProductName is not { Length: > 0 } product) return;
+        var previous = _launchLogHold;
+        _launchLogHold = DeviceLogStream.Shared.Hold(product);
+        previous?.Dispose();
+    }
+
     /// <summary>A toolbar command from the command line: its output as it comes, then its result line.</summary>
     private async Task<int> RunBuildServiceCommandAsync(string command, Action<string> report, string? launchOptions = null,
         ConsoleFollower? follow = null)
@@ -1305,8 +1392,10 @@ public sealed partial class MainWindow : Window
         try
         {
             var finishes = Build.Finishes;
+            var opens = Build.AppOpens;
             // Notices (why it didn't run) come back as output lines; no dialog waits for an answer.
             await RunFromCommandLineAsync(command, OnLine, launchOptions, follow);
+            if (Build.AppOpens != opens) HoldLogForLaunch();
             var ran = Build.Finishes != finishes;
             // stop fails only when closing the app fails (cancelling a command is a success).
             var exitRan = command == "stop" ? ran && Build.CommandId == "close-app" : ran;
@@ -1538,7 +1627,7 @@ public sealed partial class MainWindow : Window
             case "show-monitor": ShowDock("monitor"); break;
             case "start-log":
                 ShowDock("log");
-                if (DeviceLog.IsRunning) DeviceLog.Stop(); else _ = DeviceLog.StartAsync();
+                if (DeviceLog.IsRunning) DeviceLog.Stop(); else DeviceLog.Start();
                 break;
             case "palette": OpenPalette(); break;
             case "screen-window": PopOutScreen(); break;
