@@ -1176,7 +1176,7 @@ public sealed partial class MainWindow : Window
     /// <param name="launchOptions">run, open-app: launch options for this launch only (the command line's
     /// one-shot options), never saved; null: the project's saved Run options.</param>
     /// <param name="follow">run, open-app: a command-line --console (see <see cref="AppConsoleView.LaunchAsync"/>).</param>
-    public Task RunFromCommandLineAsync(string id, Action<string> report, string? launchOptions = null, Action? follow = null) =>
+    public Task RunFromCommandLineAsync(string id, Action<string> report, string? launchOptions = null, ConsoleFollower? follow = null) =>
         RunCommandAsync(id, report, launchOptions, follow);
 
     /// <summary>
@@ -1272,18 +1272,13 @@ public sealed partial class MainWindow : Window
     private async Task<int> FollowFromCommandLineAsync(string id, FollowLimit limit, Action<string> report,
         string? launchOptions, CancellationToken clientGone)
     {
+        // The console's session for this launch reports to this follower only (ConsoleSession).
         var follower = new ConsoleFollower(limit, report);
-        void OnEnded(FollowEnd end, string? detail) => follower.End(end, detail);
-        void Subscribe()
-        {
-            AppConsole.Line += follower.OnLine;
-            AppConsole.Ended += OnEnded;
-        }
         var opens = Build.AppOpens;
         AppConsole.TakeOver();
         try
         {
-            var code = await RunBuildServiceCommandAsync(id, report, launchOptions, Subscribe);
+            var code = await RunBuildServiceCommandAsync(id, report, launchOptions, follower);
             // Not opened (failed, stopped, or installed only): the result line above says why.
             if (code != 0 || Build.AppOpens == opens) return code;
             var (end, detail) = await follower.WaitAsync(clientGone);
@@ -1293,14 +1288,12 @@ public sealed partial class MainWindow : Window
         finally
         {
             follower.End(FollowEnd.Detached);   // no more lines from here
-            AppConsole.Line -= follower.OnLine;
-            AppConsole.Ended -= OnEnded;
         }
     }
 
     /// <summary>A toolbar command from the command line: its output as it comes, then its result line.</summary>
     private async Task<int> RunBuildServiceCommandAsync(string command, Action<string> report, string? launchOptions = null,
-        Action? follow = null)
+        ConsoleFollower? follow = null)
     {
         string? last = null;
         void OnLine(string line)
@@ -1315,10 +1308,12 @@ public sealed partial class MainWindow : Window
             // Notices (why it didn't run) come back as output lines; no dialog waits for an answer.
             await RunFromCommandLineAsync(command, OnLine, launchOptions, follow);
             var ran = Build.Finishes != finishes;
+            // stop fails only when closing the app fails (cancelling a command is a success).
+            var exitRan = command == "stop" ? ran && Build.CommandId == "close-app" : ran;
             // The result, unless its notice just said it.
             if (ran && Build.ResultTitle is { } title && title + (Build.ResultMessage is { } m ? ": " + m : "") is var result && result != last)
                 report(result);
-            return CommandChannel.ExitCode(command, ran, Build.Phase == BuildPhase.Succeeded);
+            return CommandChannel.ExitCode(command, exitRan, Build.Phase == BuildPhase.Succeeded);
         }
         finally
         {
@@ -1421,7 +1416,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task RunCommandAsync(string id, Action<string>? commandLine, string? launchOptions = null, Action? follow = null)
+    private async Task RunCommandAsync(string id, Action<string>? commandLine, string? launchOptions = null, ConsoleFollower? follow = null)
     {
         var previous = _commandLine;
         if (commandLine != null) _commandLine = commandLine;
@@ -1461,7 +1456,7 @@ public sealed partial class MainWindow : Window
         return saved;
     }
 
-    private async Task RunCommandCoreAsync(string id, bool fromCommandLine, string? launchOptions = null, Action? follow = null)
+    private async Task RunCommandCoreAsync(string id, bool fromCommandLine, string? launchOptions = null, ConsoleFollower? follow = null)
     {
         if (id.StartsWith("view:", StringComparison.Ordinal)) { Navigate(id[5..]); return; }
         if (id is "run" or "build" or "ipa" or "test" && !await SaveBeforeCommandAsync()) return;
@@ -1473,7 +1468,8 @@ public sealed partial class MainWindow : Window
             case "test":
                 await BuildCommandAsync(id, launchOptions, follow);
                 break;
-            case "stop": await Build.StopAsync(); break;
+            // The console's app too, when one runs (opened by another command, or a command-line --console).
+            case "stop": await Build.StopAsync(AppConsole.ProjectPath); break;
             case "clean":
                 if (!RequireProject() || !await RequireIdleAsync("clean")) return;
                 // Typed as a command, it is meant: the window may not even be in front to answer.
@@ -1701,7 +1697,7 @@ public sealed partial class MainWindow : Window
         return !Build.IsRunning;
     }
 
-    private async Task BuildCommandAsync(string id, string? launchOptions = null, Action? follow = null)
+    private async Task BuildCommandAsync(string id, string? launchOptions = null, ConsoleFollower? follow = null)
     {
         if (!Ws.IsOpen) { RequireProject(); return; }
         var verb = id switch { "run" => "run again", "ipa" => "export", "test" => "test", _ => "build again" };

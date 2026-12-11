@@ -13,17 +13,14 @@ public static class Scripts
 
     public static string FolderPath => Dir;
 
-    /// <summary>Writes the script and returns its path as seen from WSL.</summary>
+    /// <summary>Writes the script (unless it is there already: a running one is held open) and returns its path
+    /// as seen from WSL.</summary>
     public static string ExtractForWsl(string name)
     {
-        Directory.CreateDirectory(Dir);
-        var path = Path.Combine(Dir, name);
-        using (var source = typeof(Scripts).Assembly.GetManifestResourceStream(name)
-                            ?? throw new InvalidOperationException($"Missing embedded script {name}"))
-        using (var target = File.Create(path))
-        {
-            source.CopyTo(target);
-        }
-        return Wsl.ToWslPath(path);
+        using var source = typeof(Scripts).Assembly.GetManifestResourceStream(name)
+                           ?? throw new InvalidOperationException($"Missing embedded script {name}");
+        using var content = new MemoryStream();
+        source.CopyTo(content);
+        return Wsl.ToWslPath(ScriptFile.Deploy(Dir, name, content.ToArray()));
     }
 }

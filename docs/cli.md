@@ -44,7 +44,7 @@ the window's toolbar (Debug or Release).
 | `run` | Builds, installs and opens the app on the device (closing the old one first) | the device, an Apple ID | once the app is open, or installed but not opened (see below) |
 | `launch` | Opens the app already installed on the device, without building (see [Launch options](#launch-options-run-and-launch)); the launcher's message and exit code 1 when it isn't installed | the device | once the app is open |
 | `test` | `swift test` in WSL for the package's test targets (XCTest and Swift Testing) | | when the tests end |
-| `stop` | Stops what is running: a build, a run, tests. Never refused as busy. With nothing running, closes the app `run` opened | | once stopped or closed |
+| `stop` | Stops what is running: a build, a run, tests. Never refused as busy. With nothing running, closes the app `run` or `launch` opened, or the one the Console shows (a `--console` follow then ends `App quit.`); exit code 1 when closing it fails | | once stopped or closed |
 | `ipa` | Builds and writes a signed `.ipa` to the project's `xtool` folder | an Apple ID | when it's written |
 | `clean` | Deletes the project's `.build` and `xtool` folders, without asking | | when they're gone |
 | `screenshot` | Saves the device's screen as a PNG and prints its path and pixel size; works while a build runs and never switches the window's project (see [Screenshot](#screenshot)) | the device | when it's saved |

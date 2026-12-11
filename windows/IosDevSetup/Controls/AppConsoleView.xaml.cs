@@ -14,11 +14,15 @@ public sealed partial class AppConsoleView : UserControl
 {
     private static AppSettings Settings => AppState.Current.Settings;
     private readonly DispatcherQueue _queue;
-    private CancellationTokenSource? _cts;
-    private bool _detaching;
-    private bool _takenOver;
+    // The session showing now (null: none), its project, and when its launcher has stopped (before the quit report).
+    private ConsoleSession? _session;
+    private string? _sessionProject;
+    private Task _sessionStopped = Task.CompletedTask;
     private string? _product;
     private int? _pid;
+
+    /// <summary>How long a new launch waits for the previous session's launcher to stop.</summary>
+    private static readonly TimeSpan PreviousSessionWait = TimeSpan.FromSeconds(30);
 
     /// <summary>Raised on the UI thread when the console attaches or detaches.</summary>
     public event EventHandler? RunningChanged;
@@ -30,19 +34,10 @@ public sealed partial class AppConsoleView : UserControl
     /// </summary>
     public Func<string, Task<string?>>? AppQuitReport { get; set; }
 
-    /// <summary>
-    /// A line the app printed, in the session being followed (a reader thread). Subscribe in the follow callback
-    /// of <see cref="LaunchAsync"/>; the session's end drops the subscribers.
-    /// </summary>
-    public event Action<string>? Line;
+    public bool IsRunning => _session != null;
 
-    /// <summary>
-    /// The followed session ended (UI thread), once, with the crash for <see cref="FollowEnd.AppCrashed"/>. Not
-    /// raised when the app never opened (the launch's result says why).
-    /// </summary>
-    public event Action<FollowEnd, string?>? Ended;
-
-    public bool IsRunning => _cts != null;
+    /// <summary>The project whose app the console shows; null when none runs.</summary>
+    public string? ProjectPath => _session != null ? _sessionProject : null;
 
     public AppConsoleView()
     {
@@ -80,21 +75,11 @@ public sealed partial class AppConsoleView : UserControl
     private void Detach_Click(object sender, RoutedEventArgs e) => Stop();
 
     /// <summary>Stops showing the output; the app keeps running.</summary>
-    public void Stop()
-    {
-        if (_cts == null) return;
-        _detaching = true;
-        _cts.Cancel();
-    }
+    public void Stop() => _session?.Detach();
 
     /// <summary>A command-line --console launch is starting: the session showing now (the window's or another
     /// follower's) ends as taken over, before the launch closes the app (run does, to install it again).</summary>
-    public void TakeOver()
-    {
-        if (!IsRunning) return;
-        _takenOver = true;
-        Stop();
-    }
+    public void TakeOver() => _session?.TakeOver();
 
     public void Clear() => Lines.Clear();
 
@@ -103,81 +88,77 @@ public sealed partial class AppConsoleView : UserControl
     /// coming until it quits or Detach), otherwise why it couldn't be opened.
     /// </summary>
     /// <param name="launchOptions">Launch options for this launch only; null: the saved Run options.</param>
-    /// <param name="follow">A command-line follow (--console): it takes the console over from whoever has it, and
-    /// is called on the UI thread once the previous session has ended, before this one starts, to subscribe
-    /// to <see cref="Line"/> and <see cref="Ended"/>.</param>
-    public Task<string?> LaunchAsync(string projectPath, string? launchOptions = null, Action? follow = null)
+    /// <param name="follower">A command-line follow (--console): it takes the console over from whoever has it, and
+    /// gets this session's lines and end only.</param>
+    public Task<string?> LaunchAsync(string projectPath, string? launchOptions = null, ConsoleFollower? follower = null)
     {
         var opened = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _queue.TryEnqueue(() => _ = RunAsync(projectPath, opened, launchOptions, follow));
+        _queue.TryEnqueue(() => _ = RunAsync(projectPath, opened, launchOptions, follower));
         return opened.Task;
     }
 
-    private async Task RunAsync(string projectPath, TaskCompletionSource<string?> opened, string? launchOptions, Action? follow)
+    private async Task RunAsync(string projectPath, TaskCompletionSource<string?> opened, string? launchOptions, ConsoleFollower? follower)
     {
-        if (follow != null && IsRunning) _takenOver = true;   // the session being stopped says so
-        Stop();
-        for (var i = 0; i < 50 && IsRunning; i++) await Task.Delay(100);
-        var cts = new CancellationTokenSource();
-        _cts = cts;
-        _detaching = false;
-        _takenOver = false;
+        if (follower != null) TakeOver(); else Stop();
+        // One launcher at a time: wait for the previous one to stop (its quit report may go on). A session's state
+        // is its own, so one that stops even later never touches this one.
+        var previous = _sessionStopped;
+        if (await Task.WhenAny(previous, Task.Delay(PreviousSessionWait)) != previous)
+            Lines.Append("===== The previous console didn't stop: its lines may still show here =====");
+
+        var session = new ConsoleSession(follower);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _session = session;
+        _sessionProject = projectPath;
+        _sessionStopped = stopped.Task;
         _pid = null;
-        follow?.Invoke();
-        _product = AppState.Current.Status?.ProductName ?? Path.GetFileName(projectPath);
-        var exited = false;
-        var appOpened = false;
-        string? last = null;
-        Lines.Append($"===== {_product} {DateTime.Now:HH:mm:ss} =====");
+        var product = _product = AppState.Current.Status?.ProductName ?? Path.GetFileName(projectPath);
+        Lines.Append($"===== {product} {DateTime.Now:HH:mm:ss} =====");
         Update();
         RunningChanged?.Invoke(this, EventArgs.Empty);
         try
         {
             await Actions.LaunchWithConsoleAsync(projectPath, line =>
             {
-                if (line.StartsWith("@@pid ", StringComparison.Ordinal))
+                switch (session.Read(line))
                 {
-                    var parts = line.Split(' ', 3);
-                    if (int.TryParse(parts[1], out var pid)) _queue.TryEnqueue(() => { _pid = pid; Update(); });
-                    appOpened = true;
-                    opened.TrySetResult(null);
-                    return;
+                    case SessionOutput.Opened:
+                        if (session.Pid is { } pid) _queue.TryEnqueue(() => { if (_session == session) { _pid = pid; Update(); } });
+                        opened.TrySetResult(null);
+                        break;
+                    case SessionOutput.Line:
+                        Lines.Append(line);
+                        break;
                 }
-                if (line.StartsWith("@@exited", StringComparison.Ordinal)) { exited = true; return; }
-                if (!string.IsNullOrWhiteSpace(line)) last = line.Trim();
-                Lines.Append(line);
-                Line?.Invoke(line);
-            }, cts.Token, launchOptions);
+            }, session.Token, launchOptions);
         }
         catch (Exception ex)
         {
-            last = ex.Message;
+            session.Last = ex.Message;
         }
         finally
         {
-            opened.TrySetResult(last?.TrimEnd('.') ?? "the app couldn't be opened");
-            var quit = exited && !_detaching;
-            var takenOver = _takenOver;
-            Lines.Append(takenOver ? FollowLimit.TakenOverText
-                : quit ? $"===== {_product} quit {DateTime.Now:HH:mm:ss} =====" : $"===== Detached {DateTime.Now:HH:mm:ss} =====");
-            cts.Dispose();
-            _cts = null;
-            Update();
-            if (quit) StateText.Text = $"{_product} quit at {DateTime.Now:HH:mm:ss}";
-            // This session's followers are done: the next session (maybe starting while the crash is looked
-            // for) has its own.
-            var ended = Ended;
-            Line = null;
-            Ended = null;
-            RunningChanged?.Invoke(this, EventArgs.Empty);
-            string? crash = null;
-            if (quit && AppQuitReport is { } report)
+            opened.TrySetResult(session.Last?.TrimEnd('.') ?? "the app couldn't be opened");
+            var quit = session.Quit;
+            Lines.Append(session.TakenOver ? FollowLimit.TakenOverText
+                : quit ? $"===== {product} quit {DateTime.Now:HH:mm:ss} =====" : $"===== Detached {DateTime.Now:HH:mm:ss} =====");
+            session.Dispose();
+            if (_session == session)
             {
-                try { crash = await report(_product ?? ""); }
-                catch (Exception ex) { App.LogCrash(ex); }   // the follower still hears that it quit
+                _session = null;
+                Update();
+                if (quit) StateText.Text = $"{product} quit at {DateTime.Now:HH:mm:ss}";
+                RunningChanged?.Invoke(this, EventArgs.Empty);
             }
-            if (appOpened)
-                ended?.Invoke(quit ? (crash == null ? FollowEnd.AppQuit : FollowEnd.AppCrashed) : takenOver ? FollowEnd.TakenOver : FollowEnd.Detached, crash);
+            stopped.TrySetResult();
         }
+
+        string? crash = null;
+        if (session.Quit && AppQuitReport is { } report)
+        {
+            try { crash = await report(product); }
+            catch (Exception ex) { App.LogCrash(ex); }   // the follower still hears that it quit
+        }
+        session.Finish(crash);
     }
 }

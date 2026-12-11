@@ -61,7 +61,8 @@ public static class CommandChannel
           run     Build, install and open the app on the device. Needs the device and an Apple ID.
           launch  Open the installed app on the device, without building (run installs it first).
           test    swift test in WSL (the package's test targets); failures name file and line.
-          stop    Stop what is running (never busy); with nothing running, close the app run opened.
+          stop    Stop what is running (never busy); with nothing running, close the app run, launch
+                  or the console opened (exit 1 if that fails).
           ipa     Build and write a signed .ipa to the project's xtool folder. Needs an Apple ID.
           clean   Delete the project's .build and xtool folders (no question asked).
           screenshot  Save the device screen as a PNG (--out, else <project>\xtool\screenshots);
@@ -121,9 +122,10 @@ public static class CommandChannel
     /// <summary>The exit code of a command run from the command line: 0 succeeded, 1 failed, 5 didn't run
     /// (a notice, which the output repeats, says why). 2 (not a project), 3 (the app didn't start) and
     /// 4 (busy) are answered before a command runs.</summary>
-    /// <param name="ran">The command ran to an end (success or failure) rather than being refused.</param>
+    /// <param name="ran">The command ran to an end (success or failure) rather than being refused. For stop: it
+    /// closed the app (rather than cancelling a command, or finding nothing to stop), which can fail (1).</param>
     public static int ExitCode(string command, bool ran, bool succeeded) =>
-        command == "stop" ? 0 : !ran ? 5 : succeeded ? 0 : 1;
+        command == "stop" ? (ran && !succeeded ? 1 : 0) : !ran ? 5 : succeeded ? 0 : 1;
 
     /// <summary>The exit code with --no-wait: 0 whatever the command's result, except a bad call (2) or busy (4)
     /// already known when the answer is sent (a check that ran before the command started, such as run's
