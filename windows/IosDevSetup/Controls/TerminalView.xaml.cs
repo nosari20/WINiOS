@@ -13,7 +13,8 @@ namespace IosDevSetup.Controls;
 /// The terminals: a row of tab buttons over the xterm.js page (Terminal\terminal.*) in a WebView2. The shells and
 /// their tabs belong to <see cref="TerminalSessions.Shared"/> (call <see cref="TerminalSessions.Init"/> before this
 /// view is created); the view draws them, sends keystrokes and sizes to them, and moves their output into the page
-/// on a 16 ms timer, with flow control (<see cref="TerminalPump"/>). The WebView2 starts with the first terminal.
+/// (<see cref="TerminalPump"/>): as soon as it arrives, then every 16 ms while more is waiting, with flow control. The
+/// WebView2 starts with the first terminal.
 /// </summary>
 public sealed partial class TerminalView : UserControl
 {
@@ -24,6 +25,7 @@ public sealed partial class TerminalView : UserControl
     private WebView2 _web;
     private DateTime? _lastRestart;
     private bool _focusWhenReady;
+    private readonly DispatcherQueue _dispatcher;
     private readonly DispatcherQueueTimer _timer;
     private readonly TerminalPump _pump;
     private Task<bool>? _start;
@@ -39,11 +41,13 @@ public sealed partial class TerminalView : UserControl
         InitializeComponent();
         _web = View;
         _bridge = NewBridge(_web);
-        _pump = new TerminalPump((id, text) => _bridge.Post(TerminalProtocol.Out(id, text)));
-        foreach (var tab in Sessions.Tabs) if (tab.Session is { } session) _pump.Add(tab.Id, session.Output);
-        _timer = DispatcherQueue.CreateTimer();
+        _dispatcher = DispatcherQueue;
+        _timer = _dispatcher.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(16);
-        _timer.Tick += (_, _) => Drain();
+        _timer.Tick += (_, _) => Pump();
+        // The wake comes on a session's reader thread: it only posts to the UI thread (TryEnqueue never blocks).
+        _pump = new TerminalPump((id, text) => _bridge.Post(TerminalProtocol.Out(id, text)), () => _dispatcher.TryEnqueue(Pump));
+        foreach (var tab in Sessions.Tabs) if (tab.Session is { } session) _pump.Add(tab.Id, session.Output);
         Sessions.Added += OnAdded;
         Sessions.Removed += OnRemoved;
         Sessions.Changed += OnChanged;
@@ -216,7 +220,7 @@ public sealed partial class TerminalView : UserControl
         _restarted = false;
         if (_currentId != null) _bridge.Post(TerminalProtocol.Show(_currentId));
         UpdateOverlay();
-        UpdateTimer();
+        Pump();
         if (_focusWhenReady) { _focusWhenReady = false; FocusCurrent(); }
     }
 
@@ -293,7 +297,7 @@ public sealed partial class TerminalView : UserControl
         if (_currentId == tab.Id && _ready) _bridge.Post(TerminalProtocol.Show(tab.Id));
         RebuildStrip();
         UpdateOverlay();
-        UpdateTimer();
+        Pump();
     }
 
     private void OnRemoved(TerminalTab tab)
@@ -307,7 +311,7 @@ public sealed partial class TerminalView : UserControl
         }
         RebuildStrip();
         UpdateOverlay();
-        UpdateTimer();
+        Pump();
     }
 
     /// <summary>A shell ended with a code other than 0: show the rest of its output, then the exit line.</summary>
@@ -330,13 +334,20 @@ public sealed partial class TerminalView : UserControl
 
     // ------------------------------------------------------------------ output
 
-    private void UpdateTimer()
+    /// <summary>Moves output to the page: run at once when output reaches an idle pump (an echo), then on the 16 ms
+    /// timer while more is waiting; the timer stops when nothing is. Before the page is up it holds, and the page's
+    /// ready message pumps.</summary>
+    private void Pump()
     {
-        if (_ready && Sessions.Tabs.Count > 0) { if (!_timer.IsRunning) _timer.Start(); }
+        if (!_ready)
+        {
+            _timer.Stop();
+            _pump.Hold();
+            return;
+        }
+        if (_pump.Drain()) { if (!_timer.IsRunning) _timer.Start(); }
         else _timer.Stop();
     }
-
-    private void Drain() => _pump.Drain();
 
     // ------------------------------------------------------------------ the strip and the empty state
 

@@ -19,6 +19,9 @@ public sealed class TerminalOutput
     /// <summary>Raised (on the appending thread) when new text has been added.</summary>
     public event Action? Available;
 
+    /// <summary>Chars waiting to be taken.</summary>
+    public int Pending { get { lock (_lock) return _pending.Length; } }
+
     /// <summary>Adds output; false once the pending text has reached the limit.</summary>
     public bool Append(ReadOnlySpan<byte> utf8)
     {
