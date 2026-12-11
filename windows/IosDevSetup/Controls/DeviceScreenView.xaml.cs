@@ -75,6 +75,10 @@ public sealed partial class DeviceScreenView : UserControl
     /// <summary>Runs an app command for a shortcut pressed in the picture; true when handled.</summary>
     public Func<string, bool>? RunCommand { get; set; }
 
+    /// <summary>The app's shortcuts (the host's <c>Keybindings.ForScreen()</c>): pressed in the picture, they run
+    /// the app command instead of reaching the device. A change applies at the next page load.</summary>
+    public IReadOnlyList<(DomChord Chord, string Command)> Keys { get; set; } = [];
+
     // ------------------------------------------------------------------ holding the server
 
     /// <summary>Holds the server when active and the device can show its screen; lets it go otherwise.</summary>
@@ -287,22 +291,9 @@ public sealed partial class DeviceScreenView : UserControl
         var s = ScreenServer.Shared.State;
         if (s.Kind != ScreenServerKind.Ready || s.Port != _port || View.CoreWebView2 is not { } core) return;
         var theme = ActualTheme == ElementTheme.Light ? "light" : "dark";
-        core.PostWebMessageAsJson(ScreenProtocol.Init(s.Password, theme, LoadKeys()));
+        core.PostWebMessageAsJson(ScreenProtocol.Init(s.Password, theme, Keys));
         _pageReady = true;
         UpdateButtons();
-    }
-
-    // The file the window reads its shortcuts from, read when the page starts: edits apply from the next start.
-    private static IReadOnlyList<(DomChord Chord, string Command)> LoadKeys()
-    {
-        string? json = null;
-        try
-        {
-            var path = Path.Combine(AppSettings.DataDir, "keybindings.json");
-            if (File.Exists(path)) json = File.ReadAllText(path);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return Keybindings.Create(json).ForScreen();
     }
 
     private void OnPageState(string kind, string? text)
