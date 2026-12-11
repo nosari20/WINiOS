@@ -5,7 +5,8 @@ namespace IosDevSetup.Services;
 /// <summary>Helpers for running commands inside the WSL distro.</summary>
 public static class Wsl
 {
-    public const string Exe = "wsl.exe";
+    /// <summary>Absolute path of wsl.exe in System32, never the bare name (a project folder could hold its own).</summary>
+    public static readonly string Exe = SystemPrograms.WslExe;
 
     private static string Distro => AppState.Current.Settings.Distro;
 

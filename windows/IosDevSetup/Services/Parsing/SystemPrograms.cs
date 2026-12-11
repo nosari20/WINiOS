@@ -1,0 +1,8 @@
+namespace IosDevSetup.Services;
+
+/// <summary>Absolute paths of Windows programs the app starts. Never a bare name: Windows looks in the current folder
+/// first, and a project folder holding its own wsl.exe would win (CWE-427).</summary>
+public static class SystemPrograms
+{
+    public static string WslExe { get; } = Path.Combine(Environment.SystemDirectory, "wsl.exe");
+}

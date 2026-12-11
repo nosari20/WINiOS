@@ -1374,7 +1374,7 @@ public sealed partial class MainWindow : Window
         var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
         var launch = TerminalLaunch.Build(kind, folder, Settings.Distro,
             WindowsTerminalPath(folder), FindOnPath("pwsh.exe", folder),
-            Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe"), Path.Combine(system, "wsl.exe"));
+            Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe"), SystemPrograms.WslExe);
         try
         {
             // An absolute program path, never a bare name: a project folder holding its own wsl.exe must not win.
