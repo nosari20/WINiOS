@@ -11,9 +11,25 @@
 
     <StackPanel Width="460" Spacing="12">
         <TextBlock
+            x:Name="IntroText"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
             Text="Creates a SwiftUI app with xtool (Package.swift, xtool.yml and two Swift files) and opens it."
             TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="16">
+            <RadioButton
+                x:Name="NewFolderOption"
+                Checked="Where_Changed"
+                Content="In a new folder"
+                GroupName="Where"
+                IsChecked="True" />
+            <RadioButton
+                x:Name="ThisFolderOption"
+                Checked="Where_Changed"
+                Content="In this folder"
+                GroupName="Where"
+                IsEnabled="False"
+                ToolTipService.ToolTip="The folder open now, when it is empty or a fresh clone (README, LICENSE, .gitignore...)" />
+        </StackPanel>
         <TextBox
             x:Name="NameBox"
             Header="Name"
@@ -29,6 +45,7 @@
                 Header="Location"
                 TextChanged="Field_Changed" />
             <Button
+                x:Name="BrowseButton"
                 Grid.Column="1"
                 VerticalAlignment="Bottom"
                 Click="Browse_Click"

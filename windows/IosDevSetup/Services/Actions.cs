@@ -283,10 +283,6 @@ public static class Actions
     }
 
     // ------------------------------------------------------------------ project
-    /// <summary>A name xtool accepts for a new project and Swift accepts as a module.</summary>
-    public static bool IsValidProjectName(string name) =>
-        name.Length is > 0 and <= 60 && char.IsAsciiLetter(name[0]) && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
-
     /// <summary>Creates an xtool project (Package.swift, xtool.yml, a SwiftUI app) in parent\name and
     /// sets its bundle ID. Returns the project folder, or null on failure.</summary>
     /// <param name="template">"app": xtool's SwiftUI app. "tests": the same plus a Core library with a test
@@ -314,7 +310,7 @@ public static class Actions
     public static async Task<string?> NewProjectAsync(string parent, string name, string bundleId,
         Action<string> log, CancellationToken ct = default)
     {
-        if (!IsValidProjectName(name)) { log("The name must start with a letter and use only letters, digits and _."); return null; }
+        if (ProjectInit.NameError(name) is { } bad) { log(bad); return null; }
         var folder = Path.Combine(parent, name);
         if (Directory.Exists(folder)) { log($"{folder} already exists."); return null; }
         log($"> xtool new {name} --skip-setup");
@@ -327,6 +323,98 @@ public static class Actions
         ProjectFiles.WriteBundleId(folder, bundleId);
         log($"Bundle ID set to {bundleId}.");
         return folder;
+    }
+
+    /// <summary>The folder can become a project in place: it holds only what a fresh clone has.</summary>
+    public static bool CanInitIn(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder)
+                && ProjectInit.BlockingEntries(Directory.EnumerateFileSystemEntries(folder).Select(e => Path.GetFileName(e))).Count == 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Makes <paramref name="folder"/>, empty or a fresh clone (<see cref="ProjectInit.BlockingEntries"/>),
+    /// an xtool project in place: xtool new in a temporary folder under the data folder, the bundle ID and
+    /// the template applied there, then its files copied in without overwriting (a README is kept; a
+    /// .gitignore gets the missing lines). <paramref name="initGit"/> runs git init only without .git.
+    /// </summary>
+    public static async Task<bool> InitProjectAsync(string folder, string name, string bundleId,
+        Action<string> log, string template, bool initGit, CancellationToken ct = default)
+    {
+        if (ProjectInit.NameError(name) is { } badName) { log(badName); return false; }
+        if (!Directory.Exists(folder)) { log($"{folder} doesn't exist."); return false; }
+        var blocking = ProjectInit.BlockingEntries(Directory.EnumerateFileSystemEntries(folder).Select(e => Path.GetFileName(e)));
+        if (blocking.Count > 0) { log(ProjectInit.BlockingMessage(blocking)); return false; }
+
+        var temp = Directory.CreateDirectory(Path.Combine(AppSettings.DataDir, "new-project", Guid.NewGuid().ToString("N")[..12])).FullName;
+        try
+        {
+            log($"> xtool new {name} --skip-setup   (in a temporary folder, then copied in)");
+            var code = await Wsl.RunAsync(Distro, $"exec xtool new {Wsl.Quote(name)} --skip-setup", log, temp, cancellationToken: ct);
+            var created = Path.Combine(temp, name);
+            if (code != 0 || !File.Exists(Path.Combine(created, "Package.swift")))
+            {
+                log($"Failed (exit code {code}).");
+                return false;
+            }
+            ProjectFiles.WriteBundleId(created, bundleId);
+            log($"Bundle ID set to {bundleId}.");
+            if (template == "tests")
+            {
+                ProjectTemplates.AddTestedCore(created, name);
+                log($"Added {name}Core (logic to test) and {name}CoreTests; Product > Test runs them.");
+            }
+
+            var hadGit = Path.Exists(Path.Combine(folder, ".git"));
+            CopyWithoutOverwriting(created, folder, log);
+            var gitignore = Path.Combine(folder, ".gitignore");
+            if (initGit || hadGit)
+                File.WriteAllText(gitignore, ProjectInit.MergeGitignore(File.Exists(gitignore) ? File.ReadAllText(gitignore) : null, ProjectTemplates.GitIgnore));
+            if (initGit && hadGit) log("Already a git repository: git init skipped.");
+            else if (initGit)
+            {
+                var git = await Wsl.RunAsync(Distro, "git init -q && echo 'git repository created.'", log, folder, cancellationToken: ct);
+                if (git != 0) log("git init failed: is git installed in WSL? (sudo apt install git)");
+            }
+            return true;
+        }
+        finally
+        {
+            try { Directory.Delete(temp, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    // xtool's new project into the folder: what is already there stays (only allowed names can be).
+    private static void CopyWithoutOverwriting(string from, string to, Action<string> log)
+    {
+        foreach (var entry in Directory.EnumerateFileSystemEntries(from))
+        {
+            var name = Path.GetFileName(entry);
+            var target = Path.Combine(to, name);
+            if (name.Equals(".gitignore", StringComparison.OrdinalIgnoreCase) && File.Exists(target))
+            {
+                File.WriteAllText(target, ProjectInit.MergeGitignore(File.ReadAllText(target), File.ReadAllText(entry)));
+                log("Added xtool's missing lines to your .gitignore.");
+            }
+            else if (Path.Exists(target)) log($"Kept your {name}.");
+            else if (Directory.Exists(entry)) CopyFolder(entry, target);
+            else File.Copy(entry, target);
+        }
+    }
+
+    private static void CopyFolder(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.EnumerateFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+        foreach (var folder in Directory.EnumerateDirectories(from)) CopyFolder(folder, Path.Combine(to, Path.GetFileName(folder)));
     }
 
     /// <summary>Deletes the build output (.build and xtool) of a project, so the next build starts over.</summary>

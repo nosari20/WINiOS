@@ -35,7 +35,8 @@ The exe isn't on `PATH`: call it by its full path, or add its folder to `PATH`.
 ## Commands
 
 The project is the current folder, or the one given with `--project`. It must hold `xtool.yml`
-and `Package.swift`. Builds use the scheme chosen in the window's toolbar (Debug or Release).
+and `Package.swift` (except for `new` and `init`, which make one). Builds use the scheme chosen in
+the window's toolbar (Debug or Release).
 
 | Command | What it does | Needs | Returns |
 |---|---|---|---|
@@ -45,6 +46,8 @@ and `Package.swift`. Builds use the scheme chosen in the window's toolbar (Debug
 | `stop` | Stops what is running: a build, a run, tests. Never refused as busy. With nothing running, closes the app `run` opened | | once stopped or closed |
 | `ipa` | Builds and writes a signed `.ipa` to the project's `xtool` folder | an Apple ID | when it's written |
 | `clean` | Deletes the project's `.build` and `xtool` folders, without asking | | when they're gone |
+| `new` | `new <Name> --bundle-id <id>`: makes a project in a new folder `<Name>`, then opens it in the window (see [Making a project](#making-a-project-new-and-init)) | xtool | when it's made |
+| `init` | `init --bundle-id <id>`: makes the current folder (or `--project`), empty or a fresh clone, a project in place, then opens it | xtool | when it's made |
 
 Only one command runs at a time, whether started here or in the window. Files open in the
 window's Code view are saved before `build`, `run`, `test` and `ipa`. With `--project`, the
@@ -61,6 +64,45 @@ started.
 `iOSDevSetup.exe <folder>` (a folder and no command) opens that project in the window and prints
 nothing.
 
+### Making a project (new and init)
+
+```
+iOSDevSetup.exe new <Name> --bundle-id <id> [--in <parent folder>] [--template app|tests] [--git]
+iOSDevSetup.exe init --bundle-id <id> [--name <Name>] [--template app|tests] [--git]
+```
+
+They do what the window's File > New project does: `xtool new` (a SwiftUI app: `Package.swift`,
+`xtool.yml`, `Sources`), the bundle ID written to `xtool.yml`, the template, and git if asked. The
+last line is the project's folder (as `/mnt/c/...` with `--paths wsl`), and the window opens it.
+They don't build: run `build` or `run` next.
+
+- `--bundle-id` is required. Use the user's own prefix (`com.<you>.<name>`): ask them for it.
+  `com.example.*` is refused (exit code 2): every xtool project starts with it.
+- `new` makes `<Name>` in `--in`, or in the current folder. The name starts with a letter and has
+  only letters, digits and `_` (60 at most): it becomes the Swift module. A folder of that name
+  already there is exit code 2.
+- `init` works on the current folder (or `--project`) when it is empty or a fresh clone: it may
+  hold only `.git`, `README*`, `LICENSE*`, `.gitignore`, `.gitattributes`, `.github`, `.vscode`
+  and `docs`. Anything else (an existing Swift package included) is exit code 2, naming the first
+  few. The name defaults to the folder's name without the characters Swift refuses. The files
+  there stay: README and LICENSE as they are, `.gitignore` with the build folders' lines added.
+- Exit code 5 when WSL or xtool isn't installed (the Environment checklist), 4 while another
+  command runs, 1 when `xtool new` fails.
+
+```
+$ iOSDevSetup.exe new MyApp --bundle-id com.yourname.myapp --in 'C:\src' --template tests --git
+> xtool new MyApp --skip-setup
+...
+Bundle ID set to com.yourname.myapp.
+Added MyAppCore (logic to test) and MyAppCoreTests; Product > Test runs them.
+git repository created.
+C:\src\MyApp
+$ iOSDevSetup.exe new MyApp --in 'C:\src'
+Give --bundle-id com.<you>.<name>: ask the user for their own prefix (com.<you>).
+$ cd /c/src/notes && iOSDevSetup.exe init --bundle-id com.yourname.notes
+init works on an empty folder or a fresh clone; this one also has Sources, notes.txt.
+```
+
 ## Options
 
 | Option | Meaning |
@@ -68,6 +110,11 @@ nothing.
 | `--project <folder>` | The project. Default: the current folder. Quote a path with spaces. |
 | `--paths windows\|wsl` | `wsl` prints file paths as `/mnt/c/...`, for a tool running in WSL. Default: `windows`. Any other value is an error (exit code 2). |
 | `--no-wait` | Return once the command has started: exit code 0 whatever its result (2 and 4 still apply). The first lines may be printed. |
+| `--bundle-id <id>` | `new`, `init`: the app's bundle ID, `com.<you>.<name>`. Required; `com.example.*` is refused. |
+| `--in <folder>` | `new`: the folder the project's folder is made in. Default: the current folder. |
+| `--name <Name>` | `init`: the project's name. Default: the folder's name, made valid (letters, digits, `_`, starting with a letter). |
+| `--template app\|tests` | `new`, `init`: `app`, xtool's SwiftUI app (default), or `tests`, the same plus a Core library and its tests that `test` runs in WSL. |
+| `--git` | `new`, `init`: `git init` (skipped when `.git` is there) and a `.gitignore` for the build folders. |
 
 The project's path, per shell:
 
@@ -111,7 +158,7 @@ Known limits, in this version:
 |---|---|---|
 | 0 | Succeeded | Go on. After `run`, a last line `The app is installed...` means the app isn't open: ask the user. |
 | 1 | Failed; the last line says why | Compile errors or failed tests: fix them, run again. Anything else (`Not signed in`, `Apple ID sign-in needed`, `Device not ready`, `Install failed`): ask the user. |
-| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option: fix the call. `The Code view has unsaved changes...`: ask the user. |
+| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
 | 3 | The window didn't start | Ask the user to look at iOS Dev Setup. |
 | 4 | Busy with another command, maybe the user's | Wait (half a minute or so) and run again. Don't `stop` what you didn't start. |
 | 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`): ask the user. |

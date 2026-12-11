@@ -62,6 +62,10 @@ public static class CommandChannel
           stop    Stop what is running (never busy); with nothing running, close the app run opened.
           ipa     Build and write a signed .ipa to the project's xtool folder. Needs an Apple ID.
           clean   Delete the project's .build and xtool folders (no question asked).
+          new     new <Name> --bundle-id <id>: make a project in <Name> (in --in or the current folder).
+          init    init --bundle-id <id>: make the current folder (empty or a fresh clone) a project;
+                  README, LICENSE and .gitignore stay. Other files there: exit 2, naming them.
+                  Both print the project's folder last; the window opens it. They don't build.
 
         Options
           --project <folder>  The project (a folder with xtool.yml); default: the current folder.
@@ -69,6 +73,12 @@ public static class CommandChannel
                               In bash, quote Windows paths in single quotes: 'C:\src\My App'.
           --paths wsl         Print paths as /mnt/c/... (for a tool in WSL); default: windows.
           --no-wait           Return once the command has started: exit code 0 whatever its result.
+          --bundle-id <id>    new, init: the app's ID, com.<you>.<name>. Required: ask the user for
+                              their prefix (com.example is refused).
+          --in <folder>       new: the folder to make <Name> in; default: the current folder.
+          --name <Name>       init: the name (a letter, then letters, digits, _); default: the folder's.
+          --template app|tests  new, init: tests adds a Core library and its tests; default: app.
+          --git               new, init: git init (unless .git is there) and a .gitignore.
 
         Exit codes
           0  Succeeded. After run, a last line "The app is installed..." means it isn't open: ask.

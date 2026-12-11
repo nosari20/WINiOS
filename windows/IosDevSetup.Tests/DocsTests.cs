@@ -145,6 +145,18 @@ public class DocsTests
             Assert.Matches(new Regex($@"^\| `{option}[ `]", RegexOptions.Multiline), doc);
     }
 
+    // A command's own options (new's --bundle-id...): named in the help, with a row in cli.md.
+    [Fact]
+    public void Help_and_cli_doc_name_every_command_option()
+    {
+        var doc = File.ReadAllText(RepoFile("docs/cli.md"));
+        foreach (var option in CommandSpecs.Ordered.SelectMany(spec => spec.Options.Keys).Distinct())
+        {
+            Assert.Matches(new Regex($@"{option}\b"), CommandChannel.Usage);
+            Assert.Matches(new Regex($@"^\| `{option}[ `]", RegexOptions.Multiline), doc);
+        }
+    }
+
     [Fact]
     public void Cli_doc_has_a_row_for_every_command_and_exit_code()
     {

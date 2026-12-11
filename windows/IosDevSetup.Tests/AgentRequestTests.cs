@@ -39,8 +39,9 @@ public class AgentRequestTests
     [Fact]
     public void Every_existing_command_takes_the_common_options()
     {
-        foreach (var command in CommandChannel.Commands)
-            Assert.Null(AgentRequest.Parse(command, ["--project", Project, "--paths", "wsl", "--no-wait"]).Error);
+        foreach (var spec in CommandSpecs.Ordered)
+            Assert.Null(AgentRequest.Parse(spec.Name,
+                [.. Enumerable.Repeat("MyApp", spec.MinPositional), "--project", Project, "--paths", "wsl", "--no-wait"]).Error);
     }
 
     [Fact]
@@ -175,7 +176,7 @@ public class AgentRequestTests
 
     [Fact]
     public void The_commands_are_the_specs_in_order() =>
-        Assert.Equal(["build", "run", "test", "stop", "ipa", "clean"], CommandChannel.Commands);
+        Assert.Equal(["build", "run", "test", "stop", "ipa", "clean", "new", "init"], CommandChannel.Commands);
 
     [Fact]
     public void Stop_is_never_busy_and_never_opens_a_project()

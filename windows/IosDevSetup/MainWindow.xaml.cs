@@ -1044,7 +1044,11 @@ public sealed partial class MainWindow : Window
         bool IsOpen() => Ws.IsOpen && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Ws.Path)), folder, StringComparison.OrdinalIgnoreCase);
         if (IsOpen()) return null;
         if (!File.Exists(Path.Combine(folder, "Package.swift")) || !File.Exists(Path.Combine(folder, "xtool.yml")))
+        {
+            // Someone at the window (iOSDevSetup.exe <folder>): offer to make it one.
+            if (canAsk && Actions.CanInitIn(folder)) ShowInitNotice(folder);
             return $"{folder} isn't an xtool project (no Package.swift and xtool.yml).";
+        }
         if (Unreachable(folder) is { } unreachable) return unreachable;
         if (Build.IsRunning) return $"iOS Dev Setup is busy ({Build.Command}) with another project.";
         if (!canAsk && _code.HasUnsaved)
@@ -1174,10 +1178,18 @@ public sealed partial class MainWindow : Window
     /// </summary>
     public async Task<int> RunAgentCommandAsync(AgentRequest request, Action<string> report)
     {
+        // Creating a project doesn't use the build service: its one-at-a-time rule is kept here.
+        if (_creating && CommandSpecs.All.TryGetValue(request.Command, out var spec) && spec.OneAtATime)
+        {
+            report($"iOS Dev Setup is busy (creating a project). Run {request.Command} when it ends.");
+            return 4;
+        }
         switch (request.Command)
         {
             case "build" or "run" or "test" or "stop" or "ipa" or "clean":
                 return await RunBuildServiceCommandAsync(request.Command, report);
+            case "new" or "init":
+                return await CreateFromCommandLineAsync(request, report);
             default:
                 report($"Unknown command: {request.Command}.");
                 return 2;
@@ -1208,6 +1220,98 @@ public sealed partial class MainWindow : Window
         finally
         {
             Build.Line -= OnLine;
+        }
+    }
+
+    /// <summary>
+    /// new (in --in\&lt;name&gt;) and init (in the project folder itself) from the command line. The values are
+    /// checked again here (the pipe takes any request). The result line is the project's path.
+    /// </summary>
+    private async Task<int> CreateFromCommandLineAsync(AgentRequest request, Action<string> report)
+    {
+        if (ProjectInit.RequestError(request) is { } bad) { report(bad); return 2; }
+        var inPlace = request.Command == "init";
+        var location = inPlace ? request.Project : request.Value(ProjectInit.InOption) ?? request.Project;
+        if (location == null || !Path.IsPathFullyQualified(location) || !Directory.Exists(location))
+        {
+            report($"{location ?? "The folder"} doesn't exist.");
+            return 2;
+        }
+        location = Path.TrimEndingDirectorySeparator(Path.GetFullPath(location));
+        string name;
+        if (inPlace)
+        {
+            var blocking = ProjectInit.BlockingEntries(Directory.EnumerateFileSystemEntries(location).Select(e => Path.GetFileName(e)));
+            if (blocking.Count > 0) { report(ProjectInit.BlockingMessage(blocking)); return 2; }
+            if ((request.Value(ProjectInit.NameOption) ?? ProjectInit.NameFromFolder(Path.GetFileName(location))) is not { } named)
+            {
+                report($"The folder's name gives no project name: add {ProjectInit.NameOption} <Name> (a letter, then letters, digits, _).");
+                return 2;
+            }
+            name = named;
+        }
+        else
+        {
+            name = request.Positional[0];
+            if (Path.Exists(Path.Combine(location, name))) { report($"{Path.Combine(location, name)} already exists."); return 2; }
+        }
+        if (Unreachable(location) is { } unreachable) { report(unreachable); return 2; }
+
+        if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
+        var status = State.Status;
+        if (ProjectInit.EnvironmentProblem(status?.WslAvailable == true, status?.DistroPresent == true, Settings.Distro, status?.Xtool) is { } missing)
+        {
+            report("Can't create the project: " + missing);
+            return 5;
+        }
+        // The window may have started a command meanwhile (the pipe checked before the status refresh).
+        if (Build.IsRunning || _creating)
+        {
+            report($"iOS Dev Setup is busy ({(_creating ? "creating a project" : Build.Command)}). Run {request.Command} when it ends.");
+            return 4;
+        }
+
+        var log = Output.To(Output.General);
+        ShowDock("output", Output.General);
+        log("");
+        log($"===== {(inPlace ? "Make an iOS project" : "New project")} {name}  {DateTime.Now:HH:mm:ss} =====");
+        var created = await CreateProjectAsync(inPlace, location, name, request.Value(ProjectInit.BundleIdOption)!,
+            request.Value(ProjectInit.TemplateOption) ?? "app", request.Has(ProjectInit.GitOption), line => { log(line); report(line); });
+        if (created == null)
+        {
+            report("Couldn't create the project: the lines above say why.");
+            return 1;
+        }
+        if (await OpenCreatedFromCommandLineAsync(created) is { } notOpened) report($"Created, but not opened in the window: {notOpened}");
+        report(request.WslPaths ? Wsl.TryToWslPath(created) ?? created : created);
+        return 0;
+    }
+
+    // The project just made, in the window. init's folder may be open already, as a plain folder.
+    private async Task<string?> OpenCreatedFromCommandLineAsync(string folder)
+    {
+        if (!Ws.IsOpen || !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Ws.Path)), folder, StringComparison.OrdinalIgnoreCase))
+            return await OpenFromCommandLineAsync(folder);
+        await Ws.OpenAsync(folder);   // read it again, now a project
+        return null;
+    }
+
+    private bool _creating;
+
+    /// <summary>Makes the project: in <paramref name="location"/>\<paramref name="name"/>, or in
+    /// <paramref name="location"/> itself when <paramref name="inPlace"/>. Its folder, or null.</summary>
+    private async Task<string?> CreateProjectAsync(bool inPlace, string location, string name, string bundleId,
+        string template, bool initGit, Action<string> log)
+    {
+        _creating = true;
+        try
+        {
+            if (!inPlace) return await Actions.NewProjectAsync(location, name, bundleId, log, template, initGit);
+            return await Actions.InitProjectAsync(location, name, bundleId, log, template, initGit) ? location : null;
+        }
+        finally
+        {
+            _creating = false;
         }
     }
 
@@ -1545,13 +1649,22 @@ public sealed partial class MainWindow : Window
     private async Task OpenFolderAsync()
     {
         if (await Ui.PickFolderAsync() is not { } folder) return;
+        // Empty or a fresh clone: open it and offer to make it a project.
+        if (Actions.CanInitIn(folder))
+        {
+            await OpenProjectAsync(folder);
+            if (Ws.IsOpen && !Ws.IsProject && string.Equals(Ws.Path, Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), StringComparison.OrdinalIgnoreCase))
+                ShowInitNotice(folder);
+            return;
+        }
         if (!File.Exists(Path.Combine(folder, "Package.swift")) && !await Ui.ConfirmAsync(Root.XamlRoot, "Not an xtool project",
                 $"{folder} has no Package.swift. An xtool project has Package.swift and xtool.yml. Open it anyway?", "Open"))
             return;
         await OpenProjectAsync(folder);
     }
 
-    private async Task NewProjectAsync()
+    /// <param name="inThisFolder">Start with "In this folder" chosen (the notice's Make it an iOS project).</param>
+    private async Task NewProjectAsync(bool inThisFolder = false)
     {
         if (State.Status?.Xtool == null)
         {
@@ -1559,13 +1672,20 @@ public sealed partial class MainWindow : Window
                 CommandButton("Environment", "view:environment"));
             return;
         }
+        if (_creating)
+        {
+            ShowNotice(InfoBarSeverity.Informational, "A project is being created", "Wait for it to finish.", Output.General);
+            return;
+        }
         if (!await RequireIdleAsync("create a project")) return;
-        if (await Dialogs.NewProjectDialog.AskAsync(Root.XamlRoot) is not { } answer) return;
+        var here = Ws.IsOpen && !Ws.IsProject && Actions.CanInitIn(Ws.Path) ? Ws.Path : null;
+        if (await Dialogs.NewProjectDialog.AskAsync(Root.XamlRoot, here, inThisFolder) is not { } answer) return;
         ShowDock("output", Output.General);
         var log = Output.To(Output.General);
         log("");
-        log($"===== New project {answer.ProjectName}  {DateTime.Now:HH:mm:ss} =====");
-        var folder = await Actions.NewProjectAsync(answer.Location, answer.ProjectName, answer.BundleId, log, answer.TemplateId, answer.InitGit);
+        log($"===== {(answer.InThisFolder ? "Make an iOS project" : "New project")} {answer.ProjectName}  {DateTime.Now:HH:mm:ss} =====");
+        var folder = await CreateProjectAsync(answer.InThisFolder, answer.Location, answer.ProjectName, answer.BundleId,
+            answer.TemplateId, answer.InitGit, log);
         if (folder == null)
         {
             ShowNotice(InfoBarSeverity.Error, "Couldn't create the project", "See the output below.", Output.General);
@@ -1577,6 +1697,30 @@ public sealed partial class MainWindow : Window
             $"Edit Sources in your editor, then press {_keys.ShortcutFor("run") ?? "F5"} to build and run it on the device.", null,
             CommandButton(EditorLauncher.EditorName() is { } editor ? $"Open in {editor}" : "Open folder", "editor"),
             CommandButton("Run", "run"));
+    }
+
+    /// <summary>The folder isn't a project but can become one: Make it an iOS project... opens it (if it
+    /// isn't open yet) and New project with "In this folder" chosen.</summary>
+    private void ShowInitNotice(string folder)
+    {
+        var make = new Button { Content = "Make it an iOS project..." };
+        make.Click += async (_, _) =>
+        {
+            NoticeBar.IsOpen = false;
+            try
+            {
+                if (!Ws.IsOpen || !string.Equals(Ws.Path, Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), StringComparison.OrdinalIgnoreCase))
+                    await OpenProjectAsync(folder);
+                await NewProjectAsync(inThisFolder: true);
+            }
+            catch (Exception ex)
+            {
+                App.LogCrash(ex);
+                ShowNotice(InfoBarSeverity.Error, "Something went wrong", ex.Message, null);
+            }
+        };
+        ShowNotice(InfoBarSeverity.Informational, "Not an xtool project",
+            $"{Path.GetFileName(folder)} is empty or a fresh clone: it can become an iOS project in place, its files kept.", null, make);
     }
 
     private async Task SetUpVsCodeAsync()

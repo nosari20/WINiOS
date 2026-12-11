@@ -53,6 +53,21 @@ public static class CommandSpecs
         new("stop", 0, 0, None, OneAtATime: false),
         new("ipa", 0, 0, None, OneAtATime: true) { OpensProject = true },
         new("clean", 0, 0, None, OneAtATime: true) { OpensProject = true },
+        // They make the project, then open it themselves.
+        new("new", 1, 1, new Dictionary<string, OptionKind>
+        {
+            [ProjectInit.BundleIdOption] = OptionKind.Value,
+            [ProjectInit.InOption] = OptionKind.Value,
+            [ProjectInit.TemplateOption] = OptionKind.Value,
+            [ProjectInit.GitOption] = OptionKind.Flag,
+        }, OneAtATime: true),
+        new("init", 0, 0, new Dictionary<string, OptionKind>
+        {
+            [ProjectInit.BundleIdOption] = OptionKind.Value,
+            [ProjectInit.NameOption] = OptionKind.Value,
+            [ProjectInit.TemplateOption] = OptionKind.Value,
+            [ProjectInit.GitOption] = OptionKind.Flag,
+        }, OneAtATime: true),
     ];
 
     /// <summary>The commands by name.</summary>

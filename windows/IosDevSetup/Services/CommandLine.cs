@@ -10,7 +10,7 @@ namespace IosDevSetup.Services;
 /// iOSDevSetup.exe as a command: "iOSDevSetup.exe build" asks the running app (started if needed) to
 /// build the project in the current folder and prints the output, for an editor's build task.
 /// <code>
-///   iOSDevSetup.exe build|run|test|stop|ipa|clean [--project &lt;folder&gt;] [--paths windows|wsl] [--no-wait]
+///   iOSDevSetup.exe build|run|test|stop|ipa|clean|new|init [--project &lt;folder&gt;] [--paths windows|wsl] [--no-wait]
 ///   iOSDevSetup.exe &lt;folder&gt;     open a project in the app
 /// </code>
 /// Output paths are Windows paths unless --paths wsl (an editor connected to WSL). The exit code is 0
@@ -36,11 +36,15 @@ public static partial class CommandLine
 
         var (request, error) = AgentRequest.Parse(args[0], args[1..]);
         if (request == null) { Console.Error.WriteLine(error); Usage(); return 2; }
-        var project = request.Project ?? Environment.CurrentDirectory;
-        // From WSL, a path may come as /mnt/c/...: the app wants a Windows path.
-        if (WslDriveRegex().Match(project) is { Success: true } m)
-            project = $"{char.ToUpperInvariant(m.Groups[1].Value[0])}:\\" + m.Groups[2].Value.Replace('/', '\\');
-        request = request with { Project = Path.GetFullPath(project) };
+        // new and init: bad values are known before the window starts.
+        if (request.Command is "new" or "init" && ProjectInit.RequestError(request) is { } bad) { Console.Error.WriteLine(bad); return 2; }
+        request = request with { Project = FullWindowsPath(request.Project ?? Environment.CurrentDirectory) };
+        // The window has another current folder: new's parent folder goes as a full path too.
+        if (request.Command == "new")
+            request = request with { Options = new Dictionary<string, IReadOnlyList<string>>(request.Options)
+            {
+                [ProjectInit.InOption] = [FullWindowsPath(request.Value(ProjectInit.InOption) ?? Environment.CurrentDirectory)],
+            } };
 
         using var pipe = Connect(startApp: true);
         if (pipe == null) { Console.Error.WriteLine("iOS Dev Setup didn't start."); return 3; }
@@ -62,6 +66,14 @@ public static partial class CommandLine
     }
 
     private static void Usage() => Console.Out.WriteLine(CommandChannel.Usage);
+
+    // From WSL, a path may come as /mnt/c/...: the app wants a Windows path.
+    private static string FullWindowsPath(string path)
+    {
+        if (WslDriveRegex().Match(path) is { Success: true } m)
+            path = $"{char.ToUpperInvariant(m.Groups[1].Value[0])}:\\" + m.Groups[2].Value.Replace('/', '\\');
+        return Path.GetFullPath(path);
+    }
 
     /// <summary>Sends a request to the running app without waiting for an answer. False when none runs.</summary>
     public static bool TrySend(string request)
