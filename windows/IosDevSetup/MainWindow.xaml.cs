@@ -3,6 +3,7 @@ using IosDevSetup.Models;
 using IosDevSetup.Pages;
 using IosDevSetup.Services;
 using IosDevSetup.Services.Screen;
+using IosDevSetup.Services.Terminal;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -64,6 +65,8 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        // Before InitializeComponent: it creates the Terminal view, which reads the shared sessions.
+        TerminalSessions.Init(a => DispatcherQueue.TryEnqueue(() => a()), () => Settings.ProjectPath, () => Settings.Distro);
         InitializeComponent();
 
         ExtendsContentIntoTitleBar = true;
@@ -112,6 +115,7 @@ public sealed partial class MainWindow : Window
         _code.Zoomed += (_, size) =>
         {
             Settings.EditorFontSize = size;
+            TerminalPanel.TerminalFontSize = size;
             Settings.Save();
         };
         _code.DocumentsChanged += (_, _) => SaveTabs();
@@ -231,6 +235,7 @@ public sealed partial class MainWindow : Window
             DeviceLog.Stop();
             AppConsole.Stop();
             MonitorPanel.Stop();
+            TerminalSessions.Shared.CloseAll();
             // Stop for good first: closing the pop-out shows the page again, which must not start a run.
             ScreenServer.Shared.Shutdown();
             _screen.StopViewing();
@@ -311,6 +316,7 @@ public sealed partial class MainWindow : Window
         else if (!compact && existing != null) merged.Remove(existing);
         _code.Compact = compact;
         _code.EditorFontSize = Settings.EditorFontSize;
+        TerminalPanel.TerminalFontSize = Settings.EditorFontSize;
     }
 
     // ------------------------------------------------------------------ layout
@@ -320,6 +326,15 @@ public sealed partial class MainWindow : Window
         DevicePane.RunCommand = c => { _ = RunCommandAsync(c); return true; };
         DevicePane.Keys = _keys.ForScreen();
         _screen.RemoteKeys = _keys.ForScreen();
+        TerminalPanel.Keys = _keys.ForTerminal();
+        TerminalPanel.RunCommand = id =>
+        {
+            // A command from the page proves the terminal had the keyboard (toggle-terminal needs that).
+            // The command runs synchronously up to its first await, which is before it reads the flag.
+            _terminalSource = true;
+            try { _ = RunCommandAsync(id); }
+            finally { _terminalSource = false; }
+        };
         ApplyExplorer();
         ApplyDevice();
         ApplyDock();
@@ -434,7 +449,7 @@ public sealed partial class MainWindow : Window
         ApplyDock();
     }
 
-    /// <summary>Shows the panel on a tab: "output", "issues", "tests", "log", "console", "crashes", "monitor".</summary>
+    /// <summary>Shows the panel on a tab: "output", "issues", "tests", "log", "console", "crashes", "monitor", "terminal".</summary>
     private void ShowDock(string tab, string? channel = null)
     {
         if (!Settings.DockVisible) { Settings.DockVisible = true; Settings.Save(); ApplyDock(); }
@@ -446,9 +461,35 @@ public sealed partial class MainWindow : Window
             "console" => ConsoleTab,
             "crashes" => CrashesTab,
             "monitor" => MonitorTab,
+            "terminal" => TerminalTab,
             _ => OutputTab,
         };
         if (channel != null && _consoles.ContainsKey(channel)) ChannelBox.SelectedItem = channel;
+    }
+
+    private bool _terminalSource;   // the command being run came from the terminal page
+
+    /// <summary>Ctrl+`: hides the panel when the terminal has the keyboard, else shows it, on the terminal.</summary>
+    private void ToggleTerminal()
+    {
+        var focused = Root.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
+        var inTerminal = Settings.DockVisible && DockTab == "terminal" && (_terminalSource || IsWithin(focused, TerminalPanel));
+        if (inTerminal)
+        {
+            ToggleDock();
+            if (_view == "code" && _code.Current != null) _code.FocusEditor();
+            return;
+        }
+        ShowDock("terminal");
+        if (TerminalSessions.Shared.Tabs.Count == 0) TerminalPanel.NewTerminal(TerminalKind.PowerShell);
+        TerminalPanel.FocusCurrent();
+    }
+
+    private void ShowNewTerminal(TerminalKind kind)
+    {
+        ShowDock("terminal");
+        TerminalPanel.NewTerminal(kind);
+        TerminalPanel.FocusCurrent();
     }
 
     private string DockTab => DockTabs.SelectedItem?.Tag as string ?? "output";
@@ -464,6 +505,7 @@ public sealed partial class MainWindow : Window
         AppConsole.Visibility = tab == "console" ? Visibility.Visible : Visibility.Collapsed;
         CrashesPanel.Visibility = tab == "crashes" ? Visibility.Visible : Visibility.Collapsed;
         MonitorPanel.Visibility = tab == "monitor" ? Visibility.Visible : Visibility.Collapsed;
+        TerminalPanel.Visibility = tab == "terminal" ? Visibility.Visible : Visibility.Collapsed;
         ClearDockButton.Visibility = tab is "crashes" or "monitor" ? Visibility.Collapsed : Visibility.Visible;
         if (tab == "crashes") CrashesPanel.Shown();
         if (tab == "console") AppConsole.Shown();
@@ -477,6 +519,7 @@ public sealed partial class MainWindow : Window
             case "tests": TestsPanel.Clear(); UpdateProblems(); break;
             case "log": DeviceLog.Clear(); break;
             case "console": AppConsole.Clear(); break;
+            case "terminal": TerminalPanel.ClearCurrent(); break;
             default:
                 if (ChannelBox.SelectedItem is string channel && _consoles.TryGetValue(channel, out var console)) console.Clear();
                 break;
@@ -1067,6 +1110,8 @@ public sealed partial class MainWindow : Window
         new("vscode-setup", "Set up VS Code for this project (language server, tasks)", ""),
         new("reveal", "Reveal the project in File Explorer", ""),
         new("terminal", "Open a terminal in the project", ""),
+        new("terminal-new-powershell", "Terminal: New PowerShell terminal", ""),
+        new("terminal-new-bash", "Terminal: New bash terminal", ""),
         new("terminal-powershell", "Terminal: Open PowerShell window here", ""),
         new("terminal-bash", "Terminal: Open bash window here", ""),
         new("view:project", "View: Project", ""),
@@ -1086,6 +1131,7 @@ public sealed partial class MainWindow : Window
         new("view:settings", "View: Settings", ""),
         new("toggle-explorer", "View: Show or hide the explorer", ""),
         new("toggle-device", "View: Show or hide the device", ""),
+        new("toggle-terminal", "View: Terminal", ""),
         new("toggle-panel", "View: Show or hide the panel", ""),
         new("show-output", "View: Output", ""),
         new("show-issues", "View: Issues", ""),
@@ -1225,6 +1271,9 @@ public sealed partial class MainWindow : Window
                 if (RequireProject()) Actions.OpenTerminalIn(Ws.Path);
                 break;
 
+            case "terminal-new-powershell": ShowNewTerminal(TerminalKind.PowerShell); break;
+            case "terminal-new-bash": ShowNewTerminal(TerminalKind.Bash); break;
+            case "toggle-terminal": ToggleTerminal(); break;
             case "terminal-powershell": OpenShellHere(TerminalKind.PowerShell); break;
             case "terminal-bash": OpenShellHere(TerminalKind.Bash); break;
 
@@ -1682,6 +1731,7 @@ public sealed partial class MainWindow : Window
         _code.Keys = _keys.ForEditor();
         DevicePane.Keys = _keys.ForScreen();
         _screen.RemoteKeys = _keys.ForScreen();
+        TerminalPanel.Keys = _keys.ForTerminal();
         _code.OpenExternalShortcut = _keys.ShortcutFor("open-external");
         if (_keys.Problems.Count > 0)
             ShowNotice(InfoBarSeverity.Warning, "Some keyboard shortcuts were skipped", string.Join(" ", _keys.Problems.Take(3)), null);

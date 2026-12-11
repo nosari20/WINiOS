@@ -385,6 +385,17 @@
                 </MenuBarItem>
                 <MenuBarItem AccessKey="T" Title="Terminal">
                     <MenuFlyoutItem
+                        AccessKey="N"
+                        Click="Command_Click"
+                        Tag="terminal-new-powershell"
+                        Text="New PowerShell terminal" />
+                    <MenuFlyoutItem
+                        AccessKey="A"
+                        Click="Command_Click"
+                        Tag="terminal-new-bash"
+                        Text="New bash terminal" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem
                         AccessKey="P"
                         Click="Command_Click"
                         Tag="terminal-powershell"
@@ -857,6 +868,10 @@
                                     x:Name="MonitorTab"
                                     Tag="monitor"
                                     Text="Monitor" />
+                                <SelectorBarItem
+                                    x:Name="TerminalTab"
+                                    Tag="terminal"
+                                    Text="Terminal" />
                             </SelectorBar>
                             <ComboBox
                                 x:Name="ChannelBox"
@@ -897,6 +912,7 @@
                             <controls:AppConsoleView x:Name="AppConsole" Visibility="Collapsed" />
                             <controls:CrashesView x:Name="CrashesPanel" Visibility="Collapsed" />
                             <controls:MonitorView x:Name="MonitorPanel" Visibility="Collapsed" />
+                            <controls:TerminalView x:Name="TerminalPanel" Visibility="Collapsed" />
                         </Grid>
                     </Grid>
                 </Grid>

@@ -326,10 +326,21 @@ shortcuts (F5, Ctrl+B, ...) still run app commands instead of reaching the devic
 
 ## Terminals
 
-The Terminal menu has **Open PowerShell here** and **Open bash (WSL) here**. Each opens Windows
-Terminal (or a console window when it isn't installed) in the project folder; bash runs as the
-distro's default user. Executables are started only from their fixed system locations, never from the
-project folder.
+The bottom panel has a **Terminal** tab (Ctrl+`, or the Terminal menu's *New PowerShell terminal* and
+*New bash terminal*). Each terminal is a tab named "PowerShell 1", "bash 1" and so on, and starts in
+the project folder (in your home folder when no project is open). A shell that ends normally closes
+its tab; one that fails keeps it with its exit code. bash runs as the distro's default user, as a
+login shell, and sees the iPad through `USBMUXD_SOCKET_ADDRESS`, so `xtool` and the `idevice*` tools
+work in it without extra setup.
+
+Keys go to the shell, except the app's own: F-keys, every Ctrl+Shift and Alt+Shift chord, Ctrl+Tab,
+Ctrl+J, Ctrl+`, Ctrl+digit, Ctrl+, and Ctrl+. still run app commands. Ctrl+C copies when text is
+selected and otherwise interrupts the shell; Ctrl+V (and right-click) pastes. Every terminal ends
+with the app.
+
+The Terminal menu also has **Open PowerShell window here** and **Open bash window here**. Each opens
+Windows Terminal (or a console window when it isn't installed) in the project folder. Executables
+are started only from their fixed system locations, never from the project folder.
 
 ## Status checks
 

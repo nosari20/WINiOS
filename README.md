@@ -65,7 +65,7 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
   [ScreenCast](ios/ScreenCast) (installed from the same view).
 - **Device screen** (iOS 27 or later): the Device pane (Ctrl+Shift+D) and the Screen page show the live
   device and send your mouse and keyboard to it; older systems keep ScreenCast.
-- **Terminals**: Terminal menu to open PowerShell or bash (WSL) in the project folder.
+- **Terminals**: a Terminal tab in the bottom panel (Ctrl+`) with PowerShell and bash (WSL) tabs that start in the project folder; the Terminal menu also opens them in their own window.
 - **Apple ID sign-in** built in, including the two-factor code and team choice. A free Apple ID
   works; the status bar counts down the 7 days before the app needs a new Run.
 - **Environment**: a checklist of the one-time prerequisites (WSL, Swift and xtool, Apple Mobile
