@@ -36,8 +36,8 @@ sit in the IDE, next to the code and the Output, like VS Code's integrated termi
   keys go to the shell (Ctrl+R search, Ctrl+W delete word, Ctrl+U clear line, Ctrl+B, Ctrl+P history, Alt+B,
   Alt+.). These stay app commands: F-keys with any modifiers (F5 run, F6, F8, F1), every Ctrl+Shift chord
   (Ctrl+Shift+B build, Ctrl+Shift+P palette, …), every Alt+Shift chord, Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+J
-  (panel), Ctrl+` (below), and — my call, since shells make no use of them — Ctrl+digit (Ctrl+1…5 views) and
-  Ctrl+, (settings). **Everything else goes to the shell**: Ctrl+[ ] / \ _ Space Enter, Ctrl/Alt+arrows,
+  (panel), Ctrl+` (below), and — my call, since shells make no use of them — Ctrl+digit (Ctrl+1…5 views),
+  Ctrl+, (settings) and Ctrl+. (stop). **Everything else goes to the shell**: Ctrl+[ ] / \ _ Space Enter, Ctrl/Alt+arrows,
   Alt+digit, bare Alt. The user's own keybindings.json entries follow the same rule by key shape.
 - **Copy and paste:** Ctrl+C copies when text is selected and otherwise goes to the shell (interrupt);
   Ctrl+V pastes. Right-click shows Copy, Paste, Clear.
