@@ -128,12 +128,13 @@ first, in lower case (the rule `CommandArgs` already enforces). Unknown options 
 
 - Positions are pixels of the screenshot as it was taken, origin top left. The window converts
   them: pixels → upright fractions (by the last screenshot's size) → native panel 0..65535 using the
-  current rotation (a C# port of `toNative`, tested against the same cases as `screen-core.test.js`).
+  current rotation from `GET /codec` (a C# port of `toNative`, tested against the same cases as
+  `screen-core.test.js`).
 - Without a screenshot of this device since the window started, positions are refused (exit 2:
   "Take a screenshot first: tap positions are its pixels").
 - The command holds `ScreenServer.Shared` for its duration (the 15 s linger keeps it warm between
   quick successive commands), waits until Ready (up to a limit), reads the rotation from
-  `/stream.bin` (CONFIG/ROTATION messages only; the video isn't decoded), then posts.
+  `GET /codec`, then posts.
 - `tap`: contact then release at one point. `swipe`: contact at the start, moves every ~16 ms
   along a straight line over `--ms` (default 300 ms), release at the end.
 - `type`: each character → HID usages (US layout, Shift for capitals and shifted symbols), pressed
@@ -261,6 +262,21 @@ init --bundle-id <id> [--name <Name>] [--template app|tests] [--git]
    a delay is needed.
 4. Whether `dvt launch --stream` (console) and `syslog live` (log) can run together, and with the
    screen server, on one device.
+
+## Spike results (2026-12-11, on an iPad in landscape, iOS 27)
+
+1. `dvt screenshot` returns the screen **upright, in its current orientation**, at panel pixels
+   (2360 × 1640 in landscape for a 1640 × 2360 panel). Tap pixels map to upright fractions directly.
+2. Rotation needs no stream reading: `GET /codec` returns `{"display": {"width": 1640, "height":
+   2360, "rotation": -90}}`. Normalise like `toNative` (`((r % 360) + 360) % 360`, so -90 is 270).
+   The stream sent no CONFIG/ROTATION message while the orientation stayed the same. Each touch
+   command reads `/codec` once, just before posting. The server was ready 2.5 s after start.
+3. Typing through `/key`: press then release with **30 ms** after each request was reliable
+   ("notes" typed into search); without pauses the characters were lost.
+4. The console launch (`launch-app.sh console`), `syslog live` (all processes, ~2,500 lines/s) and
+   the screen server ran together on one device without errors. The console-wins fallback isn't
+   needed. The app's log lines carry its process name (the product name), not its display name.
+5. A swipe as `contact` points every 16 ms then `release` opened Spotlight from the home screen.
 
 ## Shared resources and busy rules (Claude's calls, after the builder check)
 
