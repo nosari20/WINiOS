@@ -5,31 +5,40 @@ namespace IosDevSetup.Tests;
 
 public class TerminalLaunchTests
 {
+    private const string Wt = @"C:\Apps\WindowsApps\wt.exe";
+    private const string Pwsh = @"C:\Program Files\PowerShell\7\pwsh.exe";
+    private const string WinPs = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+    private const string Wsl = @"C:\Windows\System32\wsl.exe";
+
+    private static (string FileName, string Arguments, string WorkingDirectory) Build(
+        TerminalKind kind, string folder, bool wt, bool pwsh, string distro = "Ubuntu") =>
+        TerminalLaunch.Build(kind, folder, distro, wt ? Wt : null, pwsh ? Pwsh : null, WinPs, Wsl);
+
     [Fact]
     public void Powershell_in_windows_terminal_uses_pwsh_when_present()
     {
-        var r = TerminalLaunch.Build(TerminalKind.PowerShell, @"C:\proj", "Ubuntu", windowsTerminal: true, pwsh: true);
+        var r = Build(TerminalKind.PowerShell, @"C:\proj", wt: true, pwsh: true);
 
-        Assert.Equal("wt.exe", r.FileName);
-        Assert.Equal(@"-d ""C:\proj"" pwsh.exe -NoLogo", r.Arguments);
+        Assert.Equal(Wt, r.FileName);
+        Assert.Equal(@"-d ""C:\proj"" ""C:\Program Files\PowerShell\7\pwsh.exe"" -NoLogo", r.Arguments);
         Assert.Equal(@"C:\proj", r.WorkingDirectory);
     }
 
     [Fact]
     public void Powershell_in_windows_terminal_falls_back_to_windows_powershell()
     {
-        var r = TerminalLaunch.Build(TerminalKind.PowerShell, @"C:\proj", "Ubuntu", true, pwsh: false);
+        var r = Build(TerminalKind.PowerShell, @"C:\proj", wt: true, pwsh: false);
 
-        Assert.Equal("wt.exe", r.FileName);
-        Assert.Equal(@"-d ""C:\proj"" powershell.exe -NoLogo", r.Arguments);
+        Assert.Equal(Wt, r.FileName);
+        Assert.Equal(@"-d ""C:\proj"" """ + WinPs + @""" -NoLogo", r.Arguments);
     }
 
     [Theory]
-    [InlineData(true, "pwsh.exe")]
-    [InlineData(false, "powershell.exe")]
+    [InlineData(true, Pwsh)]
+    [InlineData(false, WinPs)]
     public void Powershell_without_windows_terminal_starts_the_shell_itself(bool pwsh, string exe)
     {
-        var r = TerminalLaunch.Build(TerminalKind.PowerShell, @"C:\proj", "Ubuntu", false, pwsh);
+        var r = Build(TerminalKind.PowerShell, @"C:\proj", wt: false, pwsh: pwsh);
 
         Assert.Equal(exe, r.FileName);
         Assert.Equal("-NoLogo", r.Arguments);
@@ -39,29 +48,45 @@ public class TerminalLaunchTests
     [Fact]
     public void Bash_in_windows_terminal_runs_wsl_in_the_distro_and_folder()
     {
-        var r = TerminalLaunch.Build(TerminalKind.Bash, @"C:\proj", "Ubuntu-24.04", true, pwsh: true);
+        var r = Build(TerminalKind.Bash, @"C:\proj", wt: true, pwsh: true, distro: "Ubuntu-24.04");
 
-        Assert.Equal("wt.exe", r.FileName);
-        Assert.Equal(@"-d ""C:\proj"" wsl.exe -d Ubuntu-24.04 --cd ""C:\proj""", r.Arguments);
+        Assert.Equal(Wt, r.FileName);
+        Assert.Equal(@"-d ""C:\proj"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu-24.04 --cd ""C:\proj""", r.Arguments);
         Assert.Equal(@"C:\proj", r.WorkingDirectory);
     }
 
     [Fact]
     public void Bash_without_windows_terminal_starts_wsl_itself()
     {
-        var r = TerminalLaunch.Build(TerminalKind.Bash, @"C:\proj", "Ubuntu", false, pwsh: false);
+        var r = Build(TerminalKind.Bash, @"C:\proj", wt: false, pwsh: false);
 
-        Assert.Equal("wsl.exe", r.FileName);
+        Assert.Equal(Wsl, r.FileName);
         Assert.Equal(@"-d Ubuntu --cd ""C:\proj""", r.Arguments);
         Assert.Equal(@"C:\proj", r.WorkingDirectory);
+    }
+
+    [Theory]
+    [InlineData(TerminalKind.PowerShell, true, true)]
+    [InlineData(TerminalKind.PowerShell, true, false)]
+    [InlineData(TerminalKind.PowerShell, false, true)]
+    [InlineData(TerminalKind.PowerShell, false, false)]
+    [InlineData(TerminalKind.Bash, true, true)]
+    [InlineData(TerminalKind.Bash, true, false)]
+    [InlineData(TerminalKind.Bash, false, true)]
+    [InlineData(TerminalKind.Bash, false, false)]
+    public void The_program_to_start_is_always_an_absolute_path(TerminalKind kind, bool wt, bool pwsh)
+    {
+        var r = Build(kind, @"C:\proj", wt, pwsh);
+
+        Assert.True(Path.IsPathRooted(r.FileName), r.FileName);
     }
 
     [Fact]
     public void A_folder_with_spaces_is_quoted()
     {
-        var r = TerminalLaunch.Build(TerminalKind.Bash, @"C:\My Projects\app", "Ubuntu", true, true);
+        var r = Build(TerminalKind.Bash, @"C:\My Projects\app", wt: true, pwsh: true);
 
-        Assert.Equal(@"-d ""C:\My Projects\app"" wsl.exe -d Ubuntu --cd ""C:\My Projects\app""", r.Arguments);
+        Assert.Equal(@"-d ""C:\My Projects\app"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu --cd ""C:\My Projects\app""", r.Arguments);
         Assert.Equal(@"C:\My Projects\app", r.WorkingDirectory);
     }
 
@@ -70,7 +95,7 @@ public class TerminalLaunchTests
     [InlineData(TerminalKind.Bash)]
     public void A_trailing_backslash_is_dropped_so_it_cannot_escape_the_quote(TerminalKind kind)
     {
-        var r = TerminalLaunch.Build(kind, @"C:\x y\", "Ubuntu", true, true);
+        var r = Build(kind, @"C:\x y\", wt: true, pwsh: true);
 
         Assert.StartsWith(@"-d ""C:\x y"" ", r.Arguments);
         Assert.DoesNotContain(@"\""", r.Arguments);
@@ -80,7 +105,7 @@ public class TerminalLaunchTests
     [Fact]
     public void A_drive_root_keeps_its_backslash_doubled_inside_quotes()
     {
-        var r = TerminalLaunch.Build(TerminalKind.PowerShell, @"C:\", "Ubuntu", true, true);
+        var r = Build(TerminalKind.PowerShell, @"C:\", wt: true, pwsh: true);
 
         Assert.StartsWith(@"-d ""C:\\"" ", r.Arguments);
         Assert.Equal(@"C:\", r.WorkingDirectory);
@@ -89,10 +114,10 @@ public class TerminalLaunchTests
     [Fact]
     public void A_semicolon_is_escaped_for_windows_terminal_only()
     {
-        var wt = TerminalLaunch.Build(TerminalKind.Bash, @"C:\a;b", "Ubuntu", true, true);
-        var direct = TerminalLaunch.Build(TerminalKind.Bash, @"C:\a;b", "Ubuntu", false, true);
+        var wt = Build(TerminalKind.Bash, @"C:\a;b", wt: true, pwsh: true);
+        var direct = Build(TerminalKind.Bash, @"C:\a;b", wt: false, pwsh: true);
 
-        Assert.Equal(@"-d ""C:\a\;b"" wsl.exe -d Ubuntu --cd ""C:\a\;b""", wt.Arguments);
+        Assert.Equal(@"-d ""C:\a\;b"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu --cd ""C:\a\;b""", wt.Arguments);
         Assert.Equal(@"-d Ubuntu --cd ""C:\a;b""", direct.Arguments);
         Assert.Equal(@"C:\a;b", wt.WorkingDirectory);
     }
@@ -101,10 +126,10 @@ public class TerminalLaunchTests
     public void Bash_on_a_wsl_share_project_starts_at_its_linux_path()
     {
         var folder = @"\\wsl.localhost\Ubuntu\root\proj";
-        var wt = TerminalLaunch.Build(TerminalKind.Bash, folder, "Ubuntu", true, true);
-        var direct = TerminalLaunch.Build(TerminalKind.Bash, folder, "Ubuntu", false, true);
+        var wt = Build(TerminalKind.Bash, folder, wt: true, pwsh: true);
+        var direct = Build(TerminalKind.Bash, folder, wt: false, pwsh: true);
 
-        Assert.Equal(@"-d ""\\wsl.localhost\Ubuntu\root\proj"" wsl.exe -d Ubuntu --cd ""/root/proj""", wt.Arguments);
+        Assert.Equal(@"-d ""\\wsl.localhost\Ubuntu\root\proj"" ""C:\Windows\System32\wsl.exe"" -d Ubuntu --cd ""/root/proj""", wt.Arguments);
         Assert.Equal(@"-d Ubuntu --cd ""/root/proj""", direct.Arguments);
         Assert.Equal(folder, wt.WorkingDirectory);
     }

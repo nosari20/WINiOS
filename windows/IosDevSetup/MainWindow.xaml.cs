@@ -1369,12 +1369,16 @@ public sealed partial class MainWindow : Window
             ShowNotice(InfoBarSeverity.Informational, "Open a project first.", "", null);
             return;
         }
-        var launch = TerminalLaunch.Build(kind, folder, Settings.Distro, OnPath("wt.exe"), OnPath("pwsh.exe"));
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var launch = TerminalLaunch.Build(kind, folder, Settings.Distro,
+            WindowsTerminalPath(folder), FindOnPath("pwsh.exe", folder),
+            Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe"), Path.Combine(system, "wsl.exe"));
         try
         {
+            // An absolute program path, never a bare name: a project folder holding its own wsl.exe must not win.
             using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(launch.FileName, launch.Arguments)
             {
-                UseShellExecute = true,
+                UseShellExecute = false,    // a console program started from here opens its own console window
                 WorkingDirectory = launch.WorkingDirectory,
             });
         }
@@ -1384,9 +1388,33 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private static bool OnPath(string exe) =>
-        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Any(dir => { try { return File.Exists(Path.Combine(dir.Trim().Trim('"'), exe)); } catch (ArgumentException) { return false; } });
+    /// <summary>wt.exe is an app execution alias in the user's WindowsApps folder; else an absolute PATH match.</summary>
+    private static string? WindowsTerminalPath(string projectFolder)
+    {
+        var alias = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe");
+        return File.Exists(alias) ? alias : FindOnPath("wt.exe", projectFolder);
+    }
+
+    /// <summary>The full path of a program on PATH; relative and empty entries and the project folder are skipped.</summary>
+    private static string? FindOnPath(string exe, string projectFolder)
+    {
+        var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectFolder));
+        foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                var dir = entry.Trim().Trim('"');
+                if (dir.Length == 0 || !Path.IsPathRooted(dir)) continue;
+                dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
+                if (string.Equals(dir, project, StringComparison.OrdinalIgnoreCase)) continue;
+                var file = Path.Combine(dir, exe);
+                if (File.Exists(file)) return file;
+            }
+            catch (ArgumentException) { }
+            catch (NotSupportedException) { }
+        }
+        return null;
+    }
 
     /// <summary>When a command is running: asks whether to stop it first (like Xcode's "replace the running build?").</summary>
     private async Task<bool> RequireIdleAsync(string what)
