@@ -54,7 +54,7 @@ public static class CommandChannel
         The command runs in the iOS Dev Setup window (started if needed), as its toolbar would, on the
         project in the current folder, with the scheme chosen there (Debug or Release). Its output is
         printed as it comes; the last line is the result. build, run, launch, test, ipa, clean, new, init:
-        one at a time, here or in the window; stop, screenshot, log and crashes any time.
+        one at a time, here or in the window; the others any time.
 
         Commands (each returns when it has finished)
           build   Build the app. Errors: path/File.swift:12:5: error: message (warnings alike).
@@ -67,6 +67,12 @@ public static class CommandChannel
           clean   Delete the project's .build and xtool folders (no question asked).
           screenshot  Save the device screen as a PNG (--out, else <project>\xtool\screenshots);
                   last line: Screenshot: <path> (<w> × <h> px, portrait|landscape). Needs the device.
+          tap     tap <x> <y>: touch the screen at a pixel of this device's last screenshot (0,0 top
+                  left); take one first, and again once the device turns. Last line: Tapped 120,640.
+          swipe   swipe <x1> <y1> <x2> <y2> [--ms <n>]: drag in a straight line (scroll, pull down).
+          type    type <text>: type it (US keyboard, printable ASCII; a line break presses Return).
+          press   press <key>: home, lock, return, delete, tab, escape, up, down, left or right.
+                  tap, swipe, type, press: iOS 27 or later; a setting may forbid them (exit 5).
           log     Print the app's device log (Logger, os_log, NSLog) kept since run or launch, one
                   entry per line: HH:mm:ss.fff LEVEL Process[pid] Subsystem: message; last line:
                   <n> log lines. No log kept yet: it starts one and follows 10s. Needs the device.
@@ -103,6 +109,7 @@ public static class CommandChannel
           --since <duration>  crashes: look back this far: 30m, 2h, 7d (max 30d).
           --all-apps          crashes: every app's reports (only the project's app gets lines).
           --out <file.png>    screenshot: a full or relative path to a .png (its folder must exist).
+          --ms <n>            swipe: how long the drag lasts, 50 to 5000 milliseconds; default 300.
           --bundle-id <id>    new, init: the app's ID, com.<you>.<name>. Required: ask the user for
                               their prefix (com.example is refused).
           --in <folder>       new: the folder to make <Name> in; default: the current folder.

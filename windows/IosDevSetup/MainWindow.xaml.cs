@@ -1209,6 +1209,8 @@ public sealed partial class MainWindow : Window
                 return await CreateFromCommandLineAsync(request, report);
             case "screenshot":
                 return await ScreenshotFromCommandLineAsync(request, report);
+            case "tap" or "swipe" or "type" or "press":
+                return await TouchFromCommandLineAsync(request, report, clientGone);
             case "log":
                 return await LogFromCommandLineAsync(request, report, clientGone);
             case "crashes":
@@ -1268,6 +1270,25 @@ public sealed partial class MainWindow : Window
         if (State.Status?.DeviceUdid is { } udid) ScreenshotMemory.Remember(udid, shape.Width, shape.Height);
         report(ScreenGeometry.ResultLine(request.WslPaths ? Wsl.TryToWslPath(file) ?? file : file, shape.Width, shape.Height));
         return 0;
+    }
+
+    /// <summary>
+    /// tap, swipe, type and press from the command line (<see cref="ScreenInput"/>): on the device's screen, at
+    /// pixels of its last screenshot. Never busy; reads no project and never opens or switches one.
+    /// </summary>
+    private async Task<int> TouchFromCommandLineAsync(AgentRequest request, Action<string> report, CancellationToken clientGone)
+    {
+        if (TouchFormat.RequestError(request) is { } bad) { report(bad); return 2; }
+        if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
+        var p = request.Positional;
+        int At(int i) => TouchFormat.Pixel(p[i])!.Value;
+        return request.Command switch
+        {
+            "tap" => await ScreenInput.TapAsync(At(0), At(1), report, clientGone),
+            "swipe" => await ScreenInput.SwipeAsync(At(0), At(1), At(2), At(3), TouchFormat.SwipeMs(request), report, clientGone),
+            "type" => await ScreenInput.TypeAsync(p[0], report, clientGone),
+            _ => await ScreenInput.PressAsync(p[0], report, clientGone),
+        };
     }
 
     /// <summary>

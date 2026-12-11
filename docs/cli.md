@@ -48,12 +48,18 @@ the window's toolbar (Debug or Release).
 | `ipa` | Builds and writes a signed `.ipa` to the project's `xtool` folder | an Apple ID | when it's written |
 | `clean` | Deletes the project's `.build` and `xtool` folders, without asking | | when they're gone |
 | `screenshot` | Saves the device's screen as a PNG and prints its path and pixel size; works while a build runs and never switches the window's project (see [Screenshot](#screenshot)) | the device | when it's saved |
+| `tap` | `tap <x> <y>`: touches the screen at a pixel of the device's last `screenshot` (see [Touch](#touch-tap-swipe-type-press)) | the device, iOS 27 or later | when the finger is lifted |
+| `swipe` | `swipe <x1> <y1> <x2> <y2> [--ms <n>]`: drags a finger in a straight line between two pixels of the last screenshot | the device, iOS 27 or later | when the finger is lifted |
+| `type` | `type <text>`: types the text on the device's keyboard (US layout) | the device, iOS 27 or later | when it's typed |
+| `press` | `press <key>`: presses `home`, `lock`, `return`, `delete`, `tab`, `escape`, `up`, `down`, `left` or `right` | the device, iOS 27 or later | when it's pressed |
 | `log` | Prints the app's device log (`Logger`, `os_log`, `NSLog`) kept since `run` or `launch`, then follows new entries with `--for`/`--until`; works any time and never switches the window's project (see [Device log](#device-log)) | the device | when it's printed, or the follow ends |
 | `crashes` | Copies the app's crash reports from the device and prints those since the last command-line `run` or `launch` (else the last 24 h), each with the crashing lines of the project's code; works any time and never switches the window's project (see [Crash reports](#crash-reports)) | the device | when they're printed |
 | `new` | `new <Name> --bundle-id <id>`: makes a project in a new folder `<Name>`, then opens it in the window (see [Making a project](#making-a-project-new-and-init)) | xtool | when it's made |
 | `init` | `init --bundle-id <id>`: makes the current folder (or `--project`), empty or a fresh clone, a project in place, then opens it | xtool | when it's made |
 
-Only one command runs at a time, whether started here or in the window. Files open in the
+`build`, `run`, `launch`, `test`, `ipa`, `clean`, `new` and `init` run one at a time, whether started
+here or in the window; the others (`stop`, `screenshot`, `tap`, `swipe`, `type`, `press`, `log`,
+`crashes`) run any time and never switch the window's project. Files open in the
 window's Code view are saved before `build`, `run`, `test` and `ipa`. With `--project`, the
 window switches to that project, as the person using it will see.
 
@@ -197,6 +203,53 @@ Screenshot: C:\src\MyApp\xtool\screenshots\20261211-213105.png (1640 × 2360 px,
 Without a device that is ready (plugged in, trusted, tools installed) it prints why and returns 5;
 when the tool fails, 1 with its text. The size is remembered per device, for the touch commands.
 
+### Touch (tap, swipe, type, press)
+
+```
+iOSDevSetup.exe tap <x> <y>
+iOSDevSetup.exe swipe <x1> <y1> <x2> <y2> [--ms <n>]
+iOSDevSetup.exe type <text>
+iOSDevSetup.exe press <key>
+```
+
+They act on the device's screen as a finger and a keyboard would, so an agent can try the app:
+take a `screenshot`, look at it, then touch what it shows. They need iOS 27 or later (they go
+through the screen server the window's Screen view uses), run any time, even during a build, and
+never switch the window's project.
+
+- **Positions** are pixels of this device's last `screenshot` since the window started, as it was
+  taken: whole numbers, `0,0` at the top left, up to the picture's width and height minus one.
+  Without a screenshot, or outside it, they return 2 (`Take a screenshot first: tap positions are
+  its pixels.`). When the device has turned since (portrait to landscape), they return 2 (`The
+  screen turned since the last screenshot: take a new one.`): take another.
+- `tap` puts a finger down and lifts it. `swipe` puts it down at the first point, moves it every
+  16 ms along a straight line for `--ms` milliseconds (50 to 5000; default 300), and lifts it at the
+  second. A swipe down from the middle of the home screen opens search.
+- `type` types printable ASCII as a US keyboard (Shift for capitals and symbols); a line break
+  presses Return. Another character (`é`, an emoji) returns 2, naming it. To type text starting
+  with `--`, put `--` before it: `type -- --verbose`.
+- `press` presses `home` or `lock` (the buttons), or the keys `return`, `delete`, `tab`, `escape`,
+  `up`, `down`, `left`, `right`. Another name returns 2, listing them.
+- A finger or key put down is always lifted, even when the command fails or is interrupted.
+
+```
+$ iOSDevSetup.exe screenshot
+Screenshot: C:\src\MyApp\xtool\screenshots\20261211-213105.png (2360 × 1640 px, landscape)
+$ iOSDevSetup.exe tap 120 640
+Tapped 120,640.
+$ iOSDevSetup.exe swipe 1180 400 1180 1200
+Swiped 1180,400 to 1180,1200.
+$ iOSDevSetup.exe type 'hello world'
+Typed 11 characters.
+$ iOSDevSetup.exe press home
+Pressed home.
+```
+
+They return 5, saying why, when the user has turned off **Let the command line touch the device**
+(Settings > Run: `The command line may not touch the device (Settings > Run).`), on a device below
+iOS 27 (`Touch needs iOS 27 or later; screenshot works on this device.`), without a device ready,
+or when the screen server fails or isn't ready within 30 s (its message).
+
 ### Device log
 
 ```
@@ -303,6 +356,7 @@ C:\src\MyApp\Sources\MyApp\ContentView.swift:10:17: closure #1 in closure #1 in 
 | `--since <duration>` | `crashes`: how far back to look (`30m`, `2h`, `7d`; whole numbers with `ms`, `s`, `m`, `h` or `d`; at most `30d`). Default: since the last command-line `run` or `launch` in this window session, else 24 h. |
 | `--all-apps` | `crashes`: every app's reports, not only the project's app. Needed without a project. |
 | `--out <file.png>` | `screenshot`: where to save: a `.png` path in an existing folder. Default: the project's `xtool\screenshots` folder. |
+| `--ms <n>` | `swipe`: how long the drag lasts, in whole milliseconds from 50 to 5000. Default: 300. |
 | `--bundle-id <id>` | `new`, `init`: the app's bundle ID, `com.<you>.<name>`. Required; `com.example.*` is refused. |
 | `--in <folder>` | `new`: the folder the project's folder is made in. Default: the current folder. |
 | `--name <Name>` | `init`: the project's name. Default: the folder's name, made valid (letters, digits, `_`, starting with a letter). |
@@ -351,10 +405,10 @@ Known limits, in this version:
 |---|---|---|
 | 0 | Succeeded | Go on. After `run`, a last line `The app is installed...` means the app isn't open: ask the user. |
 | 1 | Failed; the last line says why | Compile errors or failed tests: fix them, run again. After `--console`, `App crashed: ...`: fix the crash. Anything else (`Not signed in`, `Apple ID sign-in needed`, `Device not ready`, `Install failed`): ask the user. |
-| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file, `--for`/`--until` without `--console`, `--console` with `--no-wait`; for `log`, no project and no `--all-processes`, a bad `--level`, `--for`/`--until` with `--no-wait`; for `crashes`, no project and no `--all-apps`, a bad `--since`; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
+| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file, `--for`/`--until` without `--console`, `--console` with `--no-wait`; for `log`, no project and no `--all-processes`, a bad `--level`, `--for`/`--until` with `--no-wait`; for `crashes`, no project and no `--all-apps`, a bad `--since`; for `tap` and `swipe`, a position that isn't a whole number or is outside the last screenshot, no screenshot yet, or a screen turned since (take a new one); for `type`, empty text or a character it can't type; for `press`, an unknown key; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
 | 3 | The window didn't start | Ask the user to look at iOS Dev Setup. |
 | 4 | Busy with another command, maybe the user's | Wait (half a minute or so) and run again. Don't `stop` what you didn't start. |
-| 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`), or no device ready for `screenshot`, `log` or `crashes`: ask the user. |
+| 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`), or no device ready for `screenshot`, `log`, `crashes` or the touch commands; touch also needs iOS 27 and the setting **Let the command line touch the device** on: ask the user. |
 
 If the last line isn't about your code, ask the user rather than retrying.
 

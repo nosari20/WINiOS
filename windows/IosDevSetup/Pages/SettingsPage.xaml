@@ -189,6 +189,26 @@
                                 AutomationProperties.Name="Notifications"
                                 Toggled="Notifications_Toggled" />
                         </Grid>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Let the command line touch the device" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="iOSDevSetup.exe tap, swipe, type and press act on the device's screen (iOS 27 or later), so an AI agent can try your app."
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                x:Name="AllowCliTouchSwitch"
+                                Grid.Column="1"
+                                MinWidth="0"
+                                AutomationProperties.Name="Let the command line touch the device"
+                                Toggled="AllowCliTouch_Toggled" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 

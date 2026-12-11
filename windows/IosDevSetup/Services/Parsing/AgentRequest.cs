@@ -69,6 +69,11 @@ public static class CommandSpecs
         new("clean", 0, 0, None, OneAtATime: true) { OpensProject = true },
         // Never busy, never switches the project: it works while a build runs.
         new("screenshot", 0, 0, new Dictionary<string, OptionKind> { [ScreenGeometry.OutOption] = OptionKind.Value }, OneAtATime: false),
+        // Touch (TouchFormat): never busy, never switch the project; positions are the last screenshot's pixels.
+        new("tap", 2, 2, None, OneAtATime: false),
+        new("swipe", 4, 4, new Dictionary<string, OptionKind> { [TouchFormat.MsOption] = OptionKind.Value }, OneAtATime: false),
+        new("type", 1, 1, None, OneAtATime: false),
+        new("press", 1, 1, None, OneAtATime: false),
         // Never busy, never switches the project: prints (and follows) the app's device log.
         new("log", 0, 0, new Dictionary<string, OptionKind>
         {

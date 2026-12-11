@@ -176,7 +176,7 @@ public class AgentRequestTests
 
     [Fact]
     public void The_commands_are_the_specs_in_order() =>
-        Assert.Equal(["build", "run", "launch", "test", "stop", "ipa", "clean", "screenshot", "log", "crashes", "new", "init"], CommandChannel.Commands);
+        Assert.Equal(["build", "run", "launch", "test", "stop", "ipa", "clean", "screenshot", "tap", "swipe", "type", "press", "log", "crashes", "new", "init"], CommandChannel.Commands);
 
     [Fact]
     public void Screenshot_is_never_busy_and_never_opens_a_project()

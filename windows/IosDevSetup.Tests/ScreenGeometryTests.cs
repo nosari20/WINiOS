@@ -76,4 +76,57 @@ public class ScreenGeometryTests
         Assert.Equal((100, 200), ScreenshotMemory.Last("device-b"));
         Assert.Null(ScreenshotMemory.Last(null));
     }
+    // The cases of Js/screen-core.test.js (toNative), and -90 written as 270.
+    [Theory]
+    [InlineData(0.501, 0.566, -90, 28442, 32833)]
+    [InlineData(0.501, 0.566, 270, 28442, 32833)]
+    [InlineData(0.25, 0.5, 0, 16384, 32768)]
+    [InlineData(0.25, 0.5, 90, 32768, 49151)]
+    [InlineData(0.25, 0.5, 180, 49151, 32768)]
+    [InlineData(0.25, 0.5, -270, 32768, 49151)]
+    [InlineData(1.2, -0.1, 0, 65535, 0)]
+    public void To_native_matches_the_page(double fx, double fy, int rotation, int x, int y) =>
+        Assert.Equal((x, y), ScreenGeometry.ToNative(fx, fy, rotation));
+
+    [Fact]
+    public void Positions_outside_the_screenshot_are_refused()
+    {
+        Assert.Contains("outside the screenshot (2360 × 1640)", ScreenGeometry.PixelError(-1, 0, 2360, 1640));
+        Assert.Contains("outside the screenshot (2360 × 1640)", ScreenGeometry.PixelError(2360, 10, 2360, 1640));
+        Assert.NotNull(ScreenGeometry.PixelError(10, 1640, 2360, 1640));
+        Assert.NotNull(ScreenGeometry.PixelError(10, -5, 2360, 1640));
+        Assert.Null(ScreenGeometry.PixelError(0, 0, 2360, 1640));
+        Assert.Null(ScreenGeometry.PixelError(2359, 1639, 2360, 1640));
+    }
+
+    [Fact]
+    public void Pixels_become_upright_fractions_at_their_centre()
+    {
+        Assert.Equal((0.5 / 2360, 0.5 / 1640), ScreenGeometry.Fraction(0, 0, 2360, 1640));
+        Assert.Equal((1180.5 / 2360, 820.5 / 1640), ScreenGeometry.Fraction(1180, 820, 2360, 1640));
+    }
+
+    [Fact]
+    public void A_changed_orientation_asks_for_a_new_screenshot()
+    {
+        // The spike's iPad: a 1640 × 2360 panel turned -90, screenshots 2360 × 1640.
+        Assert.True(ScreenGeometry.SameUpright((2360, 1640), (1640, 2360, -90)));
+        Assert.True(ScreenGeometry.SameUpright((2360, 1640), (1640, 2360, 90)));
+        Assert.True(ScreenGeometry.SameUpright((1640, 2360), (1640, 2360, 0)));
+        Assert.True(ScreenGeometry.SameUpright((1640, 2360), (1640, 2360, 180)));
+        Assert.False(ScreenGeometry.SameUpright((2360, 1640), (1640, 2360, 0)));
+        Assert.False(ScreenGeometry.SameUpright((1640, 2360), (1640, 2360, 270)));
+    }
+
+    [Fact]
+    public void A_swipe_moves_every_16_ms_from_start_to_end()
+    {
+        var points = ScreenGeometry.SwipePoints((0, 0), (100, 200), 320);
+        Assert.Equal(21, points.Count);             // the start, then 20 steps of 16 ms
+        Assert.Equal((0.0, 0.0), points[0]);
+        Assert.Equal((50.0, 100.0), points[10]);
+        Assert.Equal((100.0, 200.0), points[^1]);
+        Assert.Equal(2, ScreenGeometry.SwipePoints((0, 0), (1, 1), 1).Count);   // at least one step
+        Assert.Equal(20, ScreenGeometry.SwipePoints((0, 0), (1, 1), 300).Count); // 300 / 16 = 18.75: 19 steps
+    }
 }

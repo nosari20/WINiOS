@@ -44,4 +44,64 @@ public static class ScreenGeometry
         return Path.GetDirectoryName(path) is { Length: > 0 } folder && Directory.Exists(folder) ? null
             : $"The folder for {OutOption} doesn't exist: {path}";
     }
+
+    // ------------------------------------------------------------------ touch: screenshot pixels to the panel
+
+    /// <summary>Degrees in 0..359: -90 is 270 (as screen-core.js normalises them).</summary>
+    public static int Normalise(int rotation) => ((rotation % 360) + 360) % 360;
+
+    /// <summary>Why a position can't be touched (outside the last screenshot, <paramref name="width"/> ×
+    /// <paramref name="height"/>); null when it is inside.</summary>
+    public static string? PixelError(int x, int y, int width, int height) =>
+        x >= 0 && y >= 0 && x < width && y < height ? null
+            : $"{x},{y} is outside the screenshot ({width} × {height}): positions are its pixels, from 0,0 at the top left.";
+
+    /// <summary>A screenshot pixel as upright fractions of the screen, at the pixel's centre.</summary>
+    public static (double Fx, double Fy) Fraction(double x, double y, int width, int height) =>
+        ((x + 0.5) / width, (y + 0.5) / height);
+
+    /// <summary>
+    /// An upright point (fractions) on the native portrait panel, 0..65535; a point outside is held at the edge.
+    /// <paramref name="rotation"/>: degrees clockwise that turn the native picture upright (/codec's display.rotation).
+    /// The C# twin of screen-core.js toNative (same cases in the tests), rounding halves up like Math.round.
+    /// </summary>
+    public static (int X, int Y) ToNative(double fx, double fy, int rotation)
+    {
+        fx = Math.Clamp(fx, 0, 1);
+        fy = Math.Clamp(fy, 0, 1);
+        var (x, y) = Normalise(rotation) switch
+        {
+            270 => (1 - fy, fx),
+            90 => (fy, 1 - fx),
+            180 => (1 - fx, 1 - fy),
+            _ => (fx, fy),
+        };
+        return ((int)Math.Floor(x * 65535 + 0.5), (int)Math.Floor(y * 65535 + 0.5));
+    }
+
+    /// <summary>True when the screen, upright now (the panel's size turned by its rotation), has the size of the
+    /// remembered screenshot: false once the device has turned a quarter since.</summary>
+    public static bool SameUpright((int W, int H) shot, (int W, int H, int Rotation) panel)
+    {
+        var quarter = Normalise(panel.Rotation) is 90 or 270;
+        var upright = quarter ? (panel.H, panel.W) : (panel.W, panel.H);
+        return upright == shot;
+    }
+
+    /// <summary>How often a swipe moves its finger.</summary>
+    public const int SwipeStepMs = 16;
+
+    /// <summary>A swipe's points, in pixels: the start, then one per <see cref="SwipeStepMs"/> over
+    /// <paramref name="ms"/> (at least one step) along a straight line, the end last.</summary>
+    public static IReadOnlyList<(double X, double Y)> SwipePoints((double X, double Y) from, (double X, double Y) to, int ms)
+    {
+        var steps = Math.Max(1, (int)Math.Round(ms / (double)SwipeStepMs, MidpointRounding.AwayFromZero));
+        var points = new List<(double, double)>(steps + 1);
+        for (var i = 0; i <= steps; i++)
+        {
+            var t = i / (double)steps;
+            points.Add((from.X + (to.X - from.X) * t, from.Y + (to.Y - from.Y) * t));
+        }
+        return points;
+    }
 }

@@ -41,6 +41,8 @@ public static partial class CommandLine
         if (request.Command is "new" or "init" && ProjectInit.RequestError(request) is { } bad) { Console.Error.WriteLine(bad); return 2; }
         if (request.Command == "log" && LogFormat.RequestError(request) is { } badLog) { Console.Error.WriteLine(badLog); return 2; }
         if (request.Command == "crashes" && CrashFormat.RequestError(request) is { } badCrashes) { Console.Error.WriteLine(badCrashes); return 2; }
+        // tap, swipe, type, press: whole numbers, a known key, typeable text (the window checks positions against the screenshot).
+        if (request.Command is "tap" or "swipe" or "type" or "press" && TouchFormat.RequestError(request) is { } badTouch) { Console.Error.WriteLine(badTouch); return 2; }
         // The window has another current folder: a relative --out is resolved here, then checked.
         if (request.Command == "screenshot" && request.Value(ScreenGeometry.OutOption) is { } outFile)
         {

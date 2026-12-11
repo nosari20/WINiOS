@@ -120,7 +120,9 @@ another program is reloaded; if it also has unsaved edits, you choose **Reload**
   files open in the built-in editor or in that program, and how VS Code opens projects (with the
   WSL extension, automatically, or on Windows).
 - **Run**: follow the device log, open the app with its console, build when a Swift file is saved
-  (errors reach Issues a few seconds after saving in your editor).
+  (errors reach Issues a few seconds after saving in your editor), and **Let the command line touch
+  the device**: on (the default), `tap`, `swipe`, `type` and `press` act on the device's screen
+  ([Command line](cli.md#touch-tap-swipe-type-press)); off, they return 5.
 - **Notifications** when a build, test or run ends while the window is in the background.
 - **Appearance**: theme (Windows setting, light, dark), compact mode, the editor's font size.
 - **WSL distribution** that holds the build tools, the Xcode SDK, the data folder, and versions.
