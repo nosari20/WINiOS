@@ -15,7 +15,7 @@ public static class Elevation
             "try {\n" + command + "\nWrite-Host 'Done.' -ForegroundColor Green; Start-Sleep -Seconds 2; exit 0\n}\n" +
             "catch { Write-Host $_ -ForegroundColor Red; Read-Host 'Press Enter to close'; exit 1 }";
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-        var psi = new ProcessStartInfo("powershell.exe",
+        var psi = new ProcessStartInfo(SystemPrograms.PowerShell,
             $"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {encoded}")
         {
             UseShellExecute = true,

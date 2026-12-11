@@ -466,7 +466,7 @@ public sealed partial class ProjectExplorer : UserControl
     {
         try
         {
-            var psi = new System.Diagnostics.ProcessStartInfo("explorer.exe")
+            var psi = new System.Diagnostics.ProcessStartInfo(SystemPrograms.Explorer)
             {
                 // Windows paths can't contain quotes, so this can't be broken out of.
                 Arguments = $"/select,\"{path}\"",

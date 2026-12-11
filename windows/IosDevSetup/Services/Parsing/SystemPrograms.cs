@@ -7,4 +7,8 @@ public static class SystemPrograms
     public static string Cmd { get; } = Path.Combine(Environment.SystemDirectory, "cmd.exe");
 
     public static string WslExe { get; } = Path.Combine(Environment.SystemDirectory, "wsl.exe");
+
+    public static string PowerShell { get; } = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+
+    public static string Explorer { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
 }
