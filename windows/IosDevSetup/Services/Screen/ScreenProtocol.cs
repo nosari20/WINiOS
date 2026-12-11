@@ -25,7 +25,8 @@ public abstract record ScreenEvent
 /// </summary>
 public static class ScreenProtocol
 {
-    private const int MaxMessageChars = 8 * 1024 * 1024;
+    /// <summary>Room for a 32 MB shot as base64 (44,739,244 chars) plus its JSON.</summary>
+    private const int MaxMessageChars = 48 * 1024 * 1024;
     private const long MaxShotBytes = 32L * 1024 * 1024;
 
     private static readonly HashSet<string> States = ["starting", "playing", "offline", "error", "unsupported"];
@@ -108,7 +109,8 @@ public static class ScreenProtocol
     private static ScreenEvent.Shot? ParseShot(string b64)
     {
         // Base64 is 4 characters per 3 bytes: refuse before decoding anything.
-        if ((long)b64.Length / 4 * 3 > MaxShotBytes) return null;
+        var padding = b64.EndsWith("==", StringComparison.Ordinal) ? 2 : b64.EndsWith('=') ? 1 : 0;
+        if ((long)b64.Length / 4 * 3 - padding > MaxShotBytes) return null;
         var bytes = new byte[b64.Length / 4 * 3 + 3];
         if (!Convert.TryFromBase64String(b64, bytes, out var written) || written > MaxShotBytes) return null;
         return new ScreenEvent.Shot(bytes.AsSpan(0, written).ToArray());

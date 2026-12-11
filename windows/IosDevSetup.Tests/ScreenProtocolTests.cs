@@ -53,7 +53,19 @@ public class ScreenProtocolTests
             "{\"type\":\"shot\",\"png\":\"%%\"}", "{\"type\":\"shot\",\"png\":7}",
         })
             Assert.Null(ScreenProtocol.Parse(json));
-        var big = new string('A', 44 * 1024 * 1024 / 4 * 4);
-        Assert.Null(ScreenProtocol.Parse("{\"type\":\"shot\",\"png\":\"" + big + "\"}"));
+        // Just over the decoded limit (32 MB + 3 bytes), but under the message size cap.
+        var over = Convert.ToBase64String(new byte[32 * 1024 * 1024 + 3]);
+        Assert.Null(ScreenProtocol.Parse("{\"type\":\"shot\",\"png\":\"" + over + "\"}"));
+    }
+
+    [Fact]
+    public void Large_screenshots_still_parse()
+    {
+        var png = new byte[10 * 1024 * 1024];
+        png[0] = 0x89; png[^1] = 0x42;
+        var shot = Assert.IsType<ScreenEvent.Shot>(ScreenProtocol.Parse("{\"type\":\"shot\",\"png\":\"" + Convert.ToBase64String(png) + "\"}"));
+        Assert.Equal(png, shot.Png);
+        var max = new byte[32 * 1024 * 1024];
+        Assert.IsType<ScreenEvent.Shot>(ScreenProtocol.Parse("{\"type\":\"shot\",\"png\":\"" + Convert.ToBase64String(max) + "\"}"));
     }
 }
