@@ -82,6 +82,13 @@ public static class CommandChannel
           --managed-config <file.plist>  run, launch: a managed app configuration (dict plist).
                               Any of these three: the saved Run options aren't used for that
                               launch (and nothing is saved). Example: launch --arg -demo --env A=1
+          --console           run, launch: then print the app's output (print()), one line each, until:
+                              it quits (last line "App quit.", exit 0; "App crashed: ...", exit 1),
+                              a line holds --until's text, or --for's time passes (default 60s);
+                              the last line says which. The app keeps running; other commands
+                              run meanwhile. Not with --no-wait.
+          --for <duration>    run, launch --console: follow at most this long: 30s, 2m, 1500ms (max 60m).
+          --until <text>      run, launch --console: stop following at a line holding this text.
           --out <file.png>    screenshot: a full or relative path to a .png (its folder must exist).
           --bundle-id <id>    new, init: the app's ID, com.<you>.<name>. Required: ask the user for
                               their prefix (com.example is refused).
@@ -93,6 +100,7 @@ public static class CommandChannel
         Exit codes
           0  Succeeded. After run, a last line "The app is installed..." means it isn't open: ask.
           1  Failed; the last line says why. Compile errors, failed tests: fix them and run again.
+             A follow (--console) that ends "App crashed: <exception> at <File.swift:line>": fix it.
              Anything else (sign-in, device, install): ask the user.
           2  Didn't start: not a project, unsaved files in the window, or a mistyped command or option.
           3  The window didn't start: ask the user to look at iOS Dev Setup.

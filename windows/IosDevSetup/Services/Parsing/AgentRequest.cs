@@ -49,6 +49,10 @@ public static class CommandSpecs
         [LaunchOptions.ArgOption] = OptionKind.Repeated,
         [LaunchOptions.EnvOption] = OptionKind.Repeated,
         [LaunchOptions.ManagedConfigOption] = OptionKind.Value,
+        // Follow the app's output (FollowLimit).
+        [FollowLimit.ConsoleOption] = OptionKind.Flag,
+        [FollowLimit.ForOption] = OptionKind.Value,
+        [FollowLimit.UntilOption] = OptionKind.Value,
     };
 
     /// <summary>The commands in declaration order (the help's order).</summary>

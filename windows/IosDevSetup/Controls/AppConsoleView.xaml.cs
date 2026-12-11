@@ -16,14 +16,31 @@ public sealed partial class AppConsoleView : UserControl
     private readonly DispatcherQueue _queue;
     private CancellationTokenSource? _cts;
     private bool _detaching;
+    private bool _takenOver;
     private string? _product;
     private int? _pid;
 
     /// <summary>Raised on the UI thread when the console attaches or detaches.</summary>
     public event EventHandler? RunningChanged;
 
-    /// <summary>The app ended while attached, without Detach or Stop (product name).</summary>
-    public event EventHandler<string>? AppQuit;
+    /// <summary>
+    /// The app ended while attached, without Detach or Stop: the window's report (it closes the app's run and
+    /// looks for a crash report), given the product name. Returns the crash (<see cref="FollowLimit.CrashDetail"/>),
+    /// or null when it just quit. Set by the window.
+    /// </summary>
+    public Func<string, Task<string?>>? AppQuitReport { get; set; }
+
+    /// <summary>
+    /// A line the app printed, in the session being followed (a reader thread). Subscribe in the follow callback
+    /// of <see cref="LaunchAsync"/>; the session's end drops the subscribers.
+    /// </summary>
+    public event Action<string>? Line;
+
+    /// <summary>
+    /// The followed session ended (UI thread), once, with the crash for <see cref="FollowEnd.AppCrashed"/>. Not
+    /// raised when the app never opened (the launch's result says why).
+    /// </summary>
+    public event Action<FollowEnd, string?>? Ended;
 
     public bool IsRunning => _cts != null;
 
@@ -70,6 +87,15 @@ public sealed partial class AppConsoleView : UserControl
         _cts.Cancel();
     }
 
+    /// <summary>A command-line --console launch is starting: the session showing now (the window's or another
+    /// follower's) ends as taken over, before the launch closes the app (run does, to install it again).</summary>
+    public void TakeOver()
+    {
+        if (!IsRunning) return;
+        _takenOver = true;
+        Stop();
+    }
+
     public void Clear() => Lines.Clear();
 
     /// <summary>
@@ -77,23 +103,30 @@ public sealed partial class AppConsoleView : UserControl
     /// coming until it quits or Detach), otherwise why it couldn't be opened.
     /// </summary>
     /// <param name="launchOptions">Launch options for this launch only; null: the saved Run options.</param>
-    public Task<string?> LaunchAsync(string projectPath, string? launchOptions = null)
+    /// <param name="follow">A command-line follow (--console): it takes the console over from whoever has it, and
+    /// is called on the UI thread once the previous session has ended, before this one starts, to subscribe
+    /// to <see cref="Line"/> and <see cref="Ended"/>.</param>
+    public Task<string?> LaunchAsync(string projectPath, string? launchOptions = null, Action? follow = null)
     {
         var opened = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _queue.TryEnqueue(() => _ = RunAsync(projectPath, opened, launchOptions));
+        _queue.TryEnqueue(() => _ = RunAsync(projectPath, opened, launchOptions, follow));
         return opened.Task;
     }
 
-    private async Task RunAsync(string projectPath, TaskCompletionSource<string?> opened, string? launchOptions)
+    private async Task RunAsync(string projectPath, TaskCompletionSource<string?> opened, string? launchOptions, Action? follow)
     {
+        if (follow != null && IsRunning) _takenOver = true;   // the session being stopped says so
         Stop();
         for (var i = 0; i < 50 && IsRunning; i++) await Task.Delay(100);
         var cts = new CancellationTokenSource();
         _cts = cts;
         _detaching = false;
+        _takenOver = false;
         _pid = null;
+        follow?.Invoke();
         _product = AppState.Current.Status?.ProductName ?? Path.GetFileName(projectPath);
         var exited = false;
+        var appOpened = false;
         string? last = null;
         Lines.Append($"===== {_product} {DateTime.Now:HH:mm:ss} =====");
         Update();
@@ -106,12 +139,14 @@ public sealed partial class AppConsoleView : UserControl
                 {
                     var parts = line.Split(' ', 3);
                     if (int.TryParse(parts[1], out var pid)) _queue.TryEnqueue(() => { _pid = pid; Update(); });
+                    appOpened = true;
                     opened.TrySetResult(null);
                     return;
                 }
                 if (line.StartsWith("@@exited", StringComparison.Ordinal)) { exited = true; return; }
                 if (!string.IsNullOrWhiteSpace(line)) last = line.Trim();
                 Lines.Append(line);
+                Line?.Invoke(line);
             }, cts.Token, launchOptions);
         }
         catch (Exception ex)
@@ -122,13 +157,27 @@ public sealed partial class AppConsoleView : UserControl
         {
             opened.TrySetResult(last?.TrimEnd('.') ?? "the app couldn't be opened");
             var quit = exited && !_detaching;
-            Lines.Append(quit ? $"===== {_product} quit {DateTime.Now:HH:mm:ss} =====" : $"===== Detached {DateTime.Now:HH:mm:ss} =====");
+            var takenOver = _takenOver;
+            Lines.Append(takenOver ? FollowLimit.TakenOverText
+                : quit ? $"===== {_product} quit {DateTime.Now:HH:mm:ss} =====" : $"===== Detached {DateTime.Now:HH:mm:ss} =====");
             cts.Dispose();
             _cts = null;
             Update();
             if (quit) StateText.Text = $"{_product} quit at {DateTime.Now:HH:mm:ss}";
+            // This session's followers are done: the next session (maybe starting while the crash is looked
+            // for) has its own.
+            var ended = Ended;
+            Line = null;
+            Ended = null;
             RunningChanged?.Invoke(this, EventArgs.Empty);
-            if (quit) AppQuit?.Invoke(this, _product ?? "");
+            string? crash = null;
+            if (quit && AppQuitReport is { } report)
+            {
+                try { crash = await report(_product ?? ""); }
+                catch (Exception ex) { App.LogCrash(ex); }   // the follower still hears that it quit
+            }
+            if (appOpened)
+                ended?.Invoke(quit ? (crash == null ? FollowEnd.AppQuit : FollowEnd.AppCrashed) : takenOver ? FollowEnd.TakenOver : FollowEnd.Detached, crash);
         }
     }
 }

@@ -97,6 +97,43 @@ $ iOSDevSetup.exe launch --arg -demo --arg 'two words' --env API_URL=https://exa
 failed: ...` after the launcher's reason (exit code 1), for example when the app isn't installed:
 `run` installs it.
 
+### Reading the app's output (--console)
+
+```
+iOSDevSetup.exe run|launch --console [--for <duration>] [--until <text>]
+```
+
+`--console` opens the app with its console for this launch, whatever the window's "Open the app
+with its console on Run" setting says. Once the app is open (the run's result line), the command
+keeps printing what the app prints (`print()`, stdout and stderr), one line each as it is, until
+the first of:
+
+| End | Last line | Exit code |
+|---|---|---|
+| The app quits (closed on the device, `stop`, Stop in the window) | `App quit.` | 0 |
+| The app crashes (iOS wrote a crash report; it takes a few seconds) | `App crashed: <exception> at <File.swift:line>` | 1 |
+| A line holds the `--until` text (case-sensitive) | `Stopped following: saw "<text>". The app is still running.` | 0 |
+| `--for` passes (default 60 s when neither `--for` nor `--until` is given; with `--until` alone, at most 60 minutes) | `Stopped following after 60 s. The app is still running.` | 0 |
+| Detach in the window's Console tab | `Detached in the window. The app is still running.` | 0 |
+| Another command-line `--console` launch takes the console | `Taken over by a command-line launch.` | 0 |
+
+Ending the follow never stops the app: `stop` does. Busy ends once the app is open, as without
+`--console`: while it follows, other commands (`screenshot`, `stop`, even another `run`) work from
+another shell. If the command is killed, the follow ends quietly and the app keeps running.
+Durations are `1500ms`, `30s` or `2m`, at most `60m`. `--for` and `--until` need `--console`;
+`--console` doesn't go with `--no-wait`; an empty `--until` is refused (exit code 2 for each).
+When the run fails or only installs the app, nothing is followed: its result line is the last.
+
+```
+$ iOSDevSetup.exe launch --console --until "Loaded"
+===== Open app =====
+...
+Open app: done: The app is open on the device.
+Starting MyApp
+Loaded 12 items
+Stopped following: saw "Loaded". The app is still running.
+```
+
 ### Making a project (new and init)
 
 ```
@@ -168,6 +205,9 @@ when the tool fails, 1 with its text. The size is remembered per device, for the
 | `--arg <value>` | `run`, `launch`: one launch argument for this launch; repeatable, in order. See [Launch options](#launch-options-run-and-launch). |
 | `--env KEY=VALUE` | `run`, `launch`: an environment variable for this launch; repeatable. |
 | `--managed-config <file.plist>` | `run`, `launch`: a managed app configuration (a dictionary plist) for this launch. Any of these three replaces all the saved Run options for that launch; nothing is saved. |
+| `--console` | `run`, `launch`: then print the app's output until it quits, `--until`'s text or `--for`'s time; see [Reading the app's output](#reading-the-apps-output---console). |
+| `--for <duration>` | `run`, `launch` with `--console`: follow at most this long (`1500ms`, `30s`, `2m`; at most `60m`). Default: 60 s without `--until`. |
+| `--until <text>` | `run`, `launch` with `--console`: stop following at the first line holding this text (case-sensitive). |
 | `--out <file.png>` | `screenshot`: where to save: a `.png` path in an existing folder. Default: the project's `xtool\screenshots` folder. |
 | `--bundle-id <id>` | `new`, `init`: the app's bundle ID, `com.<you>.<name>`. Required; `com.example.*` is refused. |
 | `--in <folder>` | `new`: the folder the project's folder is made in. Default: the current folder. |
@@ -216,8 +256,8 @@ Known limits, in this version:
 | Code | Meaning | What to do |
 |---|---|---|
 | 0 | Succeeded | Go on. After `run`, a last line `The app is installed...` means the app isn't open: ask the user. |
-| 1 | Failed; the last line says why | Compile errors or failed tests: fix them, run again. Anything else (`Not signed in`, `Apple ID sign-in needed`, `Device not ready`, `Install failed`): ask the user. |
-| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
+| 1 | Failed; the last line says why | Compile errors or failed tests: fix them, run again. After `--console`, `App crashed: ...`: fix the crash. Anything else (`Not signed in`, `Apple ID sign-in needed`, `Device not ready`, `Install failed`): ask the user. |
+| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file, `--for`/`--until` without `--console`, `--console` with `--no-wait`; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
 | 3 | The window didn't start | Ask the user to look at iOS Dev Setup. |
 | 4 | Busy with another command, maybe the user's | Wait (half a minute or so) and run again. Don't `stop` what you didn't start. |
 | 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`): ask the user. |

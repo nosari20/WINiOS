@@ -61,12 +61,16 @@ public static class CommandServer
         var reader = new StreamReader(pipe, Encoding.UTF8);
         var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
         var gate = new object();
+        // The client went away (killed, say): a console follow detaches; any other command goes on. Not
+        // disposed: a --no-wait command may outlive this connection.
+        var clientGone = new CancellationTokenSource();
+        void Gone() => clientGone.Cancel();
         void Send(string kind, string text)
         {
             lock (gate)
             {
                 try { writer.WriteLine(kind + "\t" + text.Replace('\n', ' ').Replace('\r', ' ')); }
-                catch (IOException) { }  // the client went away; the command goes on
+                catch (IOException) { Gone(); }
                 catch (ObjectDisposedException) { }
             }
         }
@@ -149,6 +153,14 @@ public static class CommandServer
 
         var command = agent!;
         var spec = CommandSpecs.All[command.Command];
+        // The client sends nothing after its request: the read ends when it goes away (or the answer is sent).
+        _ = WatchClientAsync();
+        async Task WatchClientAsync()
+        {
+            try { while (await reader.ReadLineAsync(ct) != null) { } }
+            catch (Exception) { }   // broken, closed or disposed (the answer sent): all mean the same here
+            Gone();
+        }
         var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         queue.TryEnqueue(async () =>
         {
@@ -168,7 +180,7 @@ public static class CommandServer
                     done.TrySetResult(2);
                     return;
                 }
-                var task = window.RunAgentCommandAsync(command, line => Send("L", line));
+                var task = window.RunAgentCommandAsync(command, line => Send("L", line), clientGone.Token);
                 // A refusal checked before the command started (bad --managed-config: 2) has already ended the task.
                 if (!command.Wait) { done.TrySetResult(CommandChannel.NoWaitExitCode(task.IsCompletedSuccessfully ? task.Result : null)); await task; return; }
                 done.TrySetResult(await task);

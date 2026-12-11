@@ -11,6 +11,7 @@ namespace IosDevSetup.Services;
 /// build the project in the current folder and prints the output, for an editor's build task.
 /// <code>
 ///   iOSDevSetup.exe build|run|launch|test|stop|ipa|clean|new|init [--project &lt;folder&gt;] [--paths windows|wsl] [--no-wait]
+///   iOSDevSetup.exe run|launch --console [--for &lt;duration&gt;] [--until &lt;text&gt;]   print the app's output
 ///   iOSDevSetup.exe &lt;folder&gt;     open a project in the app
 /// </code>
 /// Output paths are Windows paths unless --paths wsl (an editor connected to WSL). The exit code is 0
@@ -47,10 +48,12 @@ public static partial class CommandLine
             if (ScreenGeometry.OutError(full) is { } badOut) { Console.Error.WriteLine(badOut); return 2; }
             request = request with { Options = new Dictionary<string, IReadOnlyList<string>>(request.Options) { [ScreenGeometry.OutOption] = [full] } };
         }
-        // run and launch: a bad --env is known now; a relative --managed-config is from here (the window reads the file).
+        // run and launch: a bad --env or follow option is known now; a relative --managed-config is from here
+        // (the window reads the file).
         if (request.Command is "run" or "launch")
         {
             if (LaunchOptions.RequestError(request) is { } badLaunch) { Console.Error.WriteLine(badLaunch); return 2; }
+            if (FollowLimit.RequestError(request) is { } badFollow) { Console.Error.WriteLine(badFollow); return 2; }
             if (request.Value(LaunchOptions.ManagedConfigOption) is { Length: > 0 } config)
             {
                 string full;
