@@ -66,6 +66,11 @@
     <EmbeddedResource Include="Editor\*.*" LogicalName="editor/%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- The device screen page, served at http://127.0.0.1:<port>/app/ (ScreenAssets). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Screen\*.*" LogicalName="screen/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <Target Name="FetchMonaco" BeforeTargets="PrepareForBuild" Condition="!Exists('$(MonacoZip)')">
     <PropertyGroup>
       <MonacoScratch>$(MonacoDir)scratch\</MonacoScratch>

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:">
+  <title>Device screen</title>
+  <!-- No icon: the browser would otherwise ask the screen server for /favicon.ico without the password. -->
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="screen.css">
+</head>
+<body class="dark">
+  <canvas id="screen" tabindex="0" aria-label="Device screen, click to use it"></canvas>
+  <div id="status" aria-hidden="true" hidden></div>
+  <script src="screen-core.js"></script>
+  <script src="screen.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+/* The picture keeps its shape: centered, with black bars where the area is wider or taller. */
+#screen {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 50%;
+  touch-action: none;
+  outline: none;
+}
+
+#screen:focus-visible {
+  outline: 2px solid #4cc2ff;
+  outline-offset: -2px;
+}
+
+#status {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 80%;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font: 14px system-ui, "Segoe UI", sans-serif;
+  text-align: center;
+  pointer-events: none;
+  background: rgba(32, 32, 32, 0.9);
+  color: #e6e6e6;
+}
+
+#status[hidden] {
+  display: none;
+}
+
+body.light #status {
+  background: rgba(243, 243, 243, 0.95);
+  color: #1b1b1b;
+}
