@@ -97,6 +97,54 @@
     <RemoveDir Directories="$(MonacoScratch)" />
   </Target>
 
+  <!-- The terminal panel: xterm.js and its fit addon, downloaded from npm at build time like Monaco, checked
+       against their published hashes, and embedded (with their licenses) next to the terminal page. -->
+  <PropertyGroup>
+    <XtermVersion>6.0.0</XtermVersion>
+    <XtermIntegrity>sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg==</XtermIntegrity>
+    <XtermFitVersion>0.11.0</XtermFitVersion>
+    <XtermFitIntegrity>sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g==</XtermFitIntegrity>
+    <XtermDir>$(BaseIntermediateOutputPath)xterm\$(XtermVersion)-$(XtermFitVersion)\</XtermDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(XtermDir)xterm.js" LogicalName="terminal/xterm.js" />
+    <EmbeddedResource Include="$(XtermDir)xterm.css" LogicalName="terminal/xterm.css" />
+    <EmbeddedResource Include="$(XtermDir)addon-fit.js" LogicalName="terminal/addon-fit.js" />
+    <EmbeddedResource Include="$(XtermDir)xterm-LICENSE" LogicalName="terminal/xterm-LICENSE" />
+    <EmbeddedResource Include="$(XtermDir)addon-fit-LICENSE" LogicalName="terminal/addon-fit-LICENSE" />
+    <EmbeddedResource Include="Terminal\*.*" LogicalName="terminal/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="FetchXterm" BeforeTargets="PrepareForBuild" Condition="!Exists('$(XtermDir)addon-fit-LICENSE')">
+    <PropertyGroup>
+      <XtermScratch>$(XtermDir)scratch\</XtermScratch>
+    </PropertyGroup>
+    <RemoveDir Directories="$(XtermScratch)" />
+    <MakeDir Directories="$(XtermScratch)xterm;$(XtermScratch)fit" />
+    <DownloadFile SourceUrl="https://registry.npmjs.org/@xterm/xterm/-/xterm-$(XtermVersion).tgz"
+                  DestinationFolder="$(XtermScratch)" DestinationFileName="xterm.tgz" Retries="2" />
+    <DownloadFile SourceUrl="https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-$(XtermFitVersion).tgz"
+                  DestinationFolder="$(XtermScratch)" DestinationFileName="fit.tgz" Retries="2" />
+    <GetFileHash Files="$(XtermScratch)xterm.tgz" Algorithm="SHA512" HashEncoding="base64">
+      <Output TaskParameter="Hash" PropertyName="XtermHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(XtermScratch)fit.tgz" Algorithm="SHA512" HashEncoding="base64">
+      <Output TaskParameter="Hash" PropertyName="XtermFitHash" />
+    </GetFileHash>
+    <Error Condition="'sha512-$(XtermHash)' != '$(XtermIntegrity)'"
+           Text="@xterm/xterm $(XtermVersion) from npm doesn't match its published hash (got sha512-$(XtermHash))." />
+    <Error Condition="'sha512-$(XtermFitHash)' != '$(XtermFitIntegrity)'"
+           Text="@xterm/addon-fit $(XtermFitVersion) from npm doesn't match its published hash (got sha512-$(XtermFitHash))." />
+    <Exec Command="tar -xzf ..\xterm.tgz" WorkingDirectory="$(XtermScratch)xterm" />
+    <Exec Command="tar -xzf ..\fit.tgz" WorkingDirectory="$(XtermScratch)fit" />
+    <Copy SourceFiles="$(XtermScratch)xterm\package\lib\xterm.js;$(XtermScratch)xterm\package\css\xterm.css;$(XtermScratch)fit\package\lib\addon-fit.js"
+          DestinationFolder="$(XtermDir)" />
+    <Copy SourceFiles="$(XtermScratch)xterm\package\LICENSE" DestinationFiles="$(XtermDir)xterm-LICENSE" />
+    <Copy SourceFiles="$(XtermScratch)fit\package\LICENSE" DestinationFiles="$(XtermDir)addon-fit-LICENSE" />
+    <RemoveDir Directories="$(XtermScratch)" />
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.*" />

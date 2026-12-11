@@ -11,18 +11,19 @@ public static class EditorAssets
     public const string MonacoVersion = "0.58.0";
     private const string MonacoResource = "monaco.zip";
     private const string PagePrefix = "editor/";
+    private const string TerminalPrefix = "terminal/";
     private const string CompleteMarker = ".complete";
 
     /// <summary>Folders under the root that aren't unpacked copies (the WebView2 profile).</summary>
     private static readonly HashSet<string> Kept = new(StringComparer.OrdinalIgnoreCase) { "webview" };
 
     /// <summary>Unpacks the page and Monaco under <paramref name="root"/> if this build hasn't yet, and returns
-    /// the folder holding editor.html and monaco\vs.</summary>
+    /// the folder holding editor.html, monaco\vs and terminal\terminal.html.</summary>
     public static string EnsureExtracted(string root)
     {
         var assembly = typeof(EditorAssets).Assembly;
         var stamp = MonacoVersion + "-" + assembly.ManifestModule.ModuleVersionId.ToString("N")[..8];
-        var pages = assembly.GetManifestResourceNames().Where(n => n.StartsWith(PagePrefix, StringComparison.Ordinal)).ToList();
+        var pages = assembly.GetManifestResourceNames().Where(n => n.StartsWith(PagePrefix, StringComparison.Ordinal) || n.StartsWith(TerminalPrefix, StringComparison.Ordinal)).ToList();
         return EnsureExtracted(root, assembly.GetManifestResourceStream, pages, stamp);
     }
 
@@ -37,7 +38,11 @@ public static class EditorAssets
         foreach (var name in pages)
         {
             using var source = resource(name) ?? throw new InvalidOperationException($"Missing resource {name}");
-            using var target = File.Create(Path.Combine(temp, name[PagePrefix.Length..]));
+            // editor/<file> goes to the folder itself; terminal/<file> keeps its subfolder.
+            var relative = name.StartsWith(TerminalPrefix, StringComparison.Ordinal) ? name : name[PagePrefix.Length..];
+            var path = Path.Combine(temp, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using var target = File.Create(path);
             source.CopyTo(target);
         }
         using (var zip = resource(MonacoResource) ?? throw new InvalidOperationException($"Missing resource {MonacoResource}"))

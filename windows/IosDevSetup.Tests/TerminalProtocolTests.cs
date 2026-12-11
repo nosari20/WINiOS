@@ -1,0 +1,86 @@
+using System.Text.Json;
+using IosDevSetup.Services;
+using IosDevSetup.Services.Terminal;
+using Xunit;
+
+namespace IosDevSetup.Tests;
+
+public class TerminalProtocolTests
+{
+    private static JsonElement Root(string json) => JsonDocument.Parse(json).RootElement;
+
+    [Fact]
+    public void Init_carries_theme_font_and_keys()
+    {
+        var root = Root(TerminalProtocol.Init("dark", 14, [(new DomChord(116, false, true, false), "run")]));
+        Assert.Equal("init", root.GetProperty("t").GetString());
+        Assert.Equal("dark", root.GetProperty("theme").GetString());
+        Assert.Equal(14, root.GetProperty("fontSize").GetInt32());
+        var key = root.GetProperty("keys")[0];
+        Assert.Equal(116, key.GetProperty("keyCode").GetInt32());
+        Assert.False(key.GetProperty("ctrl").GetBoolean());
+        Assert.True(key.GetProperty("shift").GetBoolean());
+        Assert.False(key.GetProperty("alt").GetBoolean());
+        Assert.Equal("run", key.GetProperty("command").GetString());
+    }
+
+    [Fact]
+    public void Open_show_close_clear_carry_the_id()
+    {
+        var open = Root(TerminalProtocol.Open("t1", "PowerShell 1"));
+        Assert.Equal("open", open.GetProperty("t").GetString());
+        Assert.Equal("t1", open.GetProperty("id").GetString());
+        Assert.Equal("PowerShell 1", open.GetProperty("name").GetString());
+        foreach (var (json, type) in new[]
+        {
+            (TerminalProtocol.Show("t1"), "show"), (TerminalProtocol.Close("t1"), "close"), (TerminalProtocol.Clear("t1"), "clear"),
+        })
+        {
+            var r = Root(json);
+            Assert.Equal(type, r.GetProperty("t").GetString());
+            Assert.Equal("t1", r.GetProperty("id").GetString());
+        }
+    }
+
+    [Fact]
+    public void Out_and_paste_keep_quotes_and_newlines()
+    {
+        var o = Root(TerminalProtocol.Out("t1", "a\"b\n"));
+        Assert.Equal("out", o.GetProperty("t").GetString());
+        Assert.Equal("a\"b\n", o.GetProperty("data").GetString());
+        var p = Root(TerminalProtocol.Paste("t1", "x\r\ny\\"));
+        Assert.Equal("paste", p.GetProperty("t").GetString());
+        Assert.Equal("x\r\ny\\", p.GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public void Theme_and_focus()
+    {
+        var t = Root(TerminalProtocol.Theme("light"));
+        Assert.Equal("theme", t.GetProperty("t").GetString());
+        Assert.Equal("light", t.GetProperty("theme").GetString());
+        Assert.Equal("focus", Root(TerminalProtocol.Focus()).GetProperty("t").GetString());
+    }
+
+    [Fact]
+    public void Parse_reads_each_page_message()
+    {
+        Assert.IsType<TerminalEvent.Ready>(TerminalProtocol.Parse("{\"t\":\"ready\"}"));
+        Assert.Equal(new TerminalEvent.Input("t1", "ls\r"), TerminalProtocol.Parse("{\"t\":\"in\",\"id\":\"t1\",\"data\":\"ls\\r\"}"));
+        Assert.Equal(new TerminalEvent.Size("t1", 80, 24), TerminalProtocol.Parse("{\"t\":\"size\",\"id\":\"t1\",\"cols\":80,\"rows\":24}"));
+        Assert.Equal(new TerminalEvent.Command("build"), TerminalProtocol.Parse("{\"t\":\"cmd\",\"command\":\"build\"}"));
+        Assert.Equal(new TerminalEvent.Copy("sel"), TerminalProtocol.Parse("{\"t\":\"copy\",\"text\":\"sel\"}"));
+        Assert.Equal(new TerminalEvent.PasteRequest("t1"), TerminalProtocol.Parse("{\"t\":\"pasteRequest\",\"id\":\"t1\"}"));
+    }
+
+    [Theory]
+    [InlineData("{\"t\":\"nope\"}")]
+    [InlineData("{not json")]
+    [InlineData("")]
+    [InlineData("[1]")]
+    [InlineData("{\"t\":\"in\",\"data\":\"x\"}")]
+    [InlineData("{\"t\":\"size\",\"cols\":80,\"rows\":24}")]
+    [InlineData("{\"t\":\"size\",\"id\":\"t1\",\"cols\":\"80\",\"rows\":24}")]
+    [InlineData("{\"t\":\"pasteRequest\"}")]
+    public void Parse_rejects_anything_else(string json) => Assert.Null(TerminalProtocol.Parse(json));
+}

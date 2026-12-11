@@ -31,6 +31,10 @@ public sealed class EditorAssetsTests : IDisposable
                 return zip;
             case "editor/editor.html":
                 return new MemoryStream(Encoding.UTF8.GetBytes("<html></html>"));
+            case "terminal/terminal.html":
+                return new MemoryStream(Encoding.UTF8.GetBytes("<html>term</html>"));
+            case "terminal/xterm.js":
+                return new MemoryStream(Encoding.UTF8.GetBytes("Terminal"));
             default:
                 return null;
         }
@@ -83,5 +87,15 @@ public sealed class EditorAssetsTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_root, "webview"));
         Extract("new");
         Assert.True(Directory.Exists(Path.Combine(_root, "webview")));
+    }
+
+    [Fact]
+    public void Terminal_page_is_unpacked_next_to_the_editor()
+    {
+        var folder = EditorAssets.EnsureExtracted(_root, Resource,
+            ["editor/editor.html", "terminal/terminal.html", "terminal/xterm.js"], "s1");
+        Assert.Equal("<html>term</html>", File.ReadAllText(Path.Combine(folder, "terminal", "terminal.html")));
+        Assert.Equal("Terminal", File.ReadAllText(Path.Combine(folder, "terminal", "xterm.js")));
+        Assert.Equal("<html></html>", File.ReadAllText(Path.Combine(folder, "editor.html")));
     }
 }

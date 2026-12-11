@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'">
+  <title>Terminal</title>
+  <link rel="stylesheet" href="xterm.css">
+  <link rel="stylesheet" href="terminal.css">
+</head>
+<body class="dark">
+  <div id="terminals"></div>
+  <div id="menu" hidden>
+    <button type="button" id="menuCopy">Copy</button>
+    <button type="button" id="menuPaste">Paste</button>
+    <button type="button" id="menuClear">Clear</button>
+  </div>
+  <script src="xterm.js"></script>
+  <script src="addon-fit.js"></script>
+  <script src="terminal-core.js"></script>
+  <script src="terminal.js"></script>
+</body>
+</html>

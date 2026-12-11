@@ -6,6 +6,7 @@ public static class EditorHost
     public const string Name = "editor.iosdevsetup.local";
     public const string Origin = "https://" + Name;
     public const string PageUrl = Origin + "/editor.html";
+    public const string TerminalPageUrl = Origin + "/terminal/terminal.html";
 
     /// <summary>
     /// How WebView2 starts for the editor:
