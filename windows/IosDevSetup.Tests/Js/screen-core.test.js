@@ -161,7 +161,7 @@ test('a held touch is released at its point, and a settled release is no longer 
   const p = { x: 1, y: 2 };
   assert.deepEqual(r.letGo(null, true, p).touch, p);
   r.owe(p);
-  r.settle();
+  r.settle(p);
   assert.equal(r.letGo(null, false, null).touch, null);
 });
 
