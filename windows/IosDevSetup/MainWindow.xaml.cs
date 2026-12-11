@@ -1064,6 +1064,8 @@ public sealed partial class MainWindow : Window
         new("vscode-setup", "Set up VS Code for this project (language server, tasks)", ""),
         new("reveal", "Reveal the project in File Explorer", ""),
         new("terminal", "Open a terminal in the project", ""),
+        new("terminal-powershell", "Terminal: Open PowerShell here", ""),
+        new("terminal-bash", "Terminal: Open bash (WSL) here", ""),
         new("view:project", "View: Project", ""),
         new("view:screen", "View: Screen", ""),
         new("screen-window", "View: Screen in its own window", ""),
@@ -1220,6 +1222,9 @@ public sealed partial class MainWindow : Window
                 if (RequireProject()) Actions.OpenTerminalIn(Ws.Path);
                 break;
 
+            case "terminal-powershell": OpenShellHere(TerminalKind.PowerShell); break;
+            case "terminal-bash": OpenShellHere(TerminalKind.Bash); break;
+
             case "toggle-explorer": ToggleExplorer(); break;
             case "toggle-device": ToggleDevice(); break;
             case "toggle-panel": ToggleDock(); break;
@@ -1354,6 +1359,34 @@ public sealed partial class MainWindow : Window
             CommandButton("Open folder", "open-folder"), CommandButton("New project", "new-project"));
         return false;
     }
+
+    /// <summary>Opens PowerShell or bash (WSL) in the project folder: in Windows Terminal when it is installed.</summary>
+    private void OpenShellHere(TerminalKind kind)
+    {
+        var folder = Settings.ProjectPath;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            ShowNotice(InfoBarSeverity.Informational, "Open a project first.", "", null);
+            return;
+        }
+        var launch = TerminalLaunch.Build(kind, folder, Settings.Distro, OnPath("wt.exe"), OnPath("pwsh.exe"));
+        try
+        {
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(launch.FileName, launch.Arguments)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = launch.WorkingDirectory,
+            });
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            ShowNotice(InfoBarSeverity.Warning, "Could not open the terminal", ex.Message, null);
+        }
+    }
+
+    private static bool OnPath(string exe) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Any(dir => { try { return File.Exists(Path.Combine(dir.Trim().Trim('"'), exe)); } catch (ArgumentException) { return false; } });
 
     /// <summary>When a command is running: asks whether to stop it first (like Xcode's "replace the running build?").</summary>
     private async Task<bool> RequireIdleAsync(string what)

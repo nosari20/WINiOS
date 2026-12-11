@@ -383,6 +383,18 @@
                         Tag="show-monitor"
                         Text="App monitor" />
                 </MenuBarItem>
+                <MenuBarItem AccessKey="T" Title="Terminal">
+                    <MenuFlyoutItem
+                        AccessKey="P"
+                        Click="Command_Click"
+                        Tag="terminal-powershell"
+                        Text="Open PowerShell here" />
+                    <MenuFlyoutItem
+                        AccessKey="B"
+                        Click="Command_Click"
+                        Tag="terminal-bash"
+                        Text="Open bash (WSL) here" />
+                </MenuBarItem>
                 <MenuBarItem AccessKey="H" Title="Help">
                     <MenuFlyoutItem
                         AccessKey="K"
