@@ -14,6 +14,98 @@ public static class CommandChannel
     /// <summary>Commands the command line may run.</summary>
     public static readonly string[] Commands = ["build", "run", "test", "stop", "ipa", "clean"];
 
+    public const string ProjectOption = "--project", PathsOption = "--paths", NoWaitOption = "--no-wait";
+
+    /// <summary>The command line's options (DocsTests checks the help and docs/cli.md name each).</summary>
+    public static readonly string[] Options = [ProjectOption, PathsOption, NoWaitOption];
+
+    /// <summary>What the arguments ask for.</summary>
+    public static CommandArgs Classify(string[] args, Func<string, bool> directoryExists)
+    {
+        if (args.Length == 0) return CommandArgs.Window;
+        if (Commands.Contains(args[0])) return CommandArgs.Command;
+        if (args[0] is "--help" or "-h" or "/?") return CommandArgs.Help;
+        // Only a folder, alone, opens the window: anything else is a typo, which must not pass for
+        // success (exit 0) or start the window and keep the caller waiting until it closes.
+        return args.Length == 1 && directoryExists(args[0]) ? CommandArgs.OpenFolder : CommandArgs.Unknown;
+    }
+
+    /// <summary>Reads the options after the command. Error: what to print (exit code 2).</summary>
+    public static (CommandOptions? Options, string? Error) ParseOptions(IReadOnlyList<string> args)
+    {
+        string? project = null;
+        bool wslPaths = false, wait = true;
+        for (var i = 0; i < args.Count; i++)
+        {
+            switch (args[i])
+            {
+                case ProjectOption when i + 1 < args.Count: project = args[++i]; break;
+                case PathsOption when i + 1 < args.Count:
+                    if (args[++i] is not ("windows" or "wsl")) return (null, $"Unknown value for {PathsOption}: {args[i]} (windows or wsl).");
+                    wslPaths = args[i] == "wsl";
+                    break;
+                case NoWaitOption: wait = false; break;
+                default: return (null, $"Unknown argument: {args[i]}");
+            }
+        }
+        return (new CommandOptions(project, wslPaths, wait), null);
+    }
+
+    /// <summary>
+    /// iOSDevSetup.exe --help. Written for an AI agent or a script as much as for a person: an agent runs
+    /// --help first, so everything it needs to drive the command line is here (docs/cli.md has the rest).
+    /// At most 60 lines of 100 characters (DocsTests).
+    /// </summary>
+    public static readonly string Usage = """
+        iOS Dev Setup: build, test and run iOS apps on an iPhone or iPad from Windows (xtool in WSL).
+
+        Usage
+          iOSDevSetup.exe <command> [--project <folder>] [--paths windows|wsl] [--no-wait]
+          iOSDevSetup.exe <folder>      open the project in the window, print nothing
+        The command comes first, in lower case; anything else prints this help (exit code 2).
+
+        Calling it (a windowed program: the call decides whether output and exit code come back)
+          Git Bash    iOSDevSetup.exe build                       output and exit code as usual
+          PowerShell  iOSDevSetup.exe build 2>&1 | Out-String     then read $LASTEXITCODE
+                      Always pipe it: a plain call returns at once, with no output and no exit code.
+          WSL         iOSDevSetup.exe build --paths wsl           from the project folder
+          cmd         Not captured: use PowerShell or bash.
+
+        The command runs in the iOS Dev Setup window (started if needed), as its toolbar would, on the
+        project in the current folder, with the scheme chosen there (Debug or Release). Its output is
+        printed as it comes; the last line is the result. One command at a time, here or in the window.
+
+        Commands (each returns when it has finished)
+          build   Build the app. Errors: path/File.swift:12:5: error: message (warnings alike).
+          run     Build, install and open the app on the device. Needs the device and an Apple ID.
+          test    swift test in WSL (the package's test targets); failures name file and line.
+          stop    Stop what is running (never busy); with nothing running, close the app run opened.
+          ipa     Build and write a signed .ipa to the project's xtool folder. Needs an Apple ID.
+          clean   Delete the project's .build and xtool folders (no question asked).
+
+        Options
+          --project <folder>  The project (a folder with xtool.yml); default: the current folder.
+                              From WSL: --project "$(wslpath -w <dir>)"; /mnt/c/... works too.
+                              In bash, quote Windows paths in single quotes: 'C:\src\My App'.
+          --paths wsl         Print paths as /mnt/c/... (for a tool in WSL); default: windows.
+          --no-wait           Return once the command has started: exit code 0 whatever its result.
+
+        Exit codes
+          0  Succeeded. After run, a last line "The app is installed..." means it isn't open: ask.
+          1  Failed; the last line says why. Compile errors, failed tests: fix them and run again.
+             Anything else (sign-in, device, install): ask the user.
+          2  Didn't start: not a project, unsaved files in the window, or a mistyped command or option.
+          3  The window didn't start: ask the user to look at iOS Dev Setup.
+          4  Busy, maybe with the user's command: wait a little and run again. Stop only what you started.
+          5  Didn't run: the output says why (often missing setup, such as the iOS SDK): ask the user.
+
+        Only the user can
+          sign in with an Apple ID, unlock the device and trust this PC, turn on Developer Mode, and
+          fix the Environment checklist. When the output asks for one of these, ask the user.
+
+        Full reference: docs/cli.md in the iOS Dev Setup repository.
+        """.ReplaceLineEndings("\n");
+
     /// <summary>One app per data folder (a test copy with IOSDEVSETUP_DATA is another app), per user.</summary>
     public static string PipeName { get; } = "iOSDevSetup-" + Convert.ToHexString(
         SHA256.HashData(Encoding.UTF8.GetBytes(AppSettings.DataDir.ToLowerInvariant())))[..16];
@@ -25,3 +117,21 @@ public static class CommandChannel
     public static int ExitCode(string command, bool ran, bool succeeded) =>
         command == "stop" ? 0 : !ran ? 5 : succeeded ? 0 : 1;
 }
+
+/// <summary>What iOSDevSetup.exe's arguments ask for.</summary>
+public enum CommandArgs
+{
+    /// <summary>No arguments: the window.</summary>
+    Window,
+    /// <summary>A command (build, run...) and its options.</summary>
+    Command,
+    /// <summary>--help, -h or /?.</summary>
+    Help,
+    /// <summary>One existing folder: open it in the window.</summary>
+    OpenFolder,
+    /// <summary>Anything else: a mistyped command or option. Exit code 2, never the window.</summary>
+    Unknown,
+}
+
+/// <summary>The command line's options: the project (null: the current folder), WSL paths, waiting.</summary>
+public sealed record CommandOptions(string? Project, bool WslPaths, bool Wait);

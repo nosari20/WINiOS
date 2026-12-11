@@ -120,6 +120,15 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
      from this PC is installed) and restart;
    - trust your Apple ID in **Settings > General > VPN & Device Management**.
 
+## Documentation
+
+- [User guide](docs/user-guide.md): the window, view by view, and every keyboard shortcut.
+- [Command line](docs/cli.md): `iOSDevSetup.exe build|run|test|...` for scripts and AI agents, with
+  the exit codes and the call that works in each shell. For an agent, paste its
+  [AGENTS.md block](docs/cli.md#for-your-projects-agentsmd-or-claudemd) into your project.
+- [How it works](docs/how-it-works.md): what happens behind each button.
+- [Contributing](CONTRIBUTING.md): building, testing and changing iOS Dev Setup itself.
+
 ## How it works
 
 xtool and the iOS SDK run in WSL. The device stays on Windows, owned by Apple Mobile Device
@@ -268,9 +277,10 @@ docs/                  How it works
 
 ## Contributing
 
-Issues and pull requests are welcome. Please describe your Windows version, device model and
-iOS version when reporting device problems, and leave out personal data (device names, UDIDs,
-Apple IDs) from logs and screenshots.
+Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build,
+test and change the app. Please describe your Windows version, device model and iOS version
+when reporting device problems, and leave out personal data (device names, UDIDs, Apple IDs)
+from logs and screenshots.
 
 ## Credits
 
