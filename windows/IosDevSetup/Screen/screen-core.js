@@ -109,7 +109,17 @@
     };
   }
 
-  const api = { createFrameParser, decoderConfig, contentRect, uprightSize, toNative, createKeys };
+  // A JSON POST. keepalive lets it outlive the page: every release sent while leaving uses it.
+  function postInit(body, keepalive) {
+    return {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      keepalive: keepalive === true,
+    };
+  }
+
+  const api = { createFrameParser, decoderConfig, contentRect, uprightSize, toNative, createKeys, postInit };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.ScreenCore = api;
 })();

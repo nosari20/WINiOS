@@ -104,3 +104,22 @@ test('unknown keys change nothing', () => {
   k.down('KeyA');
   assert.equal(k.down('KeyA'), null);
 });
+
+test('an app shortcut after held modifiers still has them to release', () => {
+  const k = core.createKeys();
+  assert.deepEqual(k.down('ControlLeft'), [0xE3]);
+  assert.deepEqual(k.down('ShiftLeft'), [0xE3, 0xE1]);
+  // KeyD completes an app shortcut: the page lets go of everything before telling the app.
+  assert.deepEqual(k.clear(), []);
+  assert.equal(k.clear(), null);
+  assert.equal(k.up('ControlLeft'), null);
+});
+
+test('a release is posted with keepalive, a normal post is not', () => {
+  const release = core.postInit({ usages: [] }, true);
+  assert.equal(release.method, 'POST');
+  assert.equal(release.keepalive, true);
+  assert.equal(release.headers['Content-Type'], 'application/json');
+  assert.equal(release.body, '{"usages":[]}');
+  assert.equal(core.postInit({ a: 1 }, false).keepalive, false);
+});

@@ -38,6 +38,7 @@
   let offline = false;      // the server said the device went silent
 
   const held = core.createKeys();
+  let letGoCount = 0;
   const lanes = { touch: Promise.resolve(), key: Promise.resolve() };
   let pointer = null;       // the one pointer touching the device
   let point = null;         // its newest position on the panel (0..65535, native orientation)
@@ -92,18 +93,15 @@
   }
 
   // Sent while the page is hidden (about to be left), a request outlives the page, so a last release gets through.
-  function send(path, body) {
-    return request(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      keepalive: document.visibilityState === 'hidden',
-    });
+  function send(path, body, keepalive) {
+    return request(path, core.postInit(body, keepalive === true || document.visibilityState === 'hidden'));
   }
 
   // Touches and keys reach the server in the order they happened: each kind waits for its previous request.
+  // A task queued before a letGo is dropped when its turn comes (the device already let go).
   function inLane(name, task) {
-    lanes[name] = lanes[name].then(task).catch(() => {});
+    const epoch = letGoCount;
+    lanes[name] = lanes[name].then(() => (epoch === letGoCount ? task() : undefined)).catch(() => {});
   }
 
   function askKeyFrame() {
@@ -432,8 +430,11 @@
   canvas.addEventListener('keydown', (event) => {
     event.preventDefault();
     const chord = shortcutFor(event);
-    if (chord) post({ type: 'key', command: chord.command });
-    else sendKeys(held.down(event.code));
+    if (chord) {
+      // The page may be left by this command: the device lets go of every held key before the app hears of it.
+      letGo();
+      post({ type: 'key', command: chord.command });
+    } else sendKeys(held.down(event.code));
   });
 
   canvas.addEventListener('keyup', (event) => {
@@ -459,9 +460,23 @@
   }
 
   // Focus gone, or the page hidden or left: the device lets go of every key and the finger.
+  // The releases go out at once, with keepalive, never behind the lanes (a queued request may never start).
   function letGo() {
-    sendKeys(held.clear());
-    endTouch(null);
+    const usages = held.clear();
+    const touching = pointer !== null;
+    if (!usages && !touching) return;
+    letGoCount++;
+    if (usages && auth) send('/key', { usages }, true).catch(() => {});
+    if (touching) {
+      pointer = null;
+      moved = null;
+      moveQueued = false;
+      if (auth) postTouchNow('release', point);
+    }
+  }
+
+  function postTouchNow(type, p) {
+    return send('/touch', { type, x: p.x, y: p.y }, true).catch(() => {});
   }
 
   // The view itself losing the focus (a click elsewhere in the app) counts as the picture losing it.
