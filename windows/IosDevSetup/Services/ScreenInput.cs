@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using IosDevSetup.Services.Screen;
@@ -20,7 +21,6 @@ public static class ScreenInput
     private static readonly TimeSpan KeyPause = TimeSpan.FromMilliseconds(30);
     /// <summary>How long a tap's finger stays down.</summary>
     private static readonly TimeSpan TapHold = TimeSpan.FromMilliseconds(50);
-    private static readonly TimeSpan StepEvery = TimeSpan.FromMilliseconds(ScreenGeometry.SwipeStepMs);
     /// <summary>The last release, sent even when the command was cancelled.</summary>
     private static readonly TimeSpan LetGoLimit = TimeSpan.FromSeconds(3);
 
@@ -41,9 +41,12 @@ public static class ScreenInput
         RunAsync([(x1, y1), (x2, y2)], report, ct, async (screen, ct) =>
         {
             var points = ScreenGeometry.SwipePoints((x1, y1), (x2, y2), ms);
+            // Paced on a clock: a delay waits for the timer's tick and each request takes a round trip.
+            var clock = Stopwatch.StartNew();
             for (var i = 0; i < points.Count; i++)
             {
-                if (i > 0) await Task.Delay(StepEvery, ct).ConfigureAwait(false);
+                if (ScreenGeometry.WaitBeforePoint(i, clock.Elapsed) is { } wait && wait > TimeSpan.Zero)
+                    await Task.Delay(wait, ct).ConfigureAwait(false);
                 await screen.TouchAsync("contact", screen.Native(points[i].X, points[i].Y), ct).ConfigureAwait(false);
             }
             await screen.TouchAsync("release", screen.Native(x2, y2), ct).ConfigureAwait(false);
@@ -163,7 +166,7 @@ public static class ScreenInput
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_base, "/codec"));
             request.Headers.TryAddWithoutValidation("Authorization", auth);
             using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) throw new ScreenAnswerException($"/codec answered {(int)response.StatusCode}.");
+            if (!response.IsSuccessStatusCode) throw await RefusedAsync("/codec", response, ct).ConfigureAwait(false);
             var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             try
             {
@@ -188,15 +191,17 @@ public static class ScreenInput
             if (type == "release") _finger = null;
         }
 
-        /// <summary>Holds the chord, then lets go, with a pause after each.</summary>
+        /// <summary>Holds the chord, then lets go (<see cref="HidText.Steps"/>: Shift alone first), with a pause after
+        /// each request.</summary>
         public async Task KeyAsync(int[] usages, CancellationToken ct)
         {
-            _keyDown = true;
-            await PostAsync("/key", TouchFormat.KeyBody(usages), ct).ConfigureAwait(false);
-            await Task.Delay(KeyPause, ct).ConfigureAwait(false);
-            await PostAsync("/key", TouchFormat.KeyBody([]), ct).ConfigureAwait(false);
-            _keyDown = false;
-            await Task.Delay(KeyPause, ct).ConfigureAwait(false);
+            foreach (var held in HidText.Steps(usages))
+            {
+                if (held.Length > 0) _keyDown = true;
+                await PostAsync("/key", TouchFormat.KeyBody(held), ct).ConfigureAwait(false);
+                if (held.Length == 0) _keyDown = false;
+                await Task.Delay(KeyPause, ct).ConfigureAwait(false);
+            }
         }
 
         /// <summary>Posts a JSON body (made by <see cref="TouchFormat"/>).</summary>
@@ -208,7 +213,16 @@ public static class ScreenInput
             };
             request.Headers.TryAddWithoutValidation("Authorization", auth);
             using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) throw new ScreenAnswerException($"{path} answered {(int)response.StatusCode}.");
+            if (!response.IsSuccessStatusCode) throw await RefusedAsync(path, response, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>The error for a refused request, with what the server said.</summary>
+        private static async Task<ScreenAnswerException> RefusedAsync(string path, HttpResponseMessage response, CancellationToken ct)
+        {
+            string? body = null;
+            try { body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false); }
+            catch (HttpRequestException) { }
+            return new ScreenAnswerException(TouchFormat.Answered(path, (int)response.StatusCode, body));
         }
 
         /// <summary>Lifts a finger or key still down (the command failed or was cancelled half way), whatever happens.</summary>

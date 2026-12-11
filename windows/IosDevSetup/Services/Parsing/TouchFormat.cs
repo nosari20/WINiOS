@@ -79,6 +79,16 @@ public static class TouchFormat
     /// <summary>POST /button: a press of home or lock.</summary>
     public static string ButtonBody(string name) => $"{{\"name\":\"{name}\",\"state\":\"press\"}}";
 
+    /// <summary>A refused request: the path, the status and what the server said (on one line, cut to 200
+    /// characters).</summary>
+    public static string Answered(string path, int status, string? body)
+    {
+        var text = string.Join(' ', (body ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (text.Length > 200) text = text[..200] + "...";
+        if (text.Length == 0) return $"{path} answered {status}.";
+        return $"{path} answered {status}: {text}" + (text[^1] is '.' or '!' or '?' ? "" : ".");
+    }
+
     public static string Tapped(int x, int y) => $"Tapped {x},{y}.";
 
     public static string Swiped(int x1, int y1, int x2, int y2) => $"Swiped {x1},{y1} to {x2},{y2}.";

@@ -85,6 +85,16 @@ public class TouchFormatTests
     }
 
     [Fact]
+    public void A_refused_request_says_what_the_server_answered()
+    {
+        Assert.Equal("/key answered 500: no device.", TouchFormat.Answered("/key", 500, "  no device\n"));
+        Assert.Equal("/key answered 500.", TouchFormat.Answered("/key", 500, " "));
+        var long_ = TouchFormat.Answered("/touch", 400, new string('x', 500));
+        Assert.True(long_.Length < 240, long_);
+        Assert.EndsWith("xxx...", long_);
+    }
+
+    [Fact]
     public void Result_lines()
     {
         Assert.Equal("Tapped 120,640.", TouchFormat.Tapped(120, 640));

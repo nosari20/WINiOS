@@ -75,6 +75,17 @@ public static class HidText
         return chords;
     }
 
+    /// <summary>
+    /// The usage sets to post to /key, in order, for one chord (a pause after each): the key down, then all up. A
+    /// shifted chord presses Shift alone first and lets go of the key before Shift: iOS ignores a Shift that arrives
+    /// in the same report as its key (seen on a device).
+    /// </summary>
+    public static IReadOnlyList<int[]> Steps(int[] chord)
+    {
+        ArgumentNullException.ThrowIfNull(chord);
+        return chord.Length > 1 && chord[0] == Shift ? [[Shift], chord, [Shift], []] : [chord, []];
+    }
+
     /// <summary>The keys press sends as keyboard usages (home and lock are buttons, not keys).</summary>
     public static readonly IReadOnlyDictionary<string, int> Keys = new Dictionary<string, int>(StringComparer.Ordinal)
     {

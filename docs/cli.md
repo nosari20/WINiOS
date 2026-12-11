@@ -219,15 +219,16 @@ never switch the window's project.
 
 - **Positions** are pixels of this device's last `screenshot` since the window started, as it was
   taken: whole numbers, `0,0` at the top left, up to the picture's width and height minus one.
-  Without a screenshot, or outside it, they return 2 (`Take a screenshot first: tap positions are
-  its pixels.`). When the device has turned since (portrait to landscape), they return 2 (`The
+  Without a screenshot they return 2 (`Take a screenshot first: tap positions are its pixels.`);
+  outside it, 2 as well (`2360,10 is outside the screenshot (2360 × 1640): positions are its pixels,
+  from 0,0 at the top left.`). When the device has turned since (portrait to landscape), they return 2 (`The
   screen turned since the last screenshot: take a new one.`): take another.
 - `tap` puts a finger down and lifts it. `swipe` puts it down at the first point, moves it every
   16 ms along a straight line for `--ms` milliseconds (50 to 5000; default 300), and lifts it at the
   second. A swipe down from the middle of the home screen opens search.
-- `type` types printable ASCII as a US keyboard (Shift for capitals and symbols); a line break
-  presses Return. Another character (`é`, an emoji) returns 2, naming it. To type text starting
-  with `--`, put `--` before it: `type -- --verbose`.
+- `type` types printable ASCII as a US keyboard (Shift, pressed first, for capitals and
+  symbols); a line break presses Return. Another character (`é`, an emoji) returns 2, naming it.
+  To type text starting with `--`, put `--` before it: `type -- --verbose`.
 - `press` presses `home` or `lock` (the buttons), or the keys `return`, `delete`, `tab`, `escape`,
   `up`, `down`, `left`, `right`. Another name returns 2, listing them.
 - A finger or key put down is always lifted, even when the command fails or is interrupted.

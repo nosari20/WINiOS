@@ -79,4 +79,12 @@ public class HidTextTests
         Assert.Null(HidText.Named("Return"));
         Assert.Null(HidText.Named("f1"));
     }
+    // iOS ignored Shift sent in the same report as its key (device check): Shift goes down alone first.
+    [Fact]
+    public void A_shifted_chord_presses_shift_first_and_lets_go_in_order()
+    {
+        Assert.Equal([[0xE1], [0xE1, 0x0B], [0xE1], []], HidText.Steps([0xE1, 0x0B]));
+        Assert.Equal([[0x04], []], HidText.Steps([0x04]));
+        Assert.Equal([[0x28], []], HidText.Steps([0x28]));
+    }
 }

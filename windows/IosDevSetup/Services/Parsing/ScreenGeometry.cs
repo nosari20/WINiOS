@@ -91,6 +91,15 @@ public static class ScreenGeometry
     /// <summary>How often a swipe moves its finger.</summary>
     public const int SwipeStepMs = 16;
 
+    /// <summary>How long to wait before sending point <paramref name="index"/> of a swipe, <paramref name="elapsed"/>
+    /// after its first: until index × <see cref="SwipeStepMs"/>, nothing when behind (the swipe lasts about --ms
+    /// however slow the requests).</summary>
+    public static TimeSpan WaitBeforePoint(int index, TimeSpan elapsed)
+    {
+        var due = TimeSpan.FromMilliseconds(index * SwipeStepMs) - elapsed;
+        return due > TimeSpan.Zero ? due : TimeSpan.Zero;
+    }
+
     /// <summary>A swipe's points, in pixels: the start, then one per <see cref="SwipeStepMs"/> over
     /// <paramref name="ms"/> (at least one step) along a straight line, the end last.</summary>
     public static IReadOnlyList<(double X, double Y)> SwipePoints((double X, double Y) from, (double X, double Y) to, int ms)

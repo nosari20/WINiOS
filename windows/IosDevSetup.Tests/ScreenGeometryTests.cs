@@ -129,4 +129,13 @@ public class ScreenGeometryTests
         Assert.Equal(2, ScreenGeometry.SwipePoints((0, 0), (1, 1), 1).Count);   // at least one step
         Assert.Equal(20, ScreenGeometry.SwipePoints((0, 0), (1, 1), 300).Count); // 300 / 16 = 18.75: 19 steps
     }
+    // Points are paced on a clock (point i at i × 16 ms), so a slow request doesn't stretch the swipe.
+    [Fact]
+    public void Swipe_points_wait_only_until_their_time()
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(32), ScreenGeometry.WaitBeforePoint(2, TimeSpan.Zero));
+        Assert.Equal(TimeSpan.FromMilliseconds(12), ScreenGeometry.WaitBeforePoint(2, TimeSpan.FromMilliseconds(20)));
+        Assert.Equal(TimeSpan.Zero, ScreenGeometry.WaitBeforePoint(2, TimeSpan.FromMilliseconds(40)));   // behind: no wait
+        Assert.Equal(TimeSpan.Zero, ScreenGeometry.WaitBeforePoint(0, TimeSpan.Zero));
+    }
 }
