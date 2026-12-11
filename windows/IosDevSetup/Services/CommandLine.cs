@@ -85,6 +85,7 @@ public static partial class CommandLine
             {
                 var text = line[2..];
                 Console.Out.WriteLine(request.WslPaths ? text : ToWindowsPaths(text));
+                if (CommandChannel.HintFor(text) is { } hint) Console.Error.WriteLine(hint);
             }
             else if (line.StartsWith("E\t", StringComparison.Ordinal))
                 return int.TryParse(line.AsSpan(2), out var code) ? code : 1;

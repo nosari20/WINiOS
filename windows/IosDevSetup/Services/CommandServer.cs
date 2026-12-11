@@ -58,22 +58,22 @@ public static class CommandServer
     private static async Task ServeAsync(NamedPipeServerStream pipe, MainWindow window, DispatcherQueue queue, CancellationToken ct)
     {
         await using var owned = pipe;
+        // Lines are queued and written by one task: the UI thread and the device log's reader never wait
+        // for a client that stopped reading. Too far behind, the connection ends (as if the client went away).
+        var lines = new LineQueue(new StreamWriter(pipe, new UTF8Encoding(false)) { NewLine = "\n" });
+        try { await ServeCoreAsync(pipe, lines, window, queue, ct); }
+        finally { await lines.CompleteAsync(); }   // the answer's last lines, then the E line, are written before the pipe closes
+    }
+
+    private static async Task ServeCoreAsync(NamedPipeServerStream pipe, LineQueue lines, MainWindow window, DispatcherQueue queue, CancellationToken ct)
+    {
         var reader = new StreamReader(pipe, Encoding.UTF8);
-        var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
-        var gate = new object();
-        // The client went away (killed, say): a console follow detaches; any other command goes on. Not
-        // disposed: a --no-wait command may outlive this connection.
+        // The client went away (killed, say, or too far behind): a console follow detaches; any other command
+        // goes on. Not disposed: a --no-wait command may outlive this connection.
         var clientGone = new CancellationTokenSource();
         void Gone() => clientGone.Cancel();
-        void Send(string kind, string text)
-        {
-            lock (gate)
-            {
-                try { writer.WriteLine(kind + "\t" + text.Replace('\n', ' ').Replace('\r', ' ')); }
-                catch (IOException) { Gone(); }
-                catch (ObjectDisposedException) { }
-            }
-        }
+        _ = lines.Ended.ContinueWith(_ => Gone(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        void Send(string kind, string text) => lines.Send(kind + "\t" + text.Replace('\n', ' ').Replace('\r', ' '));
 
         string? request;
         try { request = await reader.ReadLineAsync(ct); }
@@ -146,7 +146,7 @@ public static class CommandServer
             }
 #endif
             default:
-                Send("L", "Unknown request.");
+                Send("L", CommandChannel.UnknownRequest);
                 Send("E", "2");
                 return;
         }
@@ -180,7 +180,8 @@ public static class CommandServer
                     done.TrySetResult(2);
                     return;
                 }
-                var task = window.RunAgentCommandAsync(command, line => Send("L", line), clientGone.Token);
+                // --no-wait: the connection closes once the answer is sent, and the command goes on.
+                var task = window.RunAgentCommandAsync(command, line => Send("L", line), CommandChannel.CommandToken(command.Wait, clientGone.Token));
                 // A refusal checked before the command started (bad --managed-config: 2) has already ended the task.
                 if (!command.Wait) { done.TrySetResult(CommandChannel.NoWaitExitCode(task.IsCompletedSuccessfully ? task.Result : null)); await task; return; }
                 done.TrySetResult(await task);
@@ -191,7 +192,8 @@ public static class CommandServer
                 done.TrySetResult(1);
             }
         });
-        var code = await done.Task;
-        Send("E", code.ToString());
+        // The connection ended (the client too far behind, or gone): no answer to send; the command goes on.
+        if (await Task.WhenAny(done.Task, lines.Ended) == done.Task)
+            Send("E", (await done.Task).ToString());
     }
 }

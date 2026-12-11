@@ -73,6 +73,14 @@ A mistyped command, an option the command doesn't take (`Unknown option for <com
 or an option without its value (`<option> needs a value.`) prints that error, then the help, and
 exits with code 2.
 
+`Unknown request.` (exit code 2) for every command means the iOS Dev Setup window that is running is
+older than this `iOSDevSetup.exe`; the next line says so. Ask the user to close it and start it
+again.
+
+Read the output as it comes. A caller that stops reading falls behind; about 100,000 lines behind,
+the window closes the connection (`iOS Dev Setup closed the connection.`, exit code 1). A follow
+(`--console`, `log`) then ends; any other command goes on in the window.
+
 `run` can succeed (exit code 0) without opening the app: when Developer Mode is off (always so
 on a device's first install), the last line is `Run succeeded: The app is installed. To open it,
 turn on Developer Mode...`; when the device refuses to open it, `The app is installed, but it

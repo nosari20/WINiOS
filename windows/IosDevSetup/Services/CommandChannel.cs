@@ -93,7 +93,7 @@ public static class CommandChannel
                               From WSL: --project "$(wslpath -w <dir>)"; /mnt/c/... works too.
                               In bash, quote Windows paths in single quotes: 'C:\src\My App'.
           --paths wsl         Print paths as /mnt/c/... (for a tool in WSL); default: windows.
-          --no-wait           Return once the command has started: exit code 0 whatever its result.
+          --no-wait           Return once the command has started: exit 0, or 2 (bad call) or 4 (busy).
           --arg <value>       run, launch: one launch argument (repeat for more, in order).
           --env KEY=VALUE     run, launch: an environment variable for the app (repeatable).
           --managed-config <file.plist>  run, launch: a managed app configuration (dict plist).
@@ -155,6 +155,21 @@ public static class CommandChannel
     /// --managed-config file).</summary>
     /// <param name="finished">The command's exit code when it had already ended; null while it runs.</param>
     public static int NoWaitExitCode(int? finished) => finished is 2 or 4 ? finished.Value : 0;
+
+    /// <summary>The token a command run from the command line is given. Waiting, it is cancelled when the
+    /// client goes away (a console follow detaches). With --no-wait the connection closes once the answer is
+    /// sent: the command must go on, so it gets none.</summary>
+    public static CancellationToken CommandToken(bool wait, CancellationToken clientGone) =>
+        wait ? clientGone : CancellationToken.None;
+
+    /// <summary>The window's answer to a request it doesn't know (exit code 2).</summary>
+    public const string UnknownRequest = "Unknown request.";
+
+    /// <summary>What the command line adds after a line of the window's answer, if anything: a window that
+    /// doesn't know the request is older than this iOSDevSetup.exe.</summary>
+    public static string? HintFor(string answer) => answer == UnknownRequest
+        ? "The running iOS Dev Setup is older than this command line: close it and start it again (restart it)."
+        : null;
 }
 
 /// <summary>What iOSDevSetup.exe's arguments ask for.</summary>
