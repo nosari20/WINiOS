@@ -418,6 +418,12 @@ public sealed partial class ProjectPage : Page
                 problem = ex.Message;
             }
         }
+        // Switched off, Run doesn't read the file: a problem with it is information, not an error.
+        if (problem != null && !ManagedConfigSwitch.IsOn)
+        {
+            status = "Not passed while switched off. The file can't be used: " + ScreenshotMode.Text(problem);
+            problem = null;
+        }
         ManagedConfigStatus.Text = status;
         ManagedConfigStatus.Visibility = problem == null ? Visibility.Visible : Visibility.Collapsed;
         ManagedConfigError.Text = ScreenshotMode.Text(problem ?? "");

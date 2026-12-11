@@ -18,12 +18,8 @@ public static class Wsl
     /// <summary>The path as WSL sees it, or null when WSL can't reach it.</summary>
     public static string? TryToWslPath(string windowsPath) => PathMap.ToLinux(windowsPath, Distro);
 
-    /// <summary>
-    /// A folder for wsl.exe --cd: a drive path as it is, a path on the distro's share as its Linux path
-    /// (wsl.exe refuses \\wsl.localhost\... there).
-    /// </summary>
-    public static string CdArgument(string folder, string distro) =>
-        PathMap.IsOnWslShare(folder) ? PathMap.ToLinux(folder, distro) ?? folder : folder;
+    /// <inheritdoc cref="WslArgs.CdArgument"/>
+    public static string CdArgument(string folder, string distro) => WslArgs.CdArgument(folder, distro);
 
     /// <summary>The Windows folder holding the distro's disk (from WSL's registry entries), or null.</summary>
     public static string? DiskFolder(string distro)
@@ -46,15 +42,9 @@ public static class Wsl
     /// <summary>Quotes a value for bash.</summary>
     public static string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
 
-    /// <summary>Arguments for wsl.exe running <paramref name="command"/> in a login bash.</summary>
+    /// <inheritdoc cref="WslArgs.Bash"/>
     public static List<string> BashArgs(string distro, string command, string? workDir = null, string? user = null)
-    {
-        var args = new List<string> { "-d", distro };
-        if (user != null) { args.Add("-u"); args.Add(user); }
-        if (!string.IsNullOrEmpty(workDir)) { args.Add("--cd"); args.Add(CdArgument(workDir, distro)); }
-        args.AddRange(["--", "bash", "-lc", command]);
-        return args;
-    }
+        => WslArgs.Bash(distro, command, workDir, user);
 
     public static Task<int> RunAsync(string distro, string command, Action<string> onLine,
         string? workDir = null, string? user = null, CancellationToken cancellationToken = default)

@@ -111,6 +111,7 @@ public static class ManagedConfig
         if (element.Elements().FirstOrDefault() is { } inner)
             throw new FormatException($"<{name}> holds <{inner.Name.LocalName}>; it can only hold text.");
         var text = string.Concat(element.Nodes().OfType<XText>().Select(t => t.Value));
+        if (name is "integer" or "real" or "date" or "data") text = TypedValue(name, text);
         if (name is "true" or "false")
         {
             if (text.Trim().Length > 0) throw new FormatException($"<{name}> holds text; write it as <{name}/>.");
@@ -121,6 +122,35 @@ public static class ManagedConfig
         sb.Append('<').Append(name).Append('>');
         Escape(sb, text);
         sb.Append("</").Append(name).Append('>');
+    }
+
+    /// <summary>
+    /// The text of an integer, real, date or data value without its layout (spaces and line breaks around it, and
+    /// inside base64). Throws when iOS couldn't read it: one such value makes iOS read the whole argument as a plain
+    /// string, and the app would get no configuration at all.
+    /// </summary>
+    private static string TypedValue(string name, string text)
+    {
+        var value = name == "data" ? string.Concat(text.Where(c => !char.IsWhiteSpace(c))) : text.Trim();
+        var ok = name switch
+        {
+            "integer" => value.Length > 0 && (value[0] is '+' or '-' ? value[1..] : value) is { Length: > 0 } digits
+                         && digits.All(char.IsAsciiDigit),
+            "real" => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+                      || value.ToLowerInvariant() is "nan" or "inf" or "+inf" or "-inf" or "infinity" or "+infinity" or "-infinity",
+            "date" => DateTime.TryParseExact(value, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture,
+                          DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out _),
+            _ => value.Length % 4 == 0 && Convert.TryFromBase64String(value, new byte[value.Length], out _),
+        };
+        if (!ok)
+            throw new FormatException(name switch
+            {
+                "integer" => $"<integer>{text.Trim()}</integer> isn't a whole number.",
+                "real" => $"<real>{text.Trim()}</real> isn't a number.",
+                "date" => $"<date>{text.Trim()}</date> isn't a date like 2026-12-11T10:00:00Z.",
+                _ => "<data> doesn't hold base64.",
+            });
+        return value;
     }
 
     /// <summary>A dict's or array's elements; comments and layout are skipped, other text is refused.</summary>

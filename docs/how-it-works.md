@@ -92,8 +92,7 @@ Opening takes about 4 seconds, plus about 6 seconds the first time after a devic
 - Launch arguments and environment variables from the project's Run options are passed to
   `dvt launch` in all three modes. `dvt launch` takes the bundle ID and the arguments as one string
   and splits it with Python's `shlex.split`, so the script quotes each argument with `shlex.quote`
-  (bash's `printf %q` writes a line break as `$'
-'`, which `shlex` doesn't read).
+  (bash's `printf %q` writes a line break as `$'\n'`, which `shlex` doesn't read).
 
 ### Managed app configuration
 

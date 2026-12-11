@@ -75,6 +75,35 @@ public class ManagedConfigTests
         Assert.Contains(named, ex.Message);
     }
 
+    // iOS reads the whole argument as a plain string when one value doesn't parse: the app would get nothing.
+    [Theory]
+    [InlineData("<integer>abc</integer>", "<integer>")]
+    [InlineData("<integer>4.5</integer>", "<integer>")]
+    [InlineData("<integer></integer>", "<integer>")]
+    [InlineData("<real>x</real>", "<real>")]
+    [InlineData("<date>yesterday</date>", "<date>")]
+    [InlineData("<date>2026-12-11</date>", "<date>")]
+    [InlineData("<data>!!</data>", "<data>")]
+    public void Compact_refuses_values_ios_cannot_read(string value, string named)
+    {
+        var ex = Assert.Throws<FormatException>(() => ManagedConfig.Compact(Dict("<key>a</key>" + value)));
+        Assert.Contains(named, ex.Message);
+    }
+
+    [Fact]
+    public void Compact_trims_the_layout_inside_typed_values()
+    {
+        var xml = Dict("<key>i</key><integer> +42 </integer><key>r</key><real>\n1e3\n</real>" +
+                       "<key>d</key><date> 2026-12-11T10:00:00Z </date><key>b</key><data>\n\t\tAAEC\n\t\tAw==\n\t</data>" +
+                       "<key>n</key><real>nan</real>");
+
+        Assert.Equal(
+            Dict("<key>i</key><integer>+42</integer><key>r</key><real>1e3</real>" +
+                 "<key>d</key><date>2026-12-11T10:00:00Z</date><key>b</key><data>AAECAw==</data>" +
+                 "<key>n</key><real>nan</real>"),
+            ManagedConfig.Compact(xml));
+    }
+
     [Fact]
     public void Compact_refuses_a_top_level_that_isnt_a_dictionary()
     {
