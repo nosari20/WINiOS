@@ -105,7 +105,9 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
 
 1. Download `iOSDevSetup.exe` from the releases page, or [build it](#building-from-source). It isn't
    signed: the first time, Windows SmartScreen may say it protected your PC; choose **More info** >
-   **Run anyway**. Each release also has `iOSDevSetup.exe.sha256` to check the download.
+   **Run anyway**. With Windows' Smart App Control on, unsigned apps are blocked without that choice.
+   To check the download, compare `(Get-FileHash .\iOSDevSetup.exe).Hash` in PowerShell with the
+   release's `iOSDevSetup.exe.sha256` (the same letters and digits, in any case).
 2. Run it and work down the **Environment** checklist until everything is green.
 3. Plug in your device, unlock it, and tap **Trust** if it asks. The device menu in the toolbar
    shows it as connected.

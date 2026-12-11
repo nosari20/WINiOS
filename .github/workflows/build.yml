@@ -38,8 +38,9 @@ jobs:
         run: |
           $version = $env:VERSION
           if (-not $version) { 'No version: build only, no release.'; exit 0 }
-          # Three numbers, each at most 65534 (a Windows file version's limit). \z: no trailing line break.
-          if ($version -notmatch '^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z' -or
+          # Three numbers, each at most 65534 (a Windows file version's limit), without leading zeros (01.2.0
+          # would be a new tag for the version 1.2.0). \z: no trailing line break.
+          if ($version -notmatch '^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}\z' -or
               @($version.Split('.') | Where-Object { [int]$_ -gt 65534 }).Count -gt 0) {
             '::error::The version must be three numbers from 0 to 65534, like 1.2.0.'
             exit 1
@@ -107,6 +108,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum -c iOSDevSetup.exe.sha256)
+          # The tag first, made in one call that fails if it exists: a tag pushed since the version was
+          # checked can't put the release on another commit.
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA" --silent; then
+            # Already there: fine only on this commit (this job run again).
+            tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq .object.sha)
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag v$VERSION is on another commit ($tagged). Nothing was published."
+              exit 1
+            fi
+          fi
           gh release create "v$VERSION" dist/iOSDevSetup.exe dist/iOSDevSetup.exe.sha256 \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "iOS Dev Setup $VERSION" --generate-notes
