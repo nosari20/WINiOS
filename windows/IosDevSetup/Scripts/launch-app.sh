@@ -77,8 +77,9 @@ mount_image || exit 1
 shift 2
 envs=()
 while [ "$1" = --env ] && [ -n "$2" ]; do envs+=(--env "$2"); shift 2; done
-launch="$bundle"
-for a in "$@"; do launch+=" $(printf '%q' "$a")"; done
+# dvt launch takes "bundle arg..." as one string and splits it with Python's shlex.split: quote for that
+# (bash's printf %q writes a line break or a tab as $'\n', which shlex doesn't read).
+launch=$(python3 -c 'import shlex, sys; print(" ".join(shlex.quote(a) for a in sys.argv[1:]))' "$bundle" "$@")
 
 if [ "$mode" = console ]; then
   exe=$(basename "$app_path" .app)

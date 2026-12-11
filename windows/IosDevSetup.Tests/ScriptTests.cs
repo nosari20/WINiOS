@@ -29,6 +29,16 @@ public class ScriptTests
         Assert.True(fixedNames.Count == 0, string.Join("\n", fixedNames));
     }
 
+    [Fact]
+    public void Launch_arguments_are_quoted_for_shlex()
+    {
+        // pymobiledevice3 dvt launch takes "bundle arg..." as one string and splits it with Python's shlex.split,
+        // which doesn't read bash's $'\n' quoting: printf %q cut arguments holding a line break or a tab.
+        var script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App", "Scripts", "launch-app.sh"));
+        Assert.DoesNotContain("printf '%q'", script);
+        Assert.Matches(@"(?m)^launch=\$\(python3 -c .*shlex\.quote.*""\$bundle"" ""\$@""\)$", script);
+    }
+
     private static string Install() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App", "Scripts", "wsl-install.sh"));
 
     [Fact]
