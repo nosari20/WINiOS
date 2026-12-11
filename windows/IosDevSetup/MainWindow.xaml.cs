@@ -1178,12 +1178,6 @@ public sealed partial class MainWindow : Window
     /// </summary>
     public async Task<int> RunAgentCommandAsync(AgentRequest request, Action<string> report)
     {
-        // Creating a project doesn't use the build service: its one-at-a-time rule is kept here.
-        if (_creating && CommandSpecs.All.TryGetValue(request.Command, out var spec) && spec.OneAtATime)
-        {
-            report($"iOS Dev Setup is busy (creating a project). Run {request.Command} when it ends.");
-            return 4;
-        }
         switch (request.Command)
         {
             case "build" or "run" or "test" or "stop" or "ipa" or "clean":
@@ -1265,9 +1259,9 @@ public sealed partial class MainWindow : Window
             return 5;
         }
         // The window may have started a command meanwhile (the pipe checked before the status refresh).
-        if (Build.IsRunning || _creating)
+        if (CommandSpecs.BusyWith(CommandSpecs.All[request.Command], Build.IsRunning ? Build.Command ?? "a command" : null, _creating) is { } busy)
         {
-            report($"iOS Dev Setup is busy ({(_creating ? "creating a project" : Build.Command)}). Run {request.Command} when it ends.");
+            report($"iOS Dev Setup is busy ({busy}). Run {request.Command} when it ends.");
             return 4;
         }
 
@@ -1297,6 +1291,9 @@ public sealed partial class MainWindow : Window
     }
 
     private bool _creating;
+
+    /// <summary>A project is being created (New project or new/init): one-at-a-time commands wait.</summary>
+    public bool IsCreating => _creating;
 
     /// <summary>Makes the project: in <paramref name="location"/>\<paramref name="name"/>, or in
     /// <paramref name="location"/> itself when <paramref name="inPlace"/>. Its folder, or null.</summary>
@@ -1680,6 +1677,12 @@ public sealed partial class MainWindow : Window
         if (!await RequireIdleAsync("create a project")) return;
         var here = Ws.IsOpen && !Ws.IsProject && Actions.CanInitIn(Ws.Path) ? Ws.Path : null;
         if (await Dialogs.NewProjectDialog.AskAsync(Root.XamlRoot, here, inThisFolder) is not { } answer) return;
+        // The command line may have started one while the dialog was open.
+        if (_creating || Build.IsRunning)
+        {
+            ShowNotice(InfoBarSeverity.Informational, "Busy", $"{(_creating ? "A project is being created" : Build.Command + " is running")}: create yours when it ends.", Output.General);
+            return;
+        }
         ShowDock("output", Output.General);
         var log = Output.To(Output.General);
         log("");

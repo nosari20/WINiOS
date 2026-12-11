@@ -174,4 +174,16 @@ public class ProjectInitTests
         Assert.Contains("Ubuntu", ProjectInit.EnvironmentProblem(true, false, "Ubuntu", null));
         Assert.Contains("xtool", ProjectInit.EnvironmentProblem(true, true, "Ubuntu", null));
     }
+
+    // The pipe refuses before it opens a project: a create in progress counts like a build.
+    [Fact]
+    public void One_at_a_time_commands_are_busy_during_a_build_or_a_create()
+    {
+        var build = CommandSpecs.All["build"];
+        Assert.Null(CommandSpecs.BusyWith(build, runningCommand: null, creating: false));
+        Assert.Equal("Build", CommandSpecs.BusyWith(build, runningCommand: "Build", creating: false));
+        Assert.Equal("creating a project", CommandSpecs.BusyWith(build, runningCommand: null, creating: true));
+        Assert.Equal("creating a project", CommandSpecs.BusyWith(CommandSpecs.All["new"], runningCommand: null, creating: true));
+        Assert.Null(CommandSpecs.BusyWith(CommandSpecs.All["stop"], runningCommand: "Build", creating: true));
+    }
 }

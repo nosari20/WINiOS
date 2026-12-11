@@ -155,9 +155,9 @@ public static class CommandServer
             try
             {
                 var build = BuildService.Current;
-                if (spec.OneAtATime && build.IsRunning)
+                if (CommandSpecs.BusyWith(spec, build.IsRunning ? build.Command ?? "a command" : null, window.IsCreating) is { } busy)
                 {
-                    Send("L", $"iOS Dev Setup is busy ({build.Command}). Stop it there, or run {spec.Name} when it ends.");
+                    Send("L", $"iOS Dev Setup is busy ({busy}). Stop it there, or run {spec.Name} when it ends.");
                     done.TrySetResult(4);
                     return;
                 }

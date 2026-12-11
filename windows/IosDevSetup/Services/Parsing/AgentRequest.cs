@@ -70,6 +70,11 @@ public static class CommandSpecs
         }, OneAtATime: true),
     ];
 
+    /// <summary>What a one-at-a-time command must wait for (the running command's title, or "creating a
+    /// project"); null when it can run. Checked before the command's project is opened.</summary>
+    public static string? BusyWith(CommandSpec spec, string? runningCommand, bool creating) =>
+        !spec.OneAtATime ? null : runningCommand ?? (creating ? "creating a project" : null);
+
     /// <summary>The commands by name.</summary>
     public static readonly IReadOnlyDictionary<string, CommandSpec> All = Ordered.ToDictionary(spec => spec.Name, StringComparer.Ordinal);
 }
