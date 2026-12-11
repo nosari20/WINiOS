@@ -1201,8 +1201,6 @@ public sealed partial class MainWindow : Window
                 if (bad != null) { report(bad); return 2; }
                 // launch: Product > Open app (no build); it needs the app installed.
                 var id = request.Command == "launch" ? "open-app" : "run";
-                // crashes looks back to here by default.
-                _lastCommandLineLaunch = DateTimeOffset.Now;
                 return FollowLimit.FromRequest(request) is { } limit
                     ? await FollowFromCommandLineAsync(id, limit, report, launchOptions, clientGone)
                     : await RunBuildServiceCommandAsync(id, report, launchOptions);
@@ -1493,10 +1491,13 @@ public sealed partial class MainWindow : Window
             var finishes = Build.Finishes;
             var opens = Build.AppOpens;
             var heldLog = command is "run" or "open-app" && HoldLogForLaunch();
+            var started = DateTimeOffset.Now;
             // Notices (why it didn't run) come back as output lines; no dialog waits for an answer.
             await RunFromCommandLineAsync(command, OnLine, launchOptions, follow);
             if (!heldLog && Build.AppOpens != opens) HoldLogForLaunch();
             var ran = Build.Finishes != finishes;
+            // crashes looks back to here by default: only a run or launch that started (not one refused).
+            if (command is "run" or "open-app" && (ran || Build.AppOpens != opens)) _lastCommandLineLaunch = started;
             // stop fails only when closing the app fails (cancelling a command is a success).
             var exitRan = command == "stop" ? ran && Build.CommandId == "close-app" : ran;
             // The result, unless its notice just said it.

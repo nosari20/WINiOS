@@ -283,18 +283,19 @@ public static partial class Durations
     public static TimeSpan? ParseSince(string text)
     {
         if (SinceRegex().Match(text) is not { Success: true } m
-            || !long.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
-            || count <= 0 || count > MaxSince.TotalMilliseconds)
+            || !long.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var count))
             return null;
-        var duration = m.Groups[2].Value switch
+        long unitMs = m.Groups[2].Value switch
         {
-            "ms" => TimeSpan.FromMilliseconds(count),
-            "s" => TimeSpan.FromSeconds(count),
-            "m" => TimeSpan.FromMinutes(count),
-            "h" => TimeSpan.FromHours(count),
-            _ => TimeSpan.FromDays(count),
+            "ms" => 1,
+            "s" => 1000,
+            "m" => 60_000,
+            "h" => 3_600_000,
+            _ => 86_400_000,
         };
-        return duration <= MaxSince ? duration : null;
+        // Checked against the limit in the unit given, before converting: a huge count must not overflow.
+        if (count <= 0 || count > (long)MaxSince.TotalMilliseconds / unitMs) return null;
+        return TimeSpan.FromMilliseconds(count * unitMs);
     }
 
     [GeneratedRegex("^([0-9]+)(ms|s|m|h|d)$")]

@@ -111,6 +111,8 @@ public class CrashFormatTests
     [InlineData("90m", 5_400_000)]
     [InlineData("2h", 7_200_000)]
     [InlineData("30d", 2_592_000_000)]
+    [InlineData("720h", 2_592_000_000)]
+    [InlineData("2592000000ms", 2_592_000_000)]
     public void Since_durations(string text, long ms)
     {
         Assert.Equal(TimeSpan.FromMilliseconds(ms), Durations.ParseSince(text));
@@ -125,6 +127,10 @@ public class CrashFormatTests
     [InlineData("-1d")]
     [InlineData("")]
     [InlineData("99999999999999999999d")]
+    [InlineData("100000000d")]
+    [InlineData("1000000000h")]
+    [InlineData("10000000000m")]
+    [InlineData("2592000001ms")]
     public void Bad_since_durations(string text)
     {
         Assert.Null(Durations.ParseSince(text));
