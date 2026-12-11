@@ -103,7 +103,9 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
 
 ## Getting started
 
-1. Download `iOSDevSetup.exe` from the releases page, or [build it](#building-from-source).
+1. Download `iOSDevSetup.exe` from the releases page, or [build it](#building-from-source). It isn't
+   signed: the first time, Windows SmartScreen may say it protected your PC; choose **More info** >
+   **Run anyway**. Each release also has `iOSDevSetup.exe.sha256` to check the download.
 2. Run it and work down the **Environment** checklist until everything is green.
 3. Plug in your device, unlock it, and tap **Trust** if it asks. The device menu in the toolbar
    shows it as connected.
@@ -208,6 +210,12 @@ Output: `out/publish/iOSDevSetup.exe`, a single trimmed, self-contained file (.N
 The first build downloads the [Monaco editor](https://github.com/microsoft/monaco-editor) package
 from npm (checked against its published hash) for the Code view; later builds reuse it.
 Open `IosDevSetup.slnx` in Visual Studio or Rider for development.
+
+On GitHub: **Actions > Build > Run workflow** builds it the same way on a clean Windows machine, after
+running the tests ([`.github/workflows/build.yml`](.github/workflows/build.yml)). Leave the version
+empty to get the exe and its SHA-256 checksum as a download on the run's page (kept 30 days). Give a
+version such as `1.2.0` to stamp the exe with it and publish the release `v1.2.0` at the commit built;
+a version that already has a tag is refused.
 
 Tests (the build output parser and the WSL path mapping, which need no Windows UI):
 
