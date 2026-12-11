@@ -34,6 +34,7 @@
   let pending = null;       // the newest decoded frame, waiting for the next animation frame
   let drawAsked = false;
   let latest = null;        // the last frame drawn, kept for redraws and screenshots
+  let live = false;         // a stream is being read
   let offline = false;      // the server said the device went silent
 
   const held = core.createKeys();
@@ -167,24 +168,30 @@
     return String((error && error.message) || error).slice(0, 200);
   }
 
-  // Returns when the stream ends; throws when it fails.
+  // Returns when the stream ends; throws when it fails. Either way no frame of it is drawn afterwards, so nothing
+  // can say "playing" over the state that follows.
   async function play(settings, panel) {
     config = settings;
     setDisplay(panel);
     offline = false;
-    const response = await request('/stream.bin');
-    if (!response.ok || !response.body) throw new Error('The stream answered ' + response.status);
-    const reader = response.body.getReader();
-    const parser = core.createFrameParser(onMessage);
+    live = true;
+    let reader = null;
     try {
+      const response = await request('/stream.bin');
+      if (!response.ok || !response.body) throw new Error('The stream answered ' + response.status);
+      reader = response.body.getReader();
+      const parser = core.createFrameParser(onMessage);
       for (;;) {
         const { value, done } = await reader.read();
         if (done) return;
         parser.push(value);
       }
     } finally {
-      reader.cancel().catch(() => {});
+      live = false;
+      if (reader) reader.cancel().catch(() => {});
       closeDecoder();
+      if (pending) pending.close();
+      pending = null;
     }
   }
 
@@ -295,7 +302,7 @@
     }
     if (latest) latest.close();
     latest = frame;
-    if (!offline) setState('playing');
+    if (live && !offline) setState('playing');
   }
 
   // Upright, and cut to the panel's own pixels (the decoder pads them).
@@ -338,45 +345,59 @@
 
   // ---- Touch: one finger
 
-  // Where a pointer is on the panel, or null outside the picture. The picture is letterboxed inside the canvas
-  // element (object-fit: contain), so the position is measured across the drawn box, not the element.
-  function panelPoint(event) {
+  // Where a pointer is across the drawn picture: fractions, 0..1 inside it and beyond that outside; null without a
+  // picture. The picture is letterboxed inside the canvas element (object-fit: contain), so this measures across the
+  // drawn box, not the element.
+  function across(event) {
     if (!latest) return null;
     const box = canvas.getBoundingClientRect();
     const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
     const width = canvas.width * scale, height = canvas.height * scale;
     const fx = (event.clientX - box.left - (box.width - width) / 2) / width;
     const fy = (event.clientY - box.top - (box.height - height) / 2) / height;
-    if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) return null;
-    return core.toNative(fx, fy, rotation);
+    return Number.isFinite(fx) && Number.isFinite(fy) ? { fx, fy } : null;
   }
+
+  const inside = (f) => f.fx >= 0 && f.fx <= 1 && f.fy >= 0 && f.fy <= 1;
+
+  // On the panel (native orientation, 0..65535); toNative holds a point outside the picture at its edge.
+  const panelPoint = (f) => core.toNative(f.fx, f.fy, rotation);
 
   function postTouch(type, p) {
     return send('/touch', { type, x: p.x, y: p.y });
   }
 
+  // A touch starts only on the picture; once started, it follows the pointer anywhere (held at the picture's edge).
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || pointer !== null) return;
     canvas.focus({ preventScroll: true });
-    const p = auth && panelPoint(event);
-    if (!p) return;
+    const f = auth && across(event);
+    if (!f || !inside(f)) return;
     event.preventDefault();
     try { canvas.setPointerCapture(event.pointerId); } catch (error) { /* the drag stops at the canvas edge */ }
+    const p = panelPoint(f);
     pointer = event.pointerId;
     point = p;
     inLane('touch', () => postTouch('contact', p));
   });
 
   canvas.addEventListener('pointermove', (event) => {
-    if (event.pointerId !== pointer) return;
-    const p = panelPoint(event);
-    if (!p) return;
-    point = moved = p;
+    if (event.pointerId !== pointer || !follow(event)) return;
     if (!frameAsked) {
       frameAsked = true;
       requestAnimationFrame(() => { frameAsked = false; queueMove(); });
     }
   });
+
+  // Takes the pointer's new position as the next move; false when there is none (or it didn't change on the panel).
+  function follow(event) {
+    const f = across(event);
+    if (!f) return false;
+    const p = panelPoint(f);
+    if (p.x === point.x && p.y === point.y) return false;
+    point = moved = p;
+    return true;
+  }
 
   // At most one move waits to be sent, and it carries the newest position when its turn comes.
   function queueMove() {
@@ -398,7 +419,11 @@
     inLane('touch', () => postTouch('release', p));
   }
 
-  canvas.addEventListener('pointerup', endTouch);
+  // Released where the pointer is let go, which may be outside the picture (held at its edge).
+  canvas.addEventListener('pointerup', (event) => {
+    if (event.pointerId === pointer) follow(event);
+    endTouch(event);
+  });
   canvas.addEventListener('pointercancel', endTouch);
   canvas.addEventListener('lostpointercapture', endTouch);
 
