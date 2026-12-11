@@ -55,4 +55,21 @@ public class ScriptTests
         foreach (var name in new[] { "xtool-x86_64", "xtool-aarch64", "swiftly-x86_64", "swiftly-aarch64" })
             Assert.Matches($@"{name}\) echo [0-9a-f]{{64}};;", script);
     }
+
+    [Fact]
+    public void Screen_command_mounts_then_execs_serve_web()
+    {
+        var script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App", "Scripts", "device-tools.sh"));
+        var start = script.IndexOf("  screen)", StringComparison.Ordinal);
+        Assert.True(start >= 0, "no screen) case");
+        var body = script[start..script.IndexOf(";;", start, StringComparison.Ordinal)];
+        var mount = body.IndexOf("mount_image", StringComparison.Ordinal);
+        var exec = Regex.Match(body, @"(?m)^\s*exec ""\$P"" developer core-device display serve-web .*--bind 127\.0\.0\.1 .*--password ""\$3"" .*--no-audio .*--userspace");
+        Assert.True(mount >= 0, "no mount_image");
+        Assert.True(exec.Success, "no serve-web exec line");
+        Assert.True(mount < exec.Index);
+        Assert.Contains("${4:+--udid \"$4\"}", body[exec.Index..]);
+        var rm = body.IndexOf("rm -f \"$err\"", StringComparison.Ordinal);
+        Assert.True(rm >= 0 && rm < exec.Index, "rm -f $err must precede exec");
+    }
 }

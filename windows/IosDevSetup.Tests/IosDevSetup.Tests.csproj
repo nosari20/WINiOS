@@ -14,6 +14,8 @@
     <Compile Include="..\IosDevSetup\Services\Parsing\**\*.cs" Link="App\Parsing\%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- The built-in editor's services too, except the bridge to the WebView2 control. -->
     <Compile Include="..\IosDevSetup\Services\Editor\**\*.cs" Exclude="..\IosDevSetup\Services\Editor\EditorBridge.cs" Link="App\Editor\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- The device screen's pure helpers, except the server that runs the script. -->
+    <Compile Include="..\IosDevSetup\Services\Screen\**\*.cs" Exclude="..\IosDevSetup\Services\Screen\ScreenServer.cs" Link="App\Screen\%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- Other pure .NET services: the project's files, the settings file, the command line's exit codes,
          what the explorer leaves out. -->
     <Compile Include="..\IosDevSetup\Services\ProjectConfig.cs" Link="App\ProjectConfig.cs" />

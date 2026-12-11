@@ -5,6 +5,7 @@
 #   device-tools.sh crashes <folder> [regex]  copy crash reports from the device into a folder
 #   device-tools.sh screenshot <file.png>     take a screenshot (needs the developer disk image)
 #   device-tools.sh profiles                  installed provisioning profiles: "app ID<TAB>expiry (UTC)" lines
+#   device-tools.sh screen <port> <password> [udid]   serve the device screen on 127.0.0.1 (iOS 27+; needs the developer disk image)
 #
 # pymobiledevice3 reaches the device through the app's usbmux bridge, like launch-app.sh.
 set -o pipefail
@@ -26,7 +27,7 @@ mount_image() {
   return "${PIPESTATUS[0]}"
 }
 
-usage() { echo "usage: $0 apps | profiles | uninstall <bundle ID> | crashes <folder> [regex] | screenshot <file.png>" >&2; exit 2; }
+usage() { echo "usage: $0 apps | profiles | uninstall <bundle ID> | crashes <folder> [regex] | screenshot <file.png> | screen <port> <password> [udid]" >&2; exit 2; }
 [ -x "$P" ] || { echo "pymobiledevice3 isn't installed: update the build tools in Setup."; exit 3; }
 
 case "$1" in
@@ -71,6 +72,12 @@ for p in json.load(sys.stdin):
     mount_image || exit 1
     timeout 60 "$P" developer dvt screenshot --userspace "$2" 2>&1 | tidy
     exit "${PIPESTATUS[0]}"
+    ;;
+  screen)
+    [ -n "$2" ] && [ -n "$3" ] || usage
+    mount_image || exit 1
+    rm -f "$err"   # exec drops the EXIT trap
+    exec "$P" developer core-device display serve-web --bind 127.0.0.1 --http-port "$2" --password "$3" --no-audio --userspace ${4:+--udid "$4"}
     ;;
   *) usage ;;
 esac
