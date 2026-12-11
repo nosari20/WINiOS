@@ -17,12 +17,13 @@
         <StackPanel Spacing="4">
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Screen" />
             <TextBlock
+                x:Name="Description"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="Live view of the device screen over the USB cable, sent by the ScreenCast app on the device. View only."
                 TextWrapping="Wrap" />
         </StackPanel>
 
-        <Grid Grid.Row="1" ColumnSpacing="8">
+        <Grid x:Name="CastControls" Grid.Row="1" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -80,6 +81,7 @@
             Message="Install ScreenCast on the device once, then click Connect and start the broadcast from ScreenCast on the device." />
 
         <Border
+            x:Name="CastView"
             Grid.Row="3"
             Background="{ThemeResource SolidBackgroundFillColorBaseAltBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -95,5 +97,10 @@
                 <Image x:Name="ScreenImage" Margin="8" Stretch="Uniform" />
             </Grid>
         </Border>
+
+        <controls:DeviceScreenView
+            x:Name="Remote"
+            Grid.Row="3"
+            Visibility="Collapsed" />
     </Grid>
 </Page>

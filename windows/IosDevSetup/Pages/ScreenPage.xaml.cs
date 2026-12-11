@@ -1,4 +1,6 @@
+using IosDevSetup.Controls;
 using IosDevSetup.Services;
+using IosDevSetup.Services.Screen;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -36,7 +38,46 @@ public sealed partial class ScreenPage : Page
         InitializeComponent();
         ScreenImage.Source = _source;
         _statsTimer.Tick += (_, _) => UpdateStats();
+
+        Remote.RunCommand = c => { Execute?.Invoke(c); return true; };
+        Remote.HevcUnsupported += UpdateMode;
+        State.StatusChanged += (_, _) => UpdateMode();
+        Loaded += (_, _) => UpdateMode();
+        UpdateMode();
     }
+
+    /// <summary>The app's shortcuts for the live control (the host's <c>Keybindings.ForScreen()</c>).</summary>
+    public IReadOnlyList<(DomChord Chord, string Command)> RemoteKeys { set => Remote.Keys = value; }
+
+    private bool _hostShown;     // the host shows this page (in the main window or the pop-out)
+    private bool _remote;     // the live control replaces the ScreenCast viewer
+
+    /// <summary>The host shows the page (true) or doesn't (false). The live control only runs while shown, and the host
+    /// sets false before moving the page to another window so its WebView2 goes through about:blank.</summary>
+    public void SetShown(bool shown)
+    {
+        _hostShown = shown;
+        Remote.Active = shown && _remote;
+    }
+
+    /// <summary>Picks the live control (iOS 27 or later) or today's ScreenCast page, from the device and the PC.</summary>
+    private void UpdateMode()
+    {
+        _remote = ScreenSupport.RemoteMode(State.Status?.DeviceOs, DeviceScreenView.HevcSupported);
+        if (_remote && _client != null) StopViewing();
+        var cast = _remote ? Visibility.Collapsed : Visibility.Visible;
+        CastControls.Visibility = cast;
+        Hint.Visibility = cast;
+        CastView.Visibility = cast;
+        Remote.Visibility = _remote ? Visibility.Visible : Visibility.Collapsed;
+        Description.Text = _remote
+            ? "Live view and control of the device over the USB cable. Click to tap, drag to swipe, type to type."
+            : CastDescription;
+        Remote.Active = _hostShown && _remote;
+    }
+
+    private const string CastDescription =
+        "Live view of the device screen over the USB cable, sent by the ScreenCast app on the device. View only.";
 
     public bool IsConnected => _client != null;
 

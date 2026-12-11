@@ -234,6 +234,7 @@ public sealed partial class MainWindow : Window
             ScreenServer.Shared.StopNow();
             _screen.StopViewing();
             _screenWindow?.Close();
+            _screen.SetShown(false);
             UsbmuxBridge.Stop();
             Notifier.Unregister();
             CommandServer.Stop();
@@ -314,6 +315,7 @@ public sealed partial class MainWindow : Window
     {
         DevicePane.RunCommand = c => { _ = RunCommandAsync(c); return true; };
         DevicePane.Keys = _keys.ForScreen();
+        _screen.RemoteKeys = _keys.ForScreen();
         ApplyExplorer();
         ApplyDevice();
         ApplyDock();
@@ -554,6 +556,7 @@ public sealed partial class MainWindow : Window
             "code" => _code,
             _ => _project,
         };
+        _screen.SetShown(_screenWindow != null || tag == "screen");
         ApplyExplorer();
         ApplyDevice();
         FitDock();
@@ -1555,6 +1558,7 @@ public sealed partial class MainWindow : Window
     private void PopOutScreen()
     {
         if (_screenWindow != null) { _screenWindow.Activate(); return; }
+        _screen.SetShown(false);    // the WebView2 goes through about:blank before it changes window
         if (ReferenceEquals(PageHost.Content, _screen)) PageHost.Content = null;
         var window = new Window { Title = "Screen - iOS Dev Setup", SystemBackdrop = new MicaBackdrop() };
         window.Content = _screen;
@@ -1565,14 +1569,17 @@ public sealed partial class MainWindow : Window
         if (File.Exists(icon)) window.AppWindow.SetIcon(icon);
         window.Closed += (_, _) =>
         {
+            _screen.SetShown(false);
             window.Content = null;
             _screenWindow = null;
             if (_view == "screen") PageHost.Content = _screen;
+            _screen.SetShown(_view == "screen");
         };
         _screenWindow = window;
         _screen.PoppedOut = true;
         window.Activate();
         if (_view == "screen") PageHost.Content = ScreenElsewhere();
+        _screen.SetShown(true);
     }
 
     // ------------------------------------------------------------------ shortcuts
@@ -1593,6 +1600,7 @@ public sealed partial class MainWindow : Window
         _keys = Keybindings.Create(json);
         _code.Keys = _keys.ForEditor();
         DevicePane.Keys = _keys.ForScreen();
+        _screen.RemoteKeys = _keys.ForScreen();
         _code.OpenExternalShortcut = _keys.ShortcutFor("open-external");
         if (_keys.Problems.Count > 0)
             ShowNotice(InfoBarSeverity.Warning, "Some keyboard shortcuts were skipped", string.Join(" ", _keys.Problems.Take(3)), null);

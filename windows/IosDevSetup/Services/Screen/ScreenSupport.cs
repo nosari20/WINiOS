@@ -21,6 +21,9 @@ public static class ScreenSupport
         return int.TryParse(major, out var n) && n >= 27;
     }
 
+    /// <summary>True when the Screen page shows the live control: iOS 27 or later, and this PC isn't known to lack HEVC.</summary>
+    public static bool RemoteMode(string? deviceOs, bool? hevcSupported) => IosSupports(deviceOs) && hevcSupported != false;
+
     /// <summary>A new 24-character password of letters and digits.</summary>
     public static string NewPassword() => RandomNumberGenerator.GetString(Alphabet, 24);
 

@@ -18,6 +18,16 @@ public class ScreenSupportTests
     public void Ios_27_and_later_are_supported(string? os, bool expected) =>
         Assert.Equal(expected, ScreenSupport.IosSupports(os));
 
+    [Theory]
+    [InlineData("27.0", null, true)]
+    [InlineData("27.0", true, true)]
+    [InlineData("27.0", false, false)]
+    [InlineData("26.4", null, false)]
+    [InlineData("26.4", true, false)]
+    [InlineData(null, null, false)]
+    public void Remote_mode_needs_ios_27_and_no_known_hevc_gap(string? os, bool? hevc, bool expected) =>
+        Assert.Equal(expected, ScreenSupport.RemoteMode(os, hevc));
+
     [Fact]
     public void Passwords_are_random_and_plain()
     {
