@@ -2,6 +2,7 @@ using IosDevSetup.Controls;
 using IosDevSetup.Models;
 using IosDevSetup.Pages;
 using IosDevSetup.Services;
+using IosDevSetup.Services.Screen;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -230,6 +231,7 @@ public sealed partial class MainWindow : Window
             DeviceLog.Stop();
             AppConsole.Stop();
             MonitorPanel.Stop();
+            ScreenServer.Shared.StopNow();
             _screen.StopViewing();
             _screenWindow?.Close();
             UsbmuxBridge.Stop();
@@ -310,9 +312,15 @@ public sealed partial class MainWindow : Window
     // ------------------------------------------------------------------ layout
     private void SetUpLayout()
     {
+        DevicePane.RunCommand = c => { _ = RunCommandAsync(c); return true; };
+        DevicePane.Keys = _keys.ForScreen();
         ApplyExplorer();
+        ApplyDevice();
         ApplyDock();
 
+        DeviceSplitter.Dragged += delta =>
+            DeviceColumn.Width = new GridLength(Math.Clamp(DeviceColumn.ActualWidth - delta, 280, Math.Max(280, Body.ActualWidth / 2)));
+        DeviceSplitter.DragCompleted += () => { Settings.DeviceWidth = DeviceColumn.ActualWidth; Settings.Save(); };
         ExplorerSplitter.Dragged += delta =>
             ExplorerColumn.Width = new GridLength(Math.Clamp(ExplorerColumn.ActualWidth + delta, 160, Math.Max(200, Body.ActualWidth - 360)));
         ExplorerSplitter.DragCompleted += () => { Settings.ExplorerWidth = ExplorerColumn.ActualWidth; Settings.Save(); };
@@ -325,7 +333,7 @@ public sealed partial class MainWindow : Window
         AppTitleBar.SizeChanged += (_, _) => UpdateTitleBarRegions();
         // Small windows: the page keeps room, the explorer folds away, the toolbar gets compact.
         Main.SizeChanged += (_, _) => FitDock();
-        Body.SizeChanged += (_, _) => ApplyExplorer();
+        Body.SizeChanged += (_, _) => { ApplyExplorer(); ApplyDevice(); };
         Toolbar.SizeChanged += (_, _) => FitToolbar();
     }
 
@@ -347,6 +355,28 @@ public sealed partial class MainWindow : Window
         Explorer.Visibility = ExplorerSplitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         ExplorerColumn.Width = show ? new GridLength(Math.Clamp(Settings.ExplorerWidth, 160, Math.Max(160, Body.ActualWidth / 3))) : new GridLength(0);
         ExplorerMenuItem.IsChecked = wanted;
+    }
+
+    /// <summary>The device screen sits to the right of the code, on the Code view only.</summary>
+    private void ApplyDevice()
+    {
+        var wanted = Settings.DeviceVisible;
+        var show = wanted && _view == "code";
+        DeviceBorder.Visibility = DeviceSplitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        DeviceColumn.Width = show ? new GridLength(Math.Clamp(Settings.DeviceWidth, 280, Math.Max(280, Body.ActualWidth / 2))) : new GridLength(0);
+        DevicePane.Active = show;
+        DeviceMenuItem.IsChecked = wanted;
+        DeviceToggle.IsChecked = wanted;
+    }
+
+    private void DeviceToggle_Click(object sender, RoutedEventArgs e) => ToggleDevice();
+
+    private void ToggleDevice()
+    {
+        Settings.DeviceVisible = !Settings.DeviceVisible;
+        Settings.Save();
+        if (Settings.DeviceVisible && _view != "code") Navigate("code");
+        ApplyDevice();
     }
 
     private void ApplyDock()
@@ -373,6 +403,7 @@ public sealed partial class MainWindow : Window
     private void FitToolbar()
     {
         var width = Toolbar.ActualWidth;
+        DeviceToggle.Visibility = width < 900 ? Visibility.Collapsed : Visibility.Visible;
         ProjectText.Visibility = width < 980 ? Visibility.Collapsed : Visibility.Visible;
         ProjectText.MaxWidth = width < 1200 ? 130 : 220;
         ConfigBox.Width = width < 1100 ? 96 : 112;
@@ -524,6 +555,7 @@ public sealed partial class MainWindow : Window
             _ => _project,
         };
         ApplyExplorer();
+        ApplyDevice();
         FitDock();
         ShowCursor();
         if (tag == "device" && !_appsListed && State.Status is { DeviceReady: true, LauncherInstalled: true })
@@ -1185,6 +1217,7 @@ public sealed partial class MainWindow : Window
                 break;
 
             case "toggle-explorer": ToggleExplorer(); break;
+            case "toggle-device": ToggleDevice(); break;
             case "toggle-panel": ToggleDock(); break;
             case "show-output": ShowDock("output"); break;
             case "show-issues": ShowDock("issues"); break;
@@ -1559,6 +1592,7 @@ public sealed partial class MainWindow : Window
         catch { }
         _keys = Keybindings.Create(json);
         _code.Keys = _keys.ForEditor();
+        DevicePane.Keys = _keys.ForScreen();
         _code.OpenExternalShortcut = _keys.ShortcutFor("open-external");
         if (_keys.Problems.Count > 0)
             ShowNotice(InfoBarSeverity.Warning, "Some keyboard shortcuts were skipped", string.Join(" ", _keys.Problems.Take(3)), null);

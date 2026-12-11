@@ -33,4 +33,14 @@ public class MenuTests
         Assert.NotNull(code);
         Assert.Equal("Code", (string?)code.Attribute("Text"));
     }
+
+    [Fact]
+    public void View_menu_toggles_the_device()
+    {
+        var item = Menu("View").Elements().SingleOrDefault(e => (string?)e.Attribute("Tag") == "toggle-device");
+
+        Assert.NotNull(item);
+        Assert.Equal("ToggleMenuFlyoutItem", item.Name.LocalName);
+        Assert.Equal("Device", (string?)item.Attribute("Text"));
+    }
 }

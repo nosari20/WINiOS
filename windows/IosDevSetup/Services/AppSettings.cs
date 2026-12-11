@@ -70,6 +70,8 @@ public sealed class AppSettings
     public bool WindowMaximized { get; set; }
     public bool ExplorerVisible { get; set; } = true;
     public double ExplorerWidth { get; set; } = 260;
+    public bool DeviceVisible { get; set; }
+    public double DeviceWidth { get; set; } = 480;
     public bool DockVisible { get; set; } = true;
     public double DockHeight { get; set; } = 250;
 

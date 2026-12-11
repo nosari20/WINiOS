@@ -13,6 +13,20 @@ public sealed class AppSettingsTests : IDisposable
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
     [Fact]
+    public void Device_pane_is_closed_and_480_wide_by_default()
+    {
+        var fresh = new AppSettings();
+        Assert.False(fresh.DeviceVisible);
+        Assert.Equal(480, fresh.DeviceWidth);
+
+        new AppSettings { DeviceVisible = true, DeviceWidth = 333 }.Save(SettingsFile);
+        var loaded = AppSettings.Load(SettingsFile, out _);
+
+        Assert.True(loaded.DeviceVisible);
+        Assert.Equal(333, loaded.DeviceWidth);
+    }
+
+    [Fact]
     public void Saved_settings_are_read_back()
     {
         new AppSettings { Distro = "Debian" }.Save(SettingsFile);
