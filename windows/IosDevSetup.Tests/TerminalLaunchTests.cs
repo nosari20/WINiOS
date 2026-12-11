@@ -96,4 +96,16 @@ public class TerminalLaunchTests
         Assert.Equal(@"-d Ubuntu --cd ""C:\a;b""", direct.Arguments);
         Assert.Equal(@"C:\a;b", wt.WorkingDirectory);
     }
+
+    [Fact]
+    public void Bash_on_a_wsl_share_project_starts_at_its_linux_path()
+    {
+        var folder = @"\\wsl.localhost\Ubuntu\root\proj";
+        var wt = TerminalLaunch.Build(TerminalKind.Bash, folder, "Ubuntu", true, true);
+        var direct = TerminalLaunch.Build(TerminalKind.Bash, folder, "Ubuntu", false, true);
+
+        Assert.Equal(@"-d ""\\wsl.localhost\Ubuntu\root\proj"" wsl.exe -d Ubuntu --cd ""/root/proj""", wt.Arguments);
+        Assert.Equal(@"-d Ubuntu --cd ""/root/proj""", direct.Arguments);
+        Assert.Equal(folder, wt.WorkingDirectory);
+    }
 }

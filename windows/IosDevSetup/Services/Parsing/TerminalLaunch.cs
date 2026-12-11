@@ -23,7 +23,9 @@ public static class TerminalLaunch
         {
             exe = "wsl.exe";
             var name = distro.Contains(' ') ? $"\"{distro}\"" : distro;
-            args = $"-d {name} --cd \"{quoted}\"";
+            // wsl.exe refuses \\wsl.localhost\... for --cd: a project on the distro's share goes by its Linux path.
+            var cd = PathMap.IsOnWslShare(dir) ? PathMap.ToLinux(dir, distro) ?? quoted : quoted;
+            args = $"-d {name} --cd \"{cd}\"";
         }
 
         if (!windowsTerminal) return (exe, args, dir);
