@@ -63,6 +63,9 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
   takes screenshots and copies crash reports.
 - **Screen**: live view of the device screen over the USB cable, sent by the companion app
   [ScreenCast](ios/ScreenCast) (installed from the same view).
+- **Device screen** (iOS 27 or later): the Device pane (Ctrl+Shift+D) and the Screen page show the live
+  device and send your mouse and keyboard to it; older systems keep ScreenCast.
+- **Terminals**: Terminal menu to open PowerShell or bash (WSL) in the project folder.
 - **Apple ID sign-in** built in, including the two-factor code and team choice. A free Apple ID
   works; the status bar counts down the 7 days before the app needs a new Run.
 - **Environment**: a checklist of the one-time prerequisites (WSL, Swift and xtool, Apple Mobile
@@ -156,7 +159,7 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
 - Tests run on Linux in WSL: only code that doesn't need UIKit or SwiftUI can be tested.
 - One device at a time.
 - No SwiftUI previews or Interface Builder (they need macOS).
-- **Screen** is view only (no touch or keyboard from the PC) and needs the broadcast started on the
+- **Screen** with ScreenCast (devices before iOS 27) is view only (no touch or keyboard from the PC) and needs the broadcast started on the
   device; iOS shows a red indicator while it runs. It can't show DRM-protected video.
 - What xtool supports is what you can build: Swift packages (SwiftUI or UIKit), no Xcode projects.
 - The Code view is for quick fixes: no code completion, go to definition or refactoring (that needs

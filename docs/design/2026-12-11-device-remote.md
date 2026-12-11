@@ -1,6 +1,6 @@
 # Device remote: see and use the device screen from the app
 
-Status: proposed, 2026-12-11. Needs iOS 27 or later on the device; older systems keep ScreenCast.
+Status: built, 2026-12-11. Needs iOS 27 or later on the device; older systems keep ScreenCast.
 
 ## Why
 

@@ -298,6 +298,39 @@ Why a broadcast: iOS gives other apps' screens only to ReplayKit broadcast exten
 QuickTime uses a hidden USB configuration of the device instead, which Apple's Windows driver
 doesn't expose.
 
+## Device screen
+
+On iOS 27 or later the Code view has a **Device** pane (Ctrl+Shift+D, View > Device, or the toolbar
+button) and the **Screen** page shows the live device screen, which you can touch and type into.
+The Screen page's "Open in its own window" button moves the view to a window of its own. On older
+systems, or when the PC can't decode HEVC in hardware, the Screen page keeps showing ScreenCast.
+
+How it works: `device-tools.sh screen` mounts the developer disk image (as for opening an app) and then
+`exec`s pymobiledevice3's `developer core-device display serve-web` in WSL as root, bound to
+`127.0.0.1` on a random port with a random password that is new for each run. The app's own page
+(`Screen/screen.html` and its scripts, embedded in the exe) is served by WebView2 at the server's
+origin, so it can call the server directly. It decodes the HEVC stream with WebCodecs (in hardware)
+and sends touches, keys and button presses back over the same connection. The password reaches the
+page only in a web message from the app, never in a URL or the Output channel.
+
+One server is shared by every view (the pane and the window). It stops 15 s after the last view hides
+it, restarts when the device changes, and stops when the app exits; cancelling the run ends
+pymobiledevice3 because of the `exec`. `Services/Screen/ScreenServer.cs` waits for `GET /codec` to
+answer before the page connects.
+
+Requirements: iOS 27 or later, and a PC whose GPU decodes HEVC in hardware.
+
+Keyboard: keys go by physical key, so the device's hardware keyboard layout must match the PC's (for
+example AZERTY on both). Ctrl acts as Command and Alt as Option (AltGr as Option alone). The app's own
+shortcuts (F5, Ctrl+B, ...) still run app commands instead of reaching the device.
+
+## Terminals
+
+The Terminal menu has **Open PowerShell here** and **Open bash (WSL) here**. Each opens Windows
+Terminal (or a console window when it isn't installed) in the project folder; bash runs as the
+distro's default user. Executables are started only from their fixed system locations, never from the
+project folder.
+
 ## Status checks
 
 Every 20 seconds the app collects, in parallel:
