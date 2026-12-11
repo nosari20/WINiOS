@@ -83,6 +83,15 @@ public class TerminalProtocolTests
     [InlineData("{\"t\":\"size\",\"id\":\"t1\",\"cols\":\"80\",\"rows\":24}")]
     [InlineData("{\"t\":\"pasteRequest\"}")]
     public void Parse_rejects_anything_else(string json) => Assert.Null(TerminalProtocol.Parse(json));
+
+    [Fact]
+    public void A_message_posted_as_a_string_is_not_read()
+    {
+        // The bridge reads WebMessageAsJson: postMessage(JSON.stringify(m)) arrives as a JSON string literal, not an
+        // object, so the page must post plain objects (as the editor page does).
+        Assert.Null(TerminalProtocol.Parse(JsonSerializer.Serialize("{\"t\":\"ready\"}")));
+        Assert.Null(TerminalProtocol.Parse(JsonSerializer.Serialize("{\"t\":\"in\",\"id\":\"t1\",\"data\":\"x\"}")));
+    }
 }
 
 public class TerminalProtocolSurrogateTests

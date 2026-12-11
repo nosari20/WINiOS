@@ -2,7 +2,10 @@
 // The terminal page: one xterm.js instance per shell tab, only the shown one visible. Talks to the app through
 // the WebView2 bridge (see TerminalProtocol.cs for the messages).
 (function () {
-  const post = (message) => window.chrome.webview.postMessage(JSON.stringify(message));
+  // Plain objects, like the editor page: the host reads WebMessageAsJson, where a JSON.stringify'd message would
+  // arrive as a JSON string and be ignored.
+  const webview = window.chrome && window.chrome.webview;
+  const post = (message) => { if (webview) webview.postMessage(message); };
 
   const THEMES = {
     dark: {
