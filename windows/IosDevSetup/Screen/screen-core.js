@@ -119,7 +119,29 @@
     };
   }
 
-  const api = { createFrameParser, decoderConfig, contentRect, uprightSize, toNative, createKeys, postInit };
+  // One epoch per lane (key, touch): a letGo that releases a lane invalidates what was queued on that lane
+  // before it, and only that lane. A touch release queued behind an in-flight move is owed until it is sent.
+  function createLanes() {
+    const epochs = { key: 0, touch: 0 };
+    let owed = null;
+    return {
+      epoch(lane) { return epochs[lane]; },
+      alive(lane, epoch) { return epochs[lane] === epoch; },
+      owe(point) { owed = point; },
+      settle() { owed = null; },
+      // Returns what to send at once: usages (key release, or null) and touch (the point to release, or null).
+      letGo(usages, touching, point) {
+        let touch = null;
+        if (usages) epochs.key++;
+        if (touching) touch = point;
+        else if (owed) touch = owed;
+        if (touch) { epochs.touch++; owed = null; }
+        return { usages: usages || null, touch };
+      },
+    };
+  }
+
+  const api = { createLanes, createFrameParser, decoderConfig, contentRect, uprightSize, toNative, createKeys, postInit };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.ScreenCore = api;
 })();

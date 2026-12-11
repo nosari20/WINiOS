@@ -123,3 +123,44 @@ test('a release is posted with keepalive, a normal post is not', () => {
   assert.equal(release.body, '{"usages":[]}');
   assert.equal(core.postInit({ a: 1 }, false).keepalive, false);
 });
+
+test('a queued touch release survives a key letGo', () => {
+  const r = core.createLanes();
+  const p = { x: 5, y: 6 };
+  r.owe(p);
+  const epoch = r.epoch('touch');
+  const plan = r.letGo([], false, null);
+  // The queued task dies with its epoch only because the plan carries the release: it is never lost.
+  assert.equal(r.alive('touch', epoch) || plan.touch !== null, true);
+  assert.deepEqual(plan.touch, p);
+});
+
+test('letGo with an owed touch release sends it at once', () => {
+  const r = core.createLanes();
+  const p = { x: 5, y: 6 };
+  r.owe(p);
+  const epoch = r.epoch('touch');
+  const plan = r.letGo(null, false, null);
+  assert.deepEqual(plan.touch, p);
+  assert.equal(r.alive('touch', epoch), false);
+  assert.equal(r.letGo(null, false, null).touch, null);
+});
+
+test('a key letGo leaves the touch lane alone', () => {
+  const r = core.createLanes();
+  const keyEpoch = r.epoch('key');
+  const touchEpoch = r.epoch('touch');
+  const plan = r.letGo([], false, null);
+  assert.deepEqual(plan.usages, []);
+  assert.equal(r.alive('key', keyEpoch), false);
+  assert.equal(r.alive('touch', touchEpoch), true);
+});
+
+test('a held touch is released at its point, and a settled release is no longer owed', () => {
+  const r = core.createLanes();
+  const p = { x: 1, y: 2 };
+  assert.deepEqual(r.letGo(null, true, p).touch, p);
+  r.owe(p);
+  r.settle();
+  assert.equal(r.letGo(null, false, null).touch, null);
+});

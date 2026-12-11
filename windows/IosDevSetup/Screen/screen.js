@@ -38,7 +38,7 @@
   let offline = false;      // the server said the device went silent
 
   const held = core.createKeys();
-  let letGoCount = 0;
+  const laneState = core.createLanes();
   const lanes = { touch: Promise.resolve(), key: Promise.resolve() };
   let pointer = null;       // the one pointer touching the device
   let point = null;         // its newest position on the panel (0..65535, native orientation)
@@ -100,8 +100,8 @@
   // Touches and keys reach the server in the order they happened: each kind waits for its previous request.
   // A task queued before a letGo is dropped when its turn comes (the device already let go).
   function inLane(name, task) {
-    const epoch = letGoCount;
-    lanes[name] = lanes[name].then(() => (epoch === letGoCount ? task() : undefined)).catch(() => {});
+    const epoch = laneState.epoch(name);
+    lanes[name] = lanes[name].then(() => (laneState.alive(name, epoch) ? task() : undefined)).catch(() => {});
   }
 
   function askKeyFrame() {
@@ -414,7 +414,8 @@
     pointer = null;
     queueMove();
     const p = point;
-    inLane('touch', () => postTouch('release', p));
+    laneState.owe(p);
+    inLane('touch', () => { laneState.settle(); return postTouch('release', p); });
   }
 
   // Released where the pointer is let go, which may be outside the picture (held at its edge).
@@ -462,17 +463,15 @@
   // Focus gone, or the page hidden or left: the device lets go of every key and the finger.
   // The releases go out at once, with keepalive, never behind the lanes (a queued request may never start).
   function letGo() {
-    const usages = held.clear();
     const touching = pointer !== null;
-    if (!usages && !touching) return;
-    letGoCount++;
-    if (usages && auth) send('/key', { usages }, true).catch(() => {});
+    const plan = laneState.letGo(held.clear(), touching, point);
+    if (plan.usages && auth) send('/key', { usages: plan.usages }, true).catch(() => {});
     if (touching) {
       pointer = null;
       moved = null;
       moveQueued = false;
-      if (auth) postTouchNow('release', point);
     }
+    if (plan.touch && auth) postTouchNow('release', plan.touch);
   }
 
   function postTouchNow(type, p) {
