@@ -53,6 +53,8 @@ public static class CommandSpecs
         new("stop", 0, 0, None, OneAtATime: false),
         new("ipa", 0, 0, None, OneAtATime: true) { OpensProject = true },
         new("clean", 0, 0, None, OneAtATime: true) { OpensProject = true },
+        // Never busy, never switches the project: it works while a build runs.
+        new("screenshot", 0, 0, new Dictionary<string, OptionKind> { [ScreenGeometry.OutOption] = OptionKind.Value }, OneAtATime: false),
         // They make the project, then open it themselves.
         new("new", 1, 1, new Dictionary<string, OptionKind>
         {

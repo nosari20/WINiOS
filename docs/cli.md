@@ -46,6 +46,7 @@ the window's toolbar (Debug or Release).
 | `stop` | Stops what is running: a build, a run, tests. Never refused as busy. With nothing running, closes the app `run` opened | | once stopped or closed |
 | `ipa` | Builds and writes a signed `.ipa` to the project's `xtool` folder | an Apple ID | when it's written |
 | `clean` | Deletes the project's `.build` and `xtool` folders, without asking | | when they're gone |
+| `screenshot` | Saves the device's screen as a PNG and prints its path and pixel size; works while a build runs and never switches the window's project (see [Screenshot](#screenshot)) | the device | when it's saved |
 | `new` | `new <Name> --bundle-id <id>`: makes a project in a new folder `<Name>`, then opens it in the window (see [Making a project](#making-a-project-new-and-init)) | xtool | when it's made |
 | `init` | `init --bundle-id <id>`: makes the current folder (or `--project`), empty or a fresh clone, a project in place, then opens it | xtool | when it's made |
 
@@ -103,6 +104,28 @@ $ cd /c/src/notes && iOSDevSetup.exe init --bundle-id com.yourname.notes
 init works on an empty folder or a fresh clone; this one also has Sources, notes.txt.
 ```
 
+### Screenshot
+
+```
+iOSDevSetup.exe screenshot [--out <file.png>]
+```
+
+Saves a PNG of the device screen, upright, in its current orientation. Without `--out` the file is
+`<project>\xtool\screenshots\<yyyyMMdd-HHmmss>.png`, where the project is `--project` (or the current
+folder) when that is an xtool project, else the project open in the window, else the data
+folder's `screenshots` folder. It only reads the project: the window keeps its own. `--out` is a
+path to a `.png` file in an existing folder (a relative one counts from the current folder); anything
+else is exit code 2. The last line is the result, the path per `--paths`:
+
+```
+$ iOSDevSetup.exe screenshot --project 'C:\src\MyApp'
+> Screenshot
+Screenshot: C:\src\MyApp\xtool\screenshots\20261211-213105.png (1640 × 2360 px, portrait)
+```
+
+Without a device that is ready (plugged in, trusted, tools installed) it prints why and returns 5;
+when the tool fails, 1 with its text. The size is remembered per device, for the touch commands.
+
 ## Options
 
 | Option | Meaning |
@@ -110,6 +133,7 @@ init works on an empty folder or a fresh clone; this one also has Sources, notes
 | `--project <folder>` | The project. Default: the current folder. Quote a path with spaces. |
 | `--paths windows\|wsl` | `wsl` prints file paths as `/mnt/c/...`, for a tool running in WSL. Default: `windows`. Any other value is an error (exit code 2). |
 | `--no-wait` | Return once the command has started: exit code 0 whatever its result (2 and 4 still apply). The first lines may be printed. |
+| `--out <file.png>` | `screenshot`: where to save: a `.png` path in an existing folder. Default: the project's `xtool\screenshots` folder. |
 | `--bundle-id <id>` | `new`, `init`: the app's bundle ID, `com.<you>.<name>`. Required; `com.example.*` is refused. |
 | `--in <folder>` | `new`: the folder the project's folder is made in. Default: the current folder. |
 | `--name <Name>` | `init`: the project's name. Default: the folder's name, made valid (letters, digits, `_`, starting with a letter). |

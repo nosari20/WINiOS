@@ -53,7 +53,8 @@ public static class CommandChannel
 
         The command runs in the iOS Dev Setup window (started if needed), as its toolbar would, on the
         project in the current folder, with the scheme chosen there (Debug or Release). Its output is
-        printed as it comes; the last line is the result. One command at a time, here or in the window.
+        printed as it comes; the last line is the result. build, run, test, ipa, clean, new, init: one at a
+        time, here or in the window; stop and screenshot any time.
 
         Commands (each returns when it has finished)
           build   Build the app. Errors: path/File.swift:12:5: error: message (warnings alike).
@@ -62,6 +63,8 @@ public static class CommandChannel
           stop    Stop what is running (never busy); with nothing running, close the app run opened.
           ipa     Build and write a signed .ipa to the project's xtool folder. Needs an Apple ID.
           clean   Delete the project's .build and xtool folders (no question asked).
+          screenshot  Save the device screen as a PNG (--out, else <project>\xtool\screenshots);
+                  last line: Screenshot: <path> (<w> × <h> px, portrait|landscape). Needs the device.
           new     new <Name> --bundle-id <id>: make a project in <Name> (in --in or the current folder).
           init    init --bundle-id <id>: make the current folder (empty or a fresh clone) a project;
                   README, LICENSE and .gitignore stay. Other files there: exit 2, naming them.
@@ -73,6 +76,7 @@ public static class CommandChannel
                               In bash, quote Windows paths in single quotes: 'C:\src\My App'.
           --paths wsl         Print paths as /mnt/c/... (for a tool in WSL); default: windows.
           --no-wait           Return once the command has started: exit code 0 whatever its result.
+          --out <file.png>    screenshot: a full or relative path to a .png (its folder must exist).
           --bundle-id <id>    new, init: the app's ID, com.<you>.<name>. Required: ask the user for
                               their prefix (com.example is refused).
           --in <folder>       new: the folder to make <Name> in; default: the current folder.

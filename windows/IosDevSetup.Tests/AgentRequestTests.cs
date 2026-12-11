@@ -176,7 +176,19 @@ public class AgentRequestTests
 
     [Fact]
     public void The_commands_are_the_specs_in_order() =>
-        Assert.Equal(["build", "run", "test", "stop", "ipa", "clean", "new", "init"], CommandChannel.Commands);
+        Assert.Equal(["build", "run", "test", "stop", "ipa", "clean", "screenshot", "new", "init"], CommandChannel.Commands);
+
+    [Fact]
+    public void Screenshot_is_never_busy_and_never_opens_a_project()
+    {
+        Assert.False(CommandSpecs.All["screenshot"].OneAtATime);
+        Assert.False(CommandSpecs.All["screenshot"].OpensProject);
+        Assert.Null(CommandSpecs.BusyWith(CommandSpecs.All["screenshot"], "Build", creating: true));
+        var (request, error) = AgentRequest.Parse("screenshot", ["--out", "shot.png"]);
+        Assert.Null(error);
+        Assert.Equal("shot.png", request!.Value("--out"));
+        Assert.NotNull(AgentRequest.Parse("screenshot", ["extra"]).Error);
+    }
 
     [Fact]
     public void Stop_is_never_busy_and_never_opens_a_project()

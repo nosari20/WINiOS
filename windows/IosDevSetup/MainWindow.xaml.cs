@@ -1184,10 +1184,63 @@ public sealed partial class MainWindow : Window
                 return await RunBuildServiceCommandAsync(request.Command, report);
             case "new" or "init":
                 return await CreateFromCommandLineAsync(request, report);
+            case "screenshot":
+                return await ScreenshotFromCommandLineAsync(request, report);
             default:
                 report($"Unknown command: {request.Command}.");
                 return 2;
         }
+    }
+
+    /// <summary>
+    /// screenshot from the command line: saves the device's screen as a PNG (--out, else in the project's
+    /// xtool\screenshots, else in the data folder's screenshots) and prints its path and size. It reads the
+    /// project (the folder given if it is one, else the open one) and never opens or switches it.
+    /// </summary>
+    private async Task<int> ScreenshotFromCommandLineAsync(AgentRequest request, Action<string> report)
+    {
+        var requested = request.Value(ScreenGeometry.OutOption);
+        if (requested != null && ScreenGeometry.OutError(requested) is { } bad) { report(bad); return 2; }
+
+        if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
+        if (DeviceHint.ToolsProblem(State.Status) is { } notReady) { report(notReady); return 5; }
+
+        string file;
+        if (requested != null) file = requested;
+        else
+        {
+            var project = new[] { request.Project, Ws.IsOpen ? Ws.Path : null }
+                .FirstOrDefault(folder => folder != null && File.Exists(Path.Combine(folder, "xtool.yml")));
+            file = project != null
+                ? ScreenGeometry.DefaultShotPath(Path.GetFullPath(project), DateTime.Now)
+                : Path.Combine(AppSettings.DataDir, "screenshots", ScreenGeometry.ShotFileName(DateTime.Now));
+            try { Directory.CreateDirectory(Path.GetDirectoryName(file)!); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { report($"Can't make the folder for {file}: {ex.Message}"); return 1; }
+        }
+        if (Wsl.TryToWslPath(file) == null) { report(Unreachable(Path.GetDirectoryName(file)!) ?? $"WSL can't reach {file}."); return 2; }
+
+        try { File.Delete(file); }   // an old picture must not pass for the new one
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { report($"Can't replace {file}: {ex.Message}"); return 1; }
+        var saved = await Actions.ScreenshotAsync(file, report);
+        (int Width, int Height)? size = null;
+        if (saved && File.Exists(file))
+        {
+            var header = new byte[24];
+            try
+            {
+                using var stream = File.OpenRead(file);
+                size = ScreenGeometry.PngSize(header.AsSpan(0, stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false)));
+            }
+            catch (IOException) { }
+        }
+        if (size is not { } shape)
+        {
+            report(saved ? "The screenshot isn't a PNG picture." : "The screenshot failed.");
+            return 1;
+        }
+        if (State.Status?.DeviceUdid is { } udid) ScreenshotMemory.Remember(udid, shape.Width, shape.Height);
+        report(ScreenGeometry.ResultLine(request.WslPaths ? Wsl.TryToWslPath(file) ?? file : file, shape.Width, shape.Height));
+        return 0;
     }
 
     /// <summary>A toolbar command from the command line: its output as it comes, then its result line.</summary>

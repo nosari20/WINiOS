@@ -38,6 +38,15 @@ public static partial class CommandLine
         if (request == null) { Console.Error.WriteLine(error); Usage(); return 2; }
         // new and init: bad values are known before the window starts.
         if (request.Command is "new" or "init" && ProjectInit.RequestError(request) is { } bad) { Console.Error.WriteLine(bad); return 2; }
+        // The window has another current folder: a relative --out is resolved here, then checked.
+        if (request.Command == "screenshot" && request.Value(ScreenGeometry.OutOption) is { } outFile)
+        {
+            string full;
+            try { full = FullWindowsPath(outFile); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { Console.Error.WriteLine($"{ScreenGeometry.OutOption} isn't a file name: {outFile}"); return 2; }
+            if (ScreenGeometry.OutError(full) is { } badOut) { Console.Error.WriteLine(badOut); return 2; }
+            request = request with { Options = new Dictionary<string, IReadOnlyList<string>>(request.Options) { [ScreenGeometry.OutOption] = [full] } };
+        }
         request = request with { Project = FullWindowsPath(request.Project ?? Environment.CurrentDirectory) };
         // The window has another current folder: new's parent folder goes as a full path too.
         if (request.Command == "new")
