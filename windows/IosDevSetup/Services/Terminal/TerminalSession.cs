@@ -14,7 +14,8 @@ namespace IosDevSetup.Services.Terminal;
 public sealed partial class TerminalSession : IDisposable
 {
     IntPtr _hpc;
-    IntPtr _process;
+    SafeProcessHandle? _ph;
+    bool _waiterRef;
     FileStream? _in, _out;
     readonly ProcessJob _own = new();
     readonly Thread _reader, _waiter;
@@ -23,13 +24,34 @@ public sealed partial class TerminalSession : IDisposable
     bool _disposed;
     int _exitCode;
     volatile bool _exited;
+    Action<int>? _handlers;
 
     public TerminalOutput Output { get; } = new();
 
-    /// <summary>Raised on a background thread with the process exit code.</summary>
-    public event Action<int>? Exited;
+    /// <summary>
+    /// Raised on a background thread with the process exit code, once the output is all in <see cref="Output"/>.
+    /// A handler added after that is called at once with the stored code, so the exit can't be missed.
+    /// </summary>
+    public event Action<int>? Exited
+    {
+        add
+        {
+            if (value == null) return;
+            int code;
+            lock (_lock)
+            {
+                if (!_exited) { _handlers += value; return; }
+                code = _exitCode;
+            }
+            value(code);
+        }
+        remove { lock (_lock) _handlers -= value; }
+    }
 
+    /// <summary>True once the process has ended and its output has been read; <see cref="Exited"/> is raised from then on.</summary>
     public bool HasExited => _exited;
+
+    public int? ExitCode { get { lock (_lock) return _exited ? _exitCode : null; } }
 
     TerminalSession() { _reader = new Thread(ReadLoop) { IsBackground = true, Name = "terminal-read" }; _waiter = new Thread(WaitLoop) { IsBackground = true, Name = "terminal-wait" }; }
 
@@ -69,12 +91,11 @@ public sealed partial class TerminalSession : IDisposable
                     IntPtr.Zero, string.IsNullOrEmpty(workingDirectory) ? null : workingDirectory, ref si, out var pi))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
 
-            _process = pi.hProcess;
+            _ph = new SafeProcessHandle(pi.hProcess, true);
             try
             {
-                using var h = new SafeProcessHandle(pi.hProcess, false);
-                job.Add(h);
-                _own.Add(h); // nested under the app job: a second job on a process needs the first as its parent
+                job.Add(_ph);
+                _own.Add(_ph); // nested under the app job: a second job on a process needs the first as its parent
                 ResumeThread(pi.hThread);
             }
             catch
@@ -89,6 +110,8 @@ public sealed partial class TerminalSession : IDisposable
             outWrite.Dispose(); outWrite = null;
             _in = new FileStream(inWrite, FileAccess.Write, 1, false); inWrite = null;
             _out = new FileStream(outRead, FileAccess.Read, 1, false); outRead = null;
+            // The waiter holds its own reference, so Dispose can always release ours without closing the handle under it.
+            _ph.DangerousAddRef(ref _waiterRef);
             _reader.Start();
             _waiter.Start();
         }
@@ -119,15 +142,28 @@ public sealed partial class TerminalSession : IDisposable
 
     void WaitLoop()
     {
-        WaitForSingleObject(_process, INFINITE);
-        GetExitCodeProcess(_process, out var code);
-        _exitCode = (int)code;
-        _exited = true;
-        // ConPTY keeps the last output back until the console is closed, so close it now and let the reader
-        // reach end-of-file; only then is "exited" true to the listener, with all output already in Output.
-        CloseConsole();
-        _reader.Join();
-        try { Exited?.Invoke(_exitCode); } catch { }
+        try
+        {
+            var h = _ph!.DangerousGetHandle();
+            WaitForSingleObject(h, INFINITE);
+            GetExitCodeProcess(h, out var code);
+            // ConPTY keeps the last output back until the console is closed, so close it now and let the reader
+            // reach end-of-file; only then is the exit reported, with all output already in Output.
+            CloseConsole();
+            _reader.Join();
+            Action<int>? handlers;
+            lock (_lock)
+            {
+                _exitCode = (int)code;
+                _exited = true;
+                handlers = _handlers;
+                _handlers = null;
+            }
+            if (handlers != null)
+                foreach (Action<int> d in handlers.GetInvocationList())
+                    try { d((int)code); } catch { }
+        }
+        finally { _ph!.DangerousRelease(); }
     }
 
     void CloseConsole()
@@ -167,9 +203,9 @@ public sealed partial class TerminalSession : IDisposable
         }
         // Closing the console can block until its output is read, so the reader keeps draining (see ReadLoop).
         CloseConsole();
-        if (_process != IntPtr.Zero)
+        if (_ph != null)
         {
-            WaitForSingleObject(_process, 2000);
+            WaitForSingleObject(_ph.DangerousGetHandle(), 2000);
             _own.Terminate(); // ends the shell if it ignored the closing console, and anything it left behind
         }
         if (_reader.IsAlive && Thread.CurrentThread != _reader) _reader.Join(2000);
@@ -177,6 +213,6 @@ public sealed partial class TerminalSession : IDisposable
         _own.Dispose();
         lock (_lock) { _in?.Dispose(); _in = null; }
         if (!_reader.IsAlive) _out?.Dispose();
-        if (_process != IntPtr.Zero && !_waiter.IsAlive) { CloseHandle(_process); _process = IntPtr.Zero; }
+        _ph?.Dispose(); // the real close waits for the waiter's reference, if it still holds one
     }
 }

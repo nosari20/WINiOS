@@ -78,6 +78,59 @@ public class TerminalSessionTests : IDisposable
     }
 
     [Fact]
+    public void Late_subscriber_still_gets_the_exit_code()
+    {
+        using var s = TerminalSession.Start(Cmd, "/c exit 3", _dir, 80, 24, _job);
+        Assert.True(Until(() => s.HasExited, 10000), "did not exit");
+        Assert.Equal(3, s.ExitCode);
+        int? got = null;
+        s.Exited += c => got = c;
+        Assert.Equal(3, got);
+    }
+
+    [Fact]
+    public void Dispose_inside_Exited_does_not_hang()
+    {
+        var done = new ManualResetEventSlim();
+        var s = TerminalSession.Start(Cmd, "/c exit 0", _dir, 80, 24, _job);
+        try
+        {
+            s.Exited += _ => { s.Dispose(); done.Set(); };
+            Assert.True(done.Wait(10000), "Dispose inside the handler hung");
+        }
+        finally { s.Dispose(); }
+        Assert.True(s.HasExited);
+    }
+
+    [Fact]
+    public void Disposing_the_job_ends_its_processes()
+    {
+        var s = TerminalSession.Start(Cmd, "/k", _dir, 80, 24, _job);
+        try
+        {
+            Assert.True(Until(() => _job.ProcessIds().Count >= 1, 10000), "no process");
+            _job.Dispose();
+            Assert.True(Until(() => s.HasExited, 3000), "kill-on-close did not end the shell");
+        }
+        finally { s.Dispose(); }
+    }
+
+    [Fact]
+    public void Closing_a_session_ends_a_child_outside_its_console()
+    {
+        // "start" gives the child a console of its own, so closing the pseudo-console does not reach it.
+        var s = TerminalSession.Start(Cmd, "/c start \"\" /min " + Cmd + " /k", _dir, 80, 24, _job);
+        IReadOnlyList<int> ids = [];
+        try
+        {
+            Assert.True(Until(() => s.HasExited, 10000), "outer shell did not exit");
+            Assert.True(Until(() => (ids = _job.ProcessIds()).Count >= 1, 10000), "the child never showed up in the job");
+        }
+        finally { s.Dispose(); }
+        Assert.True(Until(() => ids.All(id => { try { using var p = Process.GetProcessById(id); return p.HasExited; } catch (ArgumentException) { return true; } }), 3000));
+    }
+
+    [Fact]
     public void Missing_program_throws()
     {
         Assert.Throws<Win32Exception>(() => TerminalSession.Start(@"C:\nope\none.exe", "", _dir, 80, 24, _job));
