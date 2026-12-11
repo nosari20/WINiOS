@@ -1044,6 +1044,7 @@ public sealed partial class MainWindow : Window
         new("focus-next-area", "View: Move to the next area (editor, explorer, panel)", ""),
         new("view:settings", "View: Settings", ""),
         new("toggle-explorer", "View: Show or hide the explorer", ""),
+        new("toggle-device", "View: Show or hide the device", ""),
         new("toggle-panel", "View: Show or hide the panel", ""),
         new("show-output", "View: Output", ""),
         new("show-issues", "View: Issues", ""),

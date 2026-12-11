@@ -98,7 +98,7 @@ public sealed class Keybindings
         ("F8", "next-issue"), ("Shift+F8", "prev-issue"),
         ("Ctrl+Shift+N", "new-project"), ("Ctrl+O", "open-folder"), ("Ctrl+Shift+O", "editor"),
         ("Ctrl+Shift+P", "palette"), ("F1", "palette"),
-        ("Ctrl+Shift+E", "toggle-explorer"), ("Ctrl+J", "toggle-panel"),
+        ("Ctrl+Shift+E", "toggle-explorer"), ("Ctrl+J", "toggle-panel"), ("Ctrl+Shift+D", "toggle-device"),
         ("Ctrl+Shift+U", "show-output"), ("Ctrl+Shift+M", "show-issues"), ("Ctrl+Shift+Y", "show-log"),
         ("Ctrl+Shift+C", "show-console"),
         ("Ctrl+,", "view:settings"),
@@ -158,6 +158,11 @@ public sealed class Keybindings
         Bindings.Where(b => !EditorOwn.Contains(b.Command))
             .Select(b => (b.Key.ToDom(), b.Command))
             .ToList();
+
+    /// <summary>The shortcuts the screen page passes on to the app while it has the keyboard focus: all of
+    /// them, the user's included, <c>save</c> too (the page has no editor behaviour of its own).</summary>
+    public IReadOnlyList<(DomChord Chord, string Command)> ForScreen() =>
+        Bindings.Select(b => (b.Key.ToDom(), b.Command)).ToList();
 
     /// <summary>The first shortcut of a command, for menus and the palette.</summary>
     public string? ShortcutFor(string command) =>

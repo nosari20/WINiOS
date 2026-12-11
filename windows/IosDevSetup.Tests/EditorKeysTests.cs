@@ -33,6 +33,17 @@ public class EditorKeysTests
     }
 
     [Fact]
+    public void Screen_table_has_app_commands_and_save()
+    {
+        var keys = Keybindings.Create(null).ForScreen();
+        Assert.Contains((new DomChord(0x42, true, false, false), "build"), keys);
+        Assert.Contains((new DomChord(0x74, false, false, false), "run"), keys);
+        Assert.Contains((new DomChord(0x53, true, false, false), "save"), keys);
+        Assert.Contains((new DomChord(0x44, true, true, false), "toggle-device"), keys);
+        Assert.DoesNotContain(keys, k => k.Chord == new DomChord(0x43, true, false, false));
+    }
+
+    [Fact]
     public void User_bindings_reach_the_editor()
     {
         var keys = Keybindings.Create("[{\"key\":\"ctrl+alt+k\",\"command\":\"build\"}]").ForEditor();
