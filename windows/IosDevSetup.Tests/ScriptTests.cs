@@ -39,6 +39,32 @@ public class ScriptTests
         Assert.Matches(@"(?m)^launch=\$\(python3 -c .*shlex\.quote.*""\$bundle"" ""\$@""\)$", script);
     }
 
+    [Fact]
+    public void A_coproc_runs_its_command_in_place_so_killing_its_pid_stops_the_command()
+    {
+        // Without exec, NAME_PID is a bash subshell: killing it leaves the command running with the
+        // pipe still open, so the script waits forever (the console stayed attached after the app quit).
+        var coprocs = Lines().Where(l => Regex.IsMatch(l.Text, @"^\s*coproc\s")).ToList();
+        Assert.NotEmpty(coprocs);
+        var withoutExec = coprocs
+            .Where(l => !Regex.IsMatch(l.Text, @"coproc\s+\w+\s*\{\s*exec\s"))
+            .Select(l => $"{l.Name}:{l.Line}: {l.Text.Trim()}")
+            .ToList();
+        Assert.True(withoutExec.Count == 0, string.Join("\n", withoutExec));
+    }
+
+    [Fact]
+    public void The_console_launch_makes_the_apps_output_unbuffered()
+    {
+        // The app's stdout is a pipe, not a terminal: without this, print() lines reach the Console
+        // tab only every 4 KB (minutes apart) and are lost when the app is killed. Xcode sets it too.
+        var stream = Lines().Single(l => l.Name == "launch-app.sh" && Regex.IsMatch(l.Text, @"^\s*coproc\s"));
+        Assert.Contains("--env NSUnbufferedIO=YES", stream.Text);
+        // Before the user's own variables, so a project can still turn it off.
+        Assert.True(stream.Text.IndexOf("NSUnbufferedIO", StringComparison.Ordinal) <
+                    stream.Text.IndexOf("\"${envs[@]}\"", StringComparison.Ordinal), stream.Text);
+    }
+
     private static string Install() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App", "Scripts", "wsl-install.sh"));
 
     [Fact]
