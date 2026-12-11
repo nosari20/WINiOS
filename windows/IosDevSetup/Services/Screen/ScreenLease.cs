@@ -1,0 +1,111 @@
+namespace IosDevSetup.Services.Screen;
+
+/// <summary>
+/// Decides when the shared screen server runs: the first holder starts it, the last release stops it after
+/// a linger, and acquiring during the linger keeps it alive. UI-free and thread-safe.
+/// </summary>
+public sealed class ScreenLease(
+    Func<CancellationToken, Task> run,
+    TimeSpan linger,
+    Func<TimeSpan, CancellationToken, Task>? delay = null)
+{
+    private readonly object _gate = new();
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
+
+    private int _holders;
+    private CancellationTokenSource? _runCts;   // non-null while Running
+    private CancellationTokenSource? _lingerCts; // non-null while a linger is pending
+
+    public int Holders { get { lock (_gate) return _holders; } }
+
+    public bool Running { get { lock (_gate) return _runCts != null; } }
+
+    /// <summary>Takes a hold and starts the server if it is not running. Dispose the result to release (once).</summary>
+    public IDisposable Acquire()
+    {
+        CancellationTokenSource? abandoned;
+        CancellationTokenSource? start;
+        lock (_gate)
+        {
+            _holders++;
+            abandoned = _lingerCts;
+            _lingerCts = null;
+            start = _runCts == null ? _runCts = new CancellationTokenSource() : null;
+        }
+        abandoned?.Cancel();
+        if (start != null) Start(start);
+        return new Hold(this);
+    }
+
+    /// <summary>Restarts the server (the device changed) if anyone holds it; does nothing otherwise.</summary>
+    public void Restart()
+    {
+        CancellationTokenSource? old;
+        CancellationTokenSource? start;
+        lock (_gate)
+        {
+            if (_holders == 0) return;
+            old = _runCts;
+            start = _runCts = new CancellationTokenSource();
+        }
+        old?.Cancel();
+        Start(start);
+    }
+
+    private void Release()
+    {
+        CancellationTokenSource mine;
+        lock (_gate)
+        {
+            if (--_holders > 0 || _runCts == null) return;
+            mine = _lingerCts = new CancellationTokenSource();
+        }
+        Task wait;
+        try { wait = _delay(linger, mine.Token); }
+        catch { wait = Task.CompletedTask; }
+        wait.ContinueWith(t =>
+        {
+            _ = t.Exception; // observed
+            if (t.IsCanceled) return;
+            LingerElapsed(mine);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private void LingerElapsed(CancellationTokenSource mine)
+    {
+        CancellationTokenSource? stop;
+        lock (_gate)
+        {
+            if (_lingerCts != mine || _holders > 0) return;
+            _lingerCts = null;
+            stop = _runCts;
+            _runCts = null;
+        }
+        stop?.Cancel();
+    }
+
+    private void Start(CancellationTokenSource cts)
+    {
+        Task task;
+        try { task = run(cts.Token); }
+        catch (Exception e) { task = Task.FromException(e); }
+        task.ContinueWith(t =>
+        {
+            _ = t.Exception; // observed, never rethrown
+            lock (_gate)
+            {
+                if (_runCts == cts) _runCts = null;
+            }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private sealed class Hold(ScreenLease owner) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0) owner.Release();
+        }
+    }
+}
