@@ -46,6 +46,10 @@ public static class ScreenSupport
     /// <summary>True for the script's line saying it is mounting the developer disk image.</summary>
     public static bool IsPreparing(string line) => line.Contains("Mounting the developer disk image", StringComparison.Ordinal);
 
+    /// <summary>True for a pymobiledevice3 log line as printed (with its prefix). The script tidies the mount's
+    /// output and echoes its own lines without one, so after the mount only serve-web prints these.</summary>
+    public static bool IsServerLog(string line) => LogPrefix.IsMatch(line);
+
     /// <summary>A loopback port that was free a moment ago.</summary>
     public static int FreeLoopbackPort()
     {

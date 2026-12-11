@@ -4,7 +4,7 @@ namespace IosDevSetup.Services.Screen;
 /// Decides when the shared screen server runs: the first holder starts it, the last release stops it after
 /// a linger, and acquiring during the linger keeps it alive. UI-free and thread-safe.
 /// </summary>
-public sealed class ScreenLease(
+public sealed partial class ScreenLease(
     Func<CancellationToken, Task> run,
     TimeSpan linger,
     Func<TimeSpan, CancellationToken, Task>? delay = null)
@@ -127,7 +127,7 @@ public sealed class ScreenLease(
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
-    private sealed class Hold(ScreenLease owner) : IDisposable
+    private sealed partial class Hold(ScreenLease owner) : IDisposable
     {
         private int _released;
 

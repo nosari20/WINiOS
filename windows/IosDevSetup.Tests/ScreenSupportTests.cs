@@ -57,6 +57,17 @@ public class ScreenSupportTests
     }
 
     [Fact]
+    public void Only_pymobiledevice3_log_lines_count_as_the_server_speaking()
+    {
+        // serve-web's own lines keep the log prefix; the script tidies the mount's output and echoes its own.
+        Assert.True(ScreenSupport.IsServerLog("2026-12-11 06:51:45 HOST pymobiledevice3.remote.core_device.screen_stream[601862] INFO Open http://127.0.0.1:8765/"));
+        Assert.True(ScreenSupport.IsServerLog("2026-12-11 06:51:45,120 HOST asyncio[601862] ERROR address already in use"));
+        Assert.False(ScreenSupport.IsServerLog("Mounting the developer disk image (once per device restart)..."));
+        Assert.False(ScreenSupport.IsServerLog("DeveloperDiskImage mounted successfully"));
+        Assert.False(ScreenSupport.IsServerLog(""));
+    }
+
+    [Fact]
     public void Free_port_is_usable()
     {
         var port = ScreenSupport.FreeLoopbackPort();
