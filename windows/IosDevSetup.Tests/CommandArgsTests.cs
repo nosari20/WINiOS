@@ -37,38 +37,4 @@ public class CommandArgsTests
     [Fact]
     public void A_missing_folder_alone_is_an_unknown_command() =>
         Assert.Equal(CommandArgs.Unknown, CommandChannel.Classify([@"C:\src\Nope"], Exists));
-
-    [Fact]
-    public void Options_default_to_the_current_folder_windows_paths_and_waiting()
-    {
-        var (options, error) = CommandChannel.ParseOptions([]);
-        Assert.Null(error);
-        Assert.Equal(new CommandOptions(null, WslPaths: false, Wait: true), options);
-    }
-
-    [Fact]
-    public void Options_are_read()
-    {
-        var (options, error) = CommandChannel.ParseOptions(["--project", Project, "--paths", "wsl", "--no-wait"]);
-        Assert.Null(error);
-        Assert.Equal(new CommandOptions(Project, WslPaths: true, Wait: false), options);
-    }
-
-    [Fact]
-    public void Paths_windows_is_accepted() =>
-        Assert.False(CommandChannel.ParseOptions(["--paths", "windows"]).Options!.WslPaths);
-
-    // "WSL" or "linux" used to give Windows paths without a word.
-    [Theory]
-    [InlineData("--paths", "WSL")]
-    [InlineData("--paths", "linux")]
-    [InlineData("--paths")]
-    [InlineData("--project")]
-    [InlineData("--verbose")]
-    public void Bad_options_are_an_error(params string[] args)
-    {
-        var (options, error) = CommandChannel.ParseOptions(args);
-        Assert.Null(options);
-        Assert.Contains(args[^1], error);
-    }
 }

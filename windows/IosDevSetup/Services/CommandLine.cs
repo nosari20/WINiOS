@@ -10,7 +10,8 @@ namespace IosDevSetup.Services;
 /// iOSDevSetup.exe as a command: "iOSDevSetup.exe build" asks the running app (started if needed) to
 /// build the project in the current folder and prints the output, for an editor's build task.
 /// <code>
-///   iOSDevSetup.exe build|run|test|stop|ipa|clean [--project &lt;folder&gt;] [--paths windows|wsl] [--no-wait]
+///   iOSDevSetup.exe build|run|launch|test|stop|ipa|clean|new|init [--project &lt;folder&gt;] [--paths windows|wsl] [--no-wait]
+///   iOSDevSetup.exe run|launch --console [--for &lt;duration&gt;] [--until &lt;text&gt;]   print the app's output
 ///   iOSDevSetup.exe &lt;folder&gt;     open a project in the app
 /// </code>
 /// Output paths are Windows paths unless --paths wsl (an editor connected to WSL). The exit code is 0
@@ -34,26 +35,57 @@ public static partial class CommandLine
                 return 2;
         }
 
-        var command = args[0];
-        var (options, error) = CommandChannel.ParseOptions(args[1..]);
-        if (options == null) { Console.Error.WriteLine(error); Usage(); return 2; }
-        var (project, wslPaths, wait) = (options.Project ?? Environment.CurrentDirectory, options.WslPaths, options.Wait);
-        // From WSL, a path may come as /mnt/c/...: the app wants a Windows path.
-        if (WslDriveRegex().Match(project) is { Success: true } m)
-            project = $"{char.ToUpperInvariant(m.Groups[1].Value[0])}:\\" + m.Groups[2].Value.Replace('/', '\\');
-        project = Path.GetFullPath(project);
+        var (request, error) = AgentRequest.Parse(args[0], args[1..]);
+        if (request == null) { Console.Error.WriteLine(error); Usage(); return 2; }
+        // new and init: bad values are known before the window starts.
+        if (request.Command is "new" or "init" && ProjectInit.RequestError(request) is { } bad) { Console.Error.WriteLine(bad); return 2; }
+        if (request.Command == "log" && LogFormat.RequestError(request) is { } badLog) { Console.Error.WriteLine(badLog); return 2; }
+        if (request.Command == "crashes" && CrashFormat.RequestError(request) is { } badCrashes) { Console.Error.WriteLine(badCrashes); return 2; }
+        // tap, swipe, type, press: whole numbers, a known key, typeable text (the window checks positions against the screenshot).
+        if (request.Command is "tap" or "swipe" or "type" or "press" && TouchFormat.RequestError(request) is { } badTouch) { Console.Error.WriteLine(badTouch); return 2; }
+        // The window has another current folder: a relative --out is resolved here, then checked.
+        if (request.Command == "screenshot" && request.Value(ScreenGeometry.OutOption) is { } outFile)
+        {
+            string full;
+            try { full = FullWindowsPath(outFile); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { Console.Error.WriteLine($"{ScreenGeometry.OutOption} isn't a file name: {outFile}"); return 2; }
+            if (ScreenGeometry.OutError(full) is { } badOut) { Console.Error.WriteLine(badOut); return 2; }
+            request = request with { Options = new Dictionary<string, IReadOnlyList<string>>(request.Options) { [ScreenGeometry.OutOption] = [full] } };
+        }
+        // run and launch: a bad --env or follow option is known now; a relative --managed-config is from here
+        // (the window reads the file).
+        if (request.Command is "run" or "launch")
+        {
+            if (LaunchOptions.RequestError(request) is { } badLaunch) { Console.Error.WriteLine(badLaunch); return 2; }
+            if (FollowLimit.RequestError(request) is { } badFollow) { Console.Error.WriteLine(badFollow); return 2; }
+            if (request.Value(LaunchOptions.ManagedConfigOption) is { Length: > 0 } config)
+            {
+                string full;
+                try { full = FullWindowsPath(config); }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { Console.Error.WriteLine($"{LaunchOptions.ManagedConfigOption} isn't a file name: {config}"); return 2; }
+                request = request with { Options = new Dictionary<string, IReadOnlyList<string>>(request.Options) { [LaunchOptions.ManagedConfigOption] = [full] } };
+            }
+        }
+        request = request with { Project = FullWindowsPath(request.Project ?? Environment.CurrentDirectory) };
+        // The window has another current folder: new's parent folder goes as a full path too.
+        if (request.Command == "new")
+            request = request with { Options = new Dictionary<string, IReadOnlyList<string>>(request.Options)
+            {
+                [ProjectInit.InOption] = [FullWindowsPath(request.Value(ProjectInit.InOption) ?? Environment.CurrentDirectory)],
+            } };
 
         using var pipe = Connect(startApp: true);
         if (pipe == null) { Console.Error.WriteLine("iOS Dev Setup didn't start."); return 3; }
         var reader = new StreamReader(pipe, Encoding.UTF8);
         var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
-        writer.WriteLine(string.Join('\t', "run", command, project, wait ? "1" : "0"));
+        writer.WriteLine("agent\t" + request.ToJson());
         while (reader.ReadLine() is { } line)
         {
             if (line.StartsWith("L\t", StringComparison.Ordinal))
             {
                 var text = line[2..];
-                Console.Out.WriteLine(wslPaths ? text : ToWindowsPaths(text));
+                Console.Out.WriteLine(request.WslPaths ? text : ToWindowsPaths(text));
+                if (CommandChannel.HintFor(text) is { } hint) Console.Error.WriteLine(hint);
             }
             else if (line.StartsWith("E\t", StringComparison.Ordinal))
                 return int.TryParse(line.AsSpan(2), out var code) ? code : 1;
@@ -63,6 +95,14 @@ public static partial class CommandLine
     }
 
     private static void Usage() => Console.Out.WriteLine(CommandChannel.Usage);
+
+    // From WSL, a path may come as /mnt/c/...: the app wants a Windows path.
+    private static string FullWindowsPath(string path)
+    {
+        if (WslDriveRegex().Match(path) is { Success: true } m)
+            path = $"{char.ToUpperInvariant(m.Groups[1].Value[0])}:\\" + m.Groups[2].Value.Replace('/', '\\');
+        return Path.GetFullPath(path);
+    }
 
     /// <summary>Sends a request to the running app without waiting for an answer. False when none runs.</summary>
     public static bool TrySend(string request)

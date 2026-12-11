@@ -7,7 +7,7 @@ namespace IosDevSetup.Services;
 /// <summary>
 /// The running app's end of <see cref="CommandChannel"/>: a second start brings this window forward
 /// (or opens a folder in it), and "iOSDevSetup.exe build" runs Build here and gets its output.
-/// Only the same user can connect; only the commands of <see cref="CommandChannel.Commands"/> run.
+/// Only the same user can connect; only the commands of <see cref="CommandSpecs.All"/> run.
 /// </summary>
 public static class CommandServer
 {
@@ -58,24 +58,29 @@ public static class CommandServer
     private static async Task ServeAsync(NamedPipeServerStream pipe, MainWindow window, DispatcherQueue queue, CancellationToken ct)
     {
         await using var owned = pipe;
+        // Lines are queued and written by one task: the UI thread and the device log's reader never wait
+        // for a client that stopped reading. Too far behind, the connection ends (as if the client went away).
+        var lines = new LineQueue(new StreamWriter(pipe, new UTF8Encoding(false)) { NewLine = "\n" });
+        try { await ServeCoreAsync(pipe, lines, window, queue, ct); }
+        finally { await lines.CompleteAsync(); }   // the answer's last lines, then the E line, are written before the pipe closes
+    }
+
+    private static async Task ServeCoreAsync(NamedPipeServerStream pipe, LineQueue lines, MainWindow window, DispatcherQueue queue, CancellationToken ct)
+    {
         var reader = new StreamReader(pipe, Encoding.UTF8);
-        var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
-        var gate = new object();
-        void Send(string kind, string text)
-        {
-            lock (gate)
-            {
-                try { writer.WriteLine(kind + "\t" + text.Replace('\n', ' ').Replace('\r', ' ')); }
-                catch (IOException) { }  // the client went away; the command goes on
-                catch (ObjectDisposedException) { }
-            }
-        }
+        // The client went away (killed, say, or too far behind): a console follow detaches; any other command
+        // goes on. Not disposed: a --no-wait command may outlive this connection.
+        var clientGone = new CancellationTokenSource();
+        void Gone() => clientGone.Cancel();
+        _ = lines.Ended.ContinueWith(_ => Gone(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        void Send(string kind, string text) => lines.Send(kind + "\t" + text.Replace('\n', ' ').Replace('\r', ' '));
 
         string? request;
         try { request = await reader.ReadLineAsync(ct); }
         catch (Exception ex) when (ex is IOException or OperationCanceledException) { return; }
         if (request == null) return;
         var parts = request.Split('\t');
+        AgentRequest? agent = null;
 
         switch (parts[0])
         {
@@ -85,7 +90,12 @@ public static class CommandServer
             case "open" when parts.Length >= 2 && Directory.Exists(parts[1]):
                 queue.TryEnqueue(() => { window.BringToFront(); _ = window.OpenFromCommandLineAsync(parts[1], canAsk: true); });
                 return;
-            case "run" when parts.Length >= 4 && CommandChannel.Commands.Contains(parts[1]):
+            case "agent" when parts.Length >= 2 && AgentRequest.FromJson(request["agent\t".Length..]) is { } parsed && CommandSpecs.All.ContainsKey(parsed.Command):
+                agent = parsed;
+                break;
+            // An older iOSDevSetup.exe driving this window.
+            case "run" when parts.Length >= 4 && CommandSpecs.All.ContainsKey(parts[1]):
+                agent = new AgentRequest(parts[1], parts[2], WslPaths: false, Wait: parts[3] == "1", [], new Dictionary<string, IReadOnlyList<string>>());
                 break;
 #if DEBUG
             // Checks of the built-in editor drive the page without the keyboard (Debug builds, IOSDEVSETUP_EDITOR_TEST=1).
@@ -136,59 +146,54 @@ public static class CommandServer
             }
 #endif
             default:
-                Send("L", "Unknown request.");
+                Send("L", CommandChannel.UnknownRequest);
                 Send("E", "2");
                 return;
         }
 
-        var (command, folder, wait) = (parts[1], parts[2], parts[3] == "1");
-        var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        string? last = null;
-        void OnLine(string line)
+        var command = agent!;
+        var spec = CommandSpecs.All[command.Command];
+        // The client sends nothing after its request: the read ends when it goes away (or the answer is sent).
+        _ = WatchClientAsync();
+        async Task WatchClientAsync()
         {
-            last = line;
-            Send("L", line);
+            try { while (await reader.ReadLineAsync(ct) != null) { } }
+            catch (Exception) { }   // broken, closed or disposed (the answer sent): all mean the same here
+            Gone();
         }
+        var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         queue.TryEnqueue(async () =>
         {
-            var build = BuildService.Current;
             try
             {
-                if (build.IsRunning && command != "stop")
+                var build = BuildService.Current;
+                if (CommandSpecs.BusyWith(spec, build.IsRunning ? build.Command ?? "a command" : null, window.IsCreating) is { } busy)
                 {
-                    Send("L", $"iOS Dev Setup is busy ({build.Command}). Stop it there, or run {command} when it ends.");
+                    Send("L", $"iOS Dev Setup is busy ({busy}). Stop it there, or run {spec.Name} when it ends.");
                     done.TrySetResult(4);
                     return;
                 }
-                if (await window.OpenFromCommandLineAsync(folder) is { } problem)
+                // The client always sends the project; without one, the window's open project is used.
+                if (spec.OpensProject && command.Project is { } folder && await window.OpenFromCommandLineAsync(folder) is { } problem)
                 {
                     Send("L", problem);
                     done.TrySetResult(2);
                     return;
                 }
-                build.Line += OnLine;
-                var finishes = build.Finishes;
-                // Notices (why it didn't run) come back as output lines; no dialog waits for an answer.
-                var task = window.RunFromCommandLineAsync(command, OnLine);
-                if (!wait) { done.TrySetResult(0); await task; return; }
-                await task;
-                var ran = build.Finishes != finishes;
-                // The result, unless its notice just said it.
-                if (ran && build.ResultTitle is { } title && title + (build.ResultMessage is { } m ? ": " + m : "") is var result && result != last)
-                    Send("L", result);
-                done.TrySetResult(CommandChannel.ExitCode(command, ran, build.Phase == BuildPhase.Succeeded));
+                // --no-wait: the connection closes once the answer is sent, and the command goes on.
+                var task = window.RunAgentCommandAsync(command, line => Send("L", line), CommandChannel.CommandToken(command.Wait, clientGone.Token));
+                // A refusal checked before the command started (bad --managed-config: 2) has already ended the task.
+                if (!command.Wait) { done.TrySetResult(CommandChannel.NoWaitExitCode(task.IsCompletedSuccessfully ? task.Result : null)); await task; return; }
+                done.TrySetResult(await task);
             }
             catch (Exception ex)
             {
                 Send("L", ex.Message);
                 done.TrySetResult(1);
             }
-            finally
-            {
-                build.Line -= OnLine;
-            }
         });
-        var code = await done.Task;
-        Send("E", code.ToString());
+        // The connection ended (the client too far behind, or gone): no answer to send; the command goes on.
+        if (await Task.WhenAny(done.Task, lines.Ended) == done.Task)
+            Send("E", (await done.Task).ToString());
     }
 }

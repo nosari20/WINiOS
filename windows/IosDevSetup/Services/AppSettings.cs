@@ -37,6 +37,8 @@ public sealed class AppSettings
     public string VsCodeMode { get; set; } = "auto";
     /// <summary>Run opens the app with its console (print output) in the Console tab, instead of plainly.</summary>
     public bool ConsoleOnRun { get; set; }
+    /// <summary>The command line's tap, swipe, type and press may touch the device's screen.</summary>
+    public bool AllowCliTouch { get; set; } = true;
     /// <summary>Windows notification and taskbar flash when a command ends while the window is in the background.</summary>
     public bool Notifications { get; set; } = true;
     /// <summary>Build when a Swift file of the project is saved (when the editor gives no live errors).</summary>

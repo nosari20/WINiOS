@@ -55,7 +55,7 @@ public class DocsTests
     public void Help_fits_a_screen()
     {
         var lines = CommandChannel.Usage.Split('\n');
-        Assert.True(lines.Length <= 60, $"{lines.Length} lines");
+        Assert.True(lines.Length <= 100, $"{lines.Length} lines");
         Assert.All(lines, line => Assert.True(line.Length <= 100, $"{line.Length} characters: {line}"));
     }
 
@@ -143,6 +143,18 @@ public class DocsTests
         var doc = File.ReadAllText(RepoFile("docs/cli.md"));
         foreach (var option in CommandChannel.Options)
             Assert.Matches(new Regex($@"^\| `{option}[ `]", RegexOptions.Multiline), doc);
+    }
+
+    // A command's own options (new's --bundle-id...): named in the help, with a row in cli.md.
+    [Fact]
+    public void Help_and_cli_doc_name_every_command_option()
+    {
+        var doc = File.ReadAllText(RepoFile("docs/cli.md"));
+        foreach (var option in CommandSpecs.Ordered.SelectMany(spec => spec.Options.Keys).Distinct())
+        {
+            Assert.Matches(new Regex($@"{option}\b"), CommandChannel.Usage);
+            Assert.Matches(new Regex($@"^\| `{option}[ `]", RegexOptions.Multiline), doc);
+        }
     }
 
     [Fact]

@@ -80,6 +80,7 @@ public sealed partial class SettingsPage : Page
         ConsoleOnRunSwitch.IsOn = Settings.ConsoleOnRun;
         BuildOnSaveSwitch.IsOn = Settings.BuildOnSave;
         NotificationsSwitch.IsOn = Settings.Notifications;
+        AllowCliTouchSwitch.IsOn = Settings.AllowCliTouch;
         CompactSwitch.IsOn = Settings.Compact;
         EditorFontSizeBox.Value = Services.EditorProtocol.ClampFontSize(Settings.EditorFontSize);
         Select(ThemeBox, Settings.Theme);
@@ -120,6 +121,7 @@ public sealed partial class SettingsPage : Page
     private void ConsoleOnRun_Toggled(object sender, RoutedEventArgs e) => Save(s => s.ConsoleOnRun = ConsoleOnRunSwitch.IsOn);
     private void BuildOnSave_Toggled(object sender, RoutedEventArgs e) => Save(s => s.BuildOnSave = BuildOnSaveSwitch.IsOn);
     private void Notifications_Toggled(object sender, RoutedEventArgs e) => Save(s => s.Notifications = NotificationsSwitch.IsOn);
+    private void AllowCliTouch_Toggled(object sender, RoutedEventArgs e) => Save(s => s.AllowCliTouch = AllowCliTouchSwitch.IsOn);
 
     private void Compact_Toggled(object sender, RoutedEventArgs e)
     {

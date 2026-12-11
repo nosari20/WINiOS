@@ -3,6 +3,9 @@ namespace IosDevSetup.Services;
 /// <summary>wsl.exe command lines, without running anything.</summary>
 public static class WslArgs
 {
+    /// <summary>Quotes a value for bash: one argument, nothing in it expanded.</summary>
+    public static string Quote(string value) => "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+
     /// <summary>Arguments for wsl.exe running <paramref name="command"/> in a login bash, parsed once, by that bash.
     /// -e (--exec) starts bash directly: with "--", wsl.exe hands the rest of its command line to the default shell,
     /// which parses it first, so $VAR, `...` and \\ inside the command's single-quoted values were expanded,

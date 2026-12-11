@@ -35,9 +35,11 @@ public sealed partial class BuildService
 
     /// <summary>
     /// Opens the app with its console (Settings > Run > Show the app's console): set by the window to the
-    /// Console panel. Returns null once the app is open, otherwise why it couldn't be opened.
+    /// Console panel. Takes the project, the launch options for this launch only (null: the saved Run
+    /// options) and a command-line follow (null: none; see <see cref="Controls.AppConsoleView.LaunchAsync"/>).
+    /// Returns null once the app is open, otherwise why it couldn't be opened.
     /// </summary>
-    public Func<string, Task<string?>>? ConsoleLauncher { get; set; }
+    public Func<string, string?, ConsoleFollower?, Task<string?>>? ConsoleLauncher { get; set; }
 
     public IssueParser Issues { get; } = new();
 
@@ -45,6 +47,8 @@ public sealed partial class BuildService
     public BuildPhase Phase { get; private set; }
     /// <summary>How many commands have finished (Finished raised): tells whether one ran at all.</summary>
     public int Finishes { get; private set; }
+    /// <summary>How many times a command opened the app: tells whether this one did.</summary>
+    public int AppOpens { get; private set; }
     /// <summary>The command running or last run, e.g. "Build and run".</summary>
     public string? Command { get; private set; }
     /// <summary>The id of that command ("run", "build", ...).</summary>
@@ -126,10 +130,12 @@ public sealed partial class BuildService
     public void Stop() => _cts?.Cancel();
 
     /// <summary>Stops the running command, or else closes the app opened from here (like Xcode's Stop).</summary>
-    public Task StopAsync()
+    /// <param name="consoleProject">The project whose app the Console tab shows (null: none): closed too, whoever
+    /// opened it.</param>
+    public Task StopAsync(string? consoleProject = null)
     {
         if (IsRunning) { _cts!.Cancel(); return Task.CompletedTask; }
-        return AppOpenedAt != null ? CloseAppAsync() : Task.CompletedTask;
+        return AppOpenedAt != null || consoleProject != null ? CloseAppAsync(consoleProject) : Task.CompletedTask;
     }
 
     /// <summary>Gives the service the UI thread's queue (for progress from reader threads).</summary>
@@ -148,7 +154,11 @@ public sealed partial class BuildService
 
     // ------------------------------------------------------------------ commands
     /// <summary>Builds, installs on the device and opens the app (F5).</summary>
-    public Task RunAsync()
+    /// <param name="launchOptions">Launch options for this launch only (the command line's one-shot options,
+    /// <see cref="LaunchOptions.FromOneShot"/>), never saved; null: the project's saved Run options.</param>
+    /// <param name="follow">A command-line --console: opens the app with its console whatever the setting says,
+    /// and subscribes the follower (see <see cref="ConsoleLauncher"/>).</param>
+    public Task RunAsync(string? launchOptions = null, ConsoleFollower? follow = null)
     {
         // Opening the app from here needs Developer Mode; without it, explain instead of trying.
         var developerModeOff = State.Status?.DeveloperMode == false;
@@ -157,7 +167,7 @@ public sealed partial class BuildService
                 ? "The app is installed. To open it, turn on Developer Mode on the device (Settings > Privacy & Security), " +
                   "then trust your Apple ID in Settings > General > VPN & Device Management."
                 : "The app is installed.",
-            launch: !developerModeOff);
+            launch: !developerModeOff, launchOptions: launchOptions, follow: follow);
     }
 
     public Task BuildAsync() =>
@@ -175,19 +185,26 @@ public sealed partial class BuildService
     public Task CleanAsync() => RunSimple("clean", "Clean", ct => Actions.CleanAsync(Project, Write, ct),
         "Build folder removed. The next build starts from scratch.");
 
-    public Task OpenAppAsync() => RunSimple("open-app", "Open app", async ct =>
+    /// <summary>Opens the installed app on the device, without building.</summary>
+    /// <param name="launchOptions">Launch options for this launch only, as for <see cref="RunAsync"/>; null: the saved ones.</param>
+    /// <param name="follow">A command-line --console, as for <see cref="RunAsync"/>.</param>
+    public Task OpenAppAsync(string? launchOptions = null, ConsoleFollower? follow = null) => RunSimple("open-app", "Open app", async ct =>
     {
+        if (launchOptions != null) Write(LaunchOptions.FromCommandLineNote);
         if (!await Actions.EnsureDeviceAsync(Write)) return false;
-        var problem = await Actions.LaunchAppAsync(Project, Write, ct);
+        var problem = follow != null && ConsoleLauncher != null
+            ? await ConsoleLauncher(Project, launchOptions, follow)
+            : await Actions.LaunchAppAsync(Project, Write, ct, launchOptions);
         if (problem != null) { Write("Couldn't open the app: " + problem + "."); return false; }
         MarkAppOpened();
         return true;
     }, "The app is open on the device.");
 
-    public Task CloseAppAsync() => RunSimple("close-app", "Close app", async ct =>
+    /// <param name="project">The project whose app to close when none was opened from here (the console's).</param>
+    public Task CloseAppAsync(string? project = null) => RunSimple("close-app", "Close app", async ct =>
     {
         if (!await Actions.EnsureDeviceAsync(Write)) return false;
-        var problem = await Actions.StopAppAsync(AppOpenedFor ?? Project, Write, ct);
+        var problem = await Actions.StopAppAsync(AppOpenedFor ?? project ?? Project, Write, ct);
         if (problem != null) { Write("Couldn't close the app: " + problem + "."); return false; }
         AppOpenedAt = null;
         AppOpenedFor = null;
@@ -212,6 +229,7 @@ public sealed partial class BuildService
         }
         AppOpenedAt = DateTime.Now;
         AppOpenedFor = Project;
+        AppOpens++;
         var product = State.Status?.ProductName ?? "";
         _queue?.TryEnqueue(() => AppOpened?.Invoke(this, product));
     }
@@ -344,8 +362,9 @@ public sealed partial class BuildService
     }
 
     /// <param name="launch">Open the app on the device once it is installed.</param>
+    /// <param name="launchOptions">With <paramref name="launch"/>: options for this launch instead of the saved ones.</param>
     private async Task RunXtool(string id, string title, string arguments, bool needsDevice, bool needsSignIn,
-        string successMessage, bool launch = false, bool isRetry = false)
+        string successMessage, bool launch = false, bool isRetry = false, string? launchOptions = null, ConsoleFollower? follow = null)
     {
         if (IsRunning) return;
         if (needsSignIn && State.Status?.SignedIn != true && !isRetry)
@@ -379,8 +398,11 @@ public sealed partial class BuildService
         try
         {
             if (id is "run" or "ipa") ReportSigningProblems();
+            // The command line's options replace the saved ones: a saved managed configuration isn't read.
+            if (launch && launchOptions != null)
+                Write(LaunchOptions.FromCommandLineNote);
             // A managed configuration that can't be passed stops Run before it builds (Project settings > Run).
-            if (launch)
+            else if (launch)
             {
                 try
                 {
@@ -459,9 +481,9 @@ public sealed partial class BuildService
                 {
                     SetStage(RunStage.Open);
                     SetStep("Opening the app");
-                    var problem = Settings.ConsoleOnRun && ConsoleLauncher != null
-                        ? await ConsoleLauncher(Project)
-                        : await Actions.LaunchAppAsync(Project, Write, ct);
+                    var problem = (Settings.ConsoleOnRun || follow != null) && ConsoleLauncher != null
+                        ? await ConsoleLauncher(Project, launchOptions, follow)
+                        : await Actions.LaunchAppAsync(Project, Write, ct, launchOptions);
                     if (problem == null)
                     {
                         MarkAppOpened();
@@ -499,7 +521,7 @@ public sealed partial class BuildService
 
         // Sign-in missing or expired: sign in from here and run once more.
         if (authProblem && !isRetry && SignIn != null && await SignIn(Log))
-            await RunXtool(id, title, arguments, needsDevice, needsSignIn, successMessage, launch, isRetry: true);
+            await RunXtool(id, title, arguments, needsDevice, needsSignIn, successMessage, launch, isRetry: true, launchOptions, follow);
     }
 
     // A project's pre- or post-build commands: bash in WSL, in the project folder.

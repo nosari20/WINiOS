@@ -66,6 +66,11 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
   writes a `tasks.json` (Ctrl+Shift+B builds, errors go to VS Code's Problems) and opens projects in
   WSL when the WSL extension is installed, so the Swift extension completes code with the Linux
   toolchain.
+- **For AI agents**: the command line also lets an agent try its change on the device by itself:
+  `run --console` prints what the app prints, `screenshot` saves the screen, `tap`, `swipe`, `type`
+  and `press` drive it (iOS 27 or later; a setting turns them off), `log` and `crashes` print the
+  app's log and crashes with their lines, and `new`/`init` make a project
+  ([An agent's loop](docs/cli.md#an-agents-loop)).
 - **Device**: the device menu in the toolbar shows its state and the one action that fixes it
   (Pair, Start service...). The Device view lists the apps you installed (open, close, uninstall),
   takes screenshots and copies crash reports.

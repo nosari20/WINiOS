@@ -42,20 +42,12 @@ public sealed partial class DevicePage : Page
         var s = State.Status;
         if (s == null) return;
 
-        (InfoBarSeverity severity, string title, string message) = s switch
+        var (level, title, message) = DeviceHint.Of(s);
+        var severity = level switch
         {
-            { AppleServiceInstalled: false } => (InfoBarSeverity.Warning, "Apple Mobile Device Support is missing",
-                "Install Apple Devices from the Environment checklist: its service talks to the device."),
-            { Link: DeviceLink.Attached } => (InfoBarSeverity.Warning, "Still passed through to WSL",
-                "The old usbipd route stalls installs. Click Move to Windows in the toolbar."),
-            { WrongDriver: true } => (InfoBarSeverity.Warning, "Leftover generic driver",
-                "It hides the device from Apple's service. Click Restore Apple driver."),
-            { AppleServiceRunning: false } => (InfoBarSeverity.Warning, "Apple's service is stopped", "Click Start Apple service."),
-            { BridgeRunning: false } or { MuxAvailable: false } => (InfoBarSeverity.Warning, "Ubuntu isn't linked to Apple's service",
-                "Click Restart connection. " + s.BridgeMessage),
-            { DeviceUdid: null } => (InfoBarSeverity.Informational, "Plug in your device", "Connect it with a cable and unlock it."),
-            { DeviceReady: true } => (InfoBarSeverity.Success, "Ready", "Build and run with F5 or the Run button in the toolbar."),
-            _ => (InfoBarSeverity.Warning, "Not trusted yet", "Unlock the device, click Pair and tap Trust on it. " + s.DeviceError),
+            DeviceHint.Level.Info => InfoBarSeverity.Informational,
+            DeviceHint.Level.Success => InfoBarSeverity.Success,
+            _ => InfoBarSeverity.Warning,
         };
         Hint.Severity = severity;
         Hint.Title = title;

@@ -27,6 +27,18 @@ public sealed class AppSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Command_line_touch_is_allowed_by_default_and_saved()
+    {
+        Assert.True(new AppSettings().AllowCliTouch);
+        // An older settings file, without it, allows it too.
+        File.WriteAllText(SettingsFile, "{}");
+        Assert.True(AppSettings.Load(SettingsFile, out _).AllowCliTouch);
+
+        new AppSettings { AllowCliTouch = false }.Save(SettingsFile);
+        Assert.False(AppSettings.Load(SettingsFile, out _).AllowCliTouch);
+    }
+
+    [Fact]
     public void Managed_config_is_on_by_default_and_saved()
     {
         var fresh = new ProjectPrefs();

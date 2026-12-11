@@ -157,9 +157,10 @@ public sealed partial class MainWindow : Window
             return open.Select(d => d.Path).ToList();
         };
         IssuesPanel.CountsChanged += (_, _) => UpdateIssueCounts();
+        DeviceLog.Stopped += (_, _) => DropLaunchLogHold();
         DeviceLog.RunningChanged += (_, _) => { LogTab.Text = DeviceLog.IsRunning ? "Device log ●" : "Device log"; UpdateAppStatus(); };
         AppConsole.RunningChanged += (_, _) => { ConsoleTab.Text = AppConsole.IsRunning ? "Console ●" : "Console"; UpdateAppStatus(); };
-        AppConsole.AppQuit += (_, product) => { Build.AppEnded(); _ = ShowAppQuitAsync(product); };
+        AppConsole.AppQuitReport = product => { Build.AppEnded(); return ShowAppQuitAsync(product); };
         TestsPanel.RunRequested += (_, filter) => _ = RerunTestsAsync(filter);
         TestsPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
         IssuesPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
@@ -180,12 +181,14 @@ public sealed partial class MainWindow : Window
         Build.Finished += (_, _) => { OnFinished(); UpdateProblems(); };
         Build.AppOpened += (_, product) =>
         {
+            // A command-line --console opens the console whatever the setting says.
+            var console = Settings.ConsoleOnRun || AppConsole.IsRunning;
             if (Settings.LogOnRun)
             {
-                if (!Settings.ConsoleOnRun) ShowDock("log");
+                if (!console) ShowDock("log");
                 DeviceLog.FollowApp();
             }
-            if (Settings.ConsoleOnRun) ShowDock("console");
+            if (console) ShowDock("console");
             MonitorPanel.Follow(product);
             _ = UpdateExpiryAsync(force: true);
             UpdateAppStatus();
@@ -233,6 +236,7 @@ public sealed partial class MainWindow : Window
             SavePlacement();
             Build.Stop();
             DeviceLog.Stop();
+            DeviceLogStream.Shared.Shutdown();
             AppConsole.Stop();
             MonitorPanel.Stop();
             TerminalSessions.Shared.CloseAll();
@@ -881,17 +885,18 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// The app ended while its console was attached: a crash when iOS wrote a report for it just now
-    /// (copied from the device to check), otherwise it was closed (swiped away, or it exited).
+    /// (copied from the device to check), otherwise it was closed (swiped away, or it exited). Returns the
+    /// crash for a command-line follow (<see cref="FollowLimit.CrashDetail"/>), or null.
     /// </summary>
-    private async Task ShowAppQuitAsync(string product)
+    private async Task<string?> ShowAppQuitAsync(string product)
     {
-        if (Build.IsRunning) return;
+        if (Build.IsRunning) return null;
         var since = DateTime.Now.AddSeconds(-10);
         var crash = await CrashesPanel.FindNewCrashAsync(product, since);
         if (crash == null)
         {
             ShowNotice(InfoBarSeverity.Informational, $"{product} closed", "It ended without a crash report (closed on the device, or it exited).", null);
-            return;
+            return null;
         }
         var where = crash.KeyFrame is { } frame ? " in " + frame.DisplayName : "";
         ShowNotice(InfoBarSeverity.Error, $"{product} crashed", $"{crash.ExceptionType ?? crash.Signal ?? "Crash"}{where}.", null,
@@ -902,6 +907,7 @@ public sealed partial class MainWindow : Window
             WindowChrome.Flash(Hwnd);
             Notifier.Show($"{product} crashed", $"{crash.ExceptionType ?? crash.Signal ?? "Crash"}{where}");
         }
+        return FollowLimit.CrashDetail(crash);
     }
 
     /// <summary>The Tests panel's Run all, Run failed or Run this test: tests what's on screen, like Product > Test.</summary>
@@ -1044,7 +1050,11 @@ public sealed partial class MainWindow : Window
         bool IsOpen() => Ws.IsOpen && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Ws.Path)), folder, StringComparison.OrdinalIgnoreCase);
         if (IsOpen()) return null;
         if (!File.Exists(Path.Combine(folder, "Package.swift")) || !File.Exists(Path.Combine(folder, "xtool.yml")))
+        {
+            // Someone at the window (iOSDevSetup.exe <folder>): offer to make it one.
+            if (canAsk && Actions.CanInitIn(folder)) ShowInitNotice(folder);
             return $"{folder} isn't an xtool project (no Package.swift and xtool.yml).";
+        }
         if (Unreachable(folder) is { } unreachable) return unreachable;
         if (Build.IsRunning) return $"iOS Dev Setup is busy ({Build.Command}) with another project.";
         if (!canAsk && _code.HasUnsaved)
@@ -1165,15 +1175,465 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Runs a command for the command line: notices also go to <paramref name="report"/>, since no
     /// one may be looking at the window, and nothing waits for an answer in a dialog.</summary>
-    public Task RunFromCommandLineAsync(string id, Action<string> report) => RunCommandAsync(id, report);
+    /// <param name="launchOptions">run, open-app: launch options for this launch only (the command line's
+    /// one-shot options), never saved; null: the project's saved Run options.</param>
+    /// <param name="follow">run, open-app: a command-line --console (see <see cref="AppConsoleView.LaunchAsync"/>).</param>
+    public Task RunFromCommandLineAsync(string id, Action<string> report, string? launchOptions = null, ConsoleFollower? follow = null) =>
+        RunCommandAsync(id, report, launchOptions, follow);
 
-    private async Task RunCommandAsync(string id, Action<string>? commandLine)
+    /// <summary>
+    /// Runs a command-line request and returns its exit code (<see cref="CommandChannel.ExitCode"/>). The
+    /// pipe server has already refused it when busy and opened its project when it builds; its output
+    /// lines go to <paramref name="report"/>.
+    /// </summary>
+    /// <param name="clientGone">Cancelled when the command line went away: a console follow detaches quietly.</param>
+    public async Task<int> RunAgentCommandAsync(AgentRequest request, Action<string> report, CancellationToken clientGone = default)
+    {
+        switch (request.Command)
+        {
+            case "build" or "test" or "stop" or "ipa" or "clean":
+                return await RunBuildServiceCommandAsync(request.Command, report);
+            case "run" or "launch":
+            {
+                // One-shot --arg, --env, --managed-config: checked (the file read) before anything starts.
+                if (FollowLimit.RequestError(request) is { } badFollow) { report(badFollow); return 2; }
+                var (launchOptions, bad) = LaunchOptions.FromRequest(request, request.Project ?? Ws.Path);
+                if (bad != null) { report(bad); return 2; }
+                // launch: Product > Open app (no build); it needs the app installed.
+                var id = request.Command == "launch" ? "open-app" : "run";
+                return FollowLimit.FromRequest(request) is { } limit
+                    ? await FollowFromCommandLineAsync(id, limit, report, launchOptions, clientGone)
+                    : await RunBuildServiceCommandAsync(id, report, launchOptions);
+            }
+            case "new" or "init":
+                return await CreateFromCommandLineAsync(request, report);
+            case "screenshot":
+                return await ScreenshotFromCommandLineAsync(request, report);
+            case "tap" or "swipe" or "type" or "press":
+                return await TouchFromCommandLineAsync(request, report, clientGone);
+            case "log":
+                return await LogFromCommandLineAsync(request, report, clientGone);
+            case "crashes":
+                return await CrashesFromCommandLineAsync(request, report);
+            default:
+                report($"Unknown command: {request.Command}.");
+                return 2;
+        }
+    }
+
+    /// <summary>
+    /// screenshot from the command line: saves the device's screen as a PNG (--out, else in the project's
+    /// xtool\screenshots, else in the data folder's screenshots) and prints its path and size. It reads the
+    /// project (the folder given if it is one, else the open one) and never opens or switches it.
+    /// </summary>
+    private async Task<int> ScreenshotFromCommandLineAsync(AgentRequest request, Action<string> report)
+    {
+        var requested = request.Value(ScreenGeometry.OutOption);
+        if (requested != null && ScreenGeometry.OutError(requested) is { } bad) { report(bad); return 2; }
+
+        if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
+        if (DeviceHint.ToolsProblem(State.Status) is { } notReady) { report(notReady); return 5; }
+
+        string file;
+        if (requested != null) file = requested;
+        else
+        {
+            var project = new[] { request.Project, Ws.IsOpen ? Ws.Path : null }
+                .FirstOrDefault(folder => folder != null && File.Exists(Path.Combine(folder, "xtool.yml")));
+            file = project != null
+                ? ScreenGeometry.DefaultShotPath(Path.GetFullPath(project), DateTime.Now)
+                : Path.Combine(AppSettings.DataDir, "screenshots", ScreenGeometry.ShotFileName(DateTime.Now));
+            try { Directory.CreateDirectory(Path.GetDirectoryName(file)!); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { report($"Can't make the folder for {file}: {ex.Message}"); return 1; }
+        }
+        if (Wsl.TryToWslPath(file) == null) { report(Unreachable(Path.GetDirectoryName(file)!) ?? $"WSL can't reach {file}."); return 2; }
+
+        try { File.Delete(file); }   // an old picture must not pass for the new one
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { report($"Can't replace {file}: {ex.Message}"); return 1; }
+        var saved = await Actions.ScreenshotAsync(file, report);
+        (int Width, int Height)? size = null;
+        if (saved && File.Exists(file))
+        {
+            var header = new byte[24];
+            try
+            {
+                using var stream = File.OpenRead(file);
+                size = ScreenGeometry.PngSize(header.AsSpan(0, stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false)));
+            }
+            catch (IOException) { }
+        }
+        if (size is not { } shape)
+        {
+            report(saved ? "The screenshot isn't a PNG picture." : "The screenshot failed.");
+            return 1;
+        }
+        if (State.Status?.DeviceUdid is { } udid) ScreenshotMemory.Remember(udid, shape.Width, shape.Height);
+        report(ScreenGeometry.ResultLine(request.WslPaths ? Wsl.TryToWslPath(file) ?? file : file, shape.Width, shape.Height));
+        return 0;
+    }
+
+    /// <summary>
+    /// tap, swipe, type and press from the command line (<see cref="ScreenInput"/>): on the device's screen, at
+    /// pixels of its last screenshot. Never busy; reads no project and never opens or switches one.
+    /// </summary>
+    private async Task<int> TouchFromCommandLineAsync(AgentRequest request, Action<string> report, CancellationToken clientGone)
+    {
+        if (TouchFormat.RequestError(request) is { } bad) { report(bad); return 2; }
+        if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
+        var p = request.Positional;
+        int At(int i) => TouchFormat.Pixel(p[i])!.Value;
+        return request.Command switch
+        {
+            "tap" => await ScreenInput.TapAsync(At(0), At(1), report, clientGone),
+            "swipe" => await ScreenInput.SwipeAsync(At(0), At(1), At(2), At(3), TouchFormat.SwipeMs(request), report, clientGone),
+            "type" => await ScreenInput.TypeAsync(p[0], report, clientGone),
+            _ => await ScreenInput.PressAsync(p[0], report, clientGone),
+        };
+    }
+
+    /// <summary>
+    /// log from the command line: prints the buffered entries of the app (the product of the project given, else of
+    /// the open one; never opens or switches it) or of every process, then follows new ones with --for/--until, or
+    /// for <see cref="LogFormat.DefaultFollow"/> when it had to start the stream. It holds the stream while it
+    /// follows, and releases it on every way out.
+    /// </summary>
+    private async Task<int> LogFromCommandLineAsync(AgentRequest request, Action<string> report, CancellationToken clientGone)
+    {
+        if (LogFormat.RequestError(request) is { } bad) { report(bad); return 2; }
+        var all = request.Has(LogFormat.AllProcessesOption);
+        string? app = null;
+        if (!all)
+        {
+            var project = new[] { request.Project, Ws.IsOpen ? Ws.Path : null }
+                .FirstOrDefault(folder => folder != null && File.Exists(Path.Combine(folder, "xtool.yml")));
+            app = project != null ? ProjectFiles.ReadProductName(project) : null;
+            if (app == null) { report(LogFormat.NoAppText); return 2; }
+        }
+        if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
+        if (DeviceHint.DeviceProblem(State.Status) is { } noDevice) { report(noDevice); return 5; }
+
+        var stream = DeviceLogStream.Shared;
+        var filter = LogFormat.Filter(app, request.Value(LogFormat.LevelOption), request.Value(LogFormat.GrepOption), all);
+        var count = 0;
+        void Print(string entry)
+        {
+            Interlocked.Increment(ref count);
+            foreach (var line in entry.Split('\n')) report(line);
+        }
+
+        // A stream reading another app (or one app, for --all-processes) counts as not running: this command holds
+        // it for its own request and follows, as when none ran.
+        if (LogFormat.Follow(request, LogFormat.Covers(stream.Running, stream.App, all ? null : app)) is not { } limit)
+        {
+            foreach (var entry in stream.Buffer.Snapshot(filter)) Print(LogFormat.Line(entry));
+            report(LogFormat.Result(count));
+            return 0;
+        }
+
+        // New entries go through the follower (it ends at --until's text, the time, or the client gone); those in
+        // the buffer are printed first, and the tail drops them when the stream reports them too.
+        const int QuietMs = 250;
+        ConsoleFollower follower = null!;
+        var tail = new LogTail(filter, entry => follower.OnLine(LogFormat.Line(entry)));
+        // When the time is up, the entry held back for its continuation lines is printed first.
+        follower = new ConsoleFollower(limit, Print, beforeTimeUp: tail.FlushAll);
+        void OnEntry(LogEntry entry) => tail.OnEntry(entry, Environment.TickCount64);
+        stream.Entry += OnEntry;
+        IDisposable? hold = null;
+        try
+        {
+            hold = stream.Hold(app);
+            var buffered = stream.Buffer.Snapshot(null);
+            foreach (var entry in buffered)
+                if (filter.Matches(entry)) Print(LogFormat.Line(entry));
+            tail.Start(buffered.Count > 0 ? buffered[^1].Id : 0);
+            var wait = follower.WaitAsync(clientGone);
+            while (!wait.IsCompleted)
+            {
+                await Task.WhenAny(wait, Task.Delay(QuietMs));
+                tail.Flush(Environment.TickCount64, QuietMs);
+            }
+            await wait;
+        }
+        finally
+        {
+            stream.Entry -= OnEntry;
+            follower.End(FollowEnd.Detached);   // no more lines from here
+            hold?.Dispose();
+        }
+        report(LogFormat.Result(Volatile.Read(ref count)));
+        return 0;
+    }
+
+    // When the last command-line run or launch of this session started (memory only): crashes' default look back.
+    private DateTimeOffset? _lastCommandLineLaunch;
+
+    /// <summary>
+    /// crashes from the command line: copies the device's new reports of the app (the product of the project given,
+    /// else of the open one; never opens or switches it) or of every app (--all-apps), and prints those since --since
+    /// (default: the last command-line run or launch, else 24 h), oldest first, the app's frames looked up in the
+    /// project's last build when it is there (<see cref="CrashFormat"/>).
+    /// </summary>
+    private async Task<int> CrashesFromCommandLineAsync(AgentRequest request, Action<string> report)
+    {
+        if (CrashFormat.RequestError(request) is { } bad) { report(bad); return 2; }
+        var all = request.Has(CrashFormat.AllAppsOption);
+        var project = new[] { request.Project, Ws.IsOpen ? Ws.Path : null }
+            .FirstOrDefault(folder => folder != null && File.Exists(Path.Combine(folder, "xtool.yml")));
+        var product = project != null ? ProjectFiles.ReadProductName(project) : null;
+        if (product == null && !all) { report(CrashFormat.NoAppText); return 2; }
+        var since = CrashFormat.Since(request, DateTimeOffset.Now, _lastCommandLineLaunch);
+
+        if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
+        if (DeviceHint.ToolsProblem(State.Status) is { } notReady) { report(notReady); return 5; }
+
+        // The copy's output goes to the window's Device output, as the tab's; its last line says why it failed.
+        string? lastLine = null;
+        var deviceOutput = Output.To(Output.Device);
+        if (!await CrashService.PullAsync(all ? null : product, line => { if (line.Trim().Length > 0) lastLine = line.Trim(); deviceOutput(line); }))
+        {
+            report("Couldn't copy the crash reports from the device" + (lastLine != null ? ": " + lastLine : "."));
+            return 1;
+        }
+        CrashesPanel.RefreshSoon();
+
+        // A report is written after its crash: an older file can't hold a newer report.
+        var read = new List<(CrashReport, DateTimeOffset)>();
+        foreach (var file in CrashService.ReportFiles(all ? null : product).Where(f => f.LastWriteTime >= since.LocalDateTime))
+        {
+            // The project's app's frames are marked by its name; another app's by its path on the device.
+            var appName = product != null && CrashService.IsReportOf(file.Name, product) ? product : null;
+            try { read.Add((CrashReportParser.ParseFile(file.FullName, appName), new DateTimeOffset(file.LastWriteTime))); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        var reports = CrashFormat.Pick(read, since);
+
+        // The project's app's frames, looked up in its last build; another app's stay image + offset.
+        string? note = null;
+        var binary = CrashService.FindBinary(project, product);
+        foreach (var crash in reports)
+        {
+            var frames = CrashFormat.Frames(crash).Where(f => f.Image == product && f.Line == null).ToList();
+            if (frames.Count == 0) continue;
+            if (binary == null)
+            {
+                note ??= $"The app's frames show as image + offset: no build of {product} in the project's xtool folder to look them up in.";
+                continue;
+            }
+            try
+            {
+                var (ran, found, why) = await CrashService.SymbolicateAsync(binary, frames);
+                if (ran && found == 0) note ??= "Some of the app's frames show as image + offset: " + (why ?? "lldb found no lines for them in the last build.");
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                note ??= "The app's frames show as image + offset: lldb didn't run (" + ex.Message + ").";
+            }
+        }
+
+        // lldb's paths are WSL paths: the client prints /mnt/c/... as Windows paths unless --paths wsl, others are mapped here.
+        string MapPath(string path) =>
+            request.WslPaths ? path : PathMap.ToWindows(path, project, Settings.Distro) ?? path;
+        foreach (var crash in reports)
+            foreach (var line in CrashFormat.Lines(crash, MapPath)) report(line);
+        if (note != null) report(note);
+        report(CrashFormat.Result(reports.Count));
+        return 0;
+    }
+
+    /// <summary>
+    /// run/launch --console: launches with the console (taking it over), then prints the app's lines until it
+    /// quits, the --until text or the time; the result line says which. Busy ends once the app is open, as
+    /// without --console: other commands run meanwhile. Ending never stops the app.
+    /// </summary>
+    private async Task<int> FollowFromCommandLineAsync(string id, FollowLimit limit, Action<string> report,
+        string? launchOptions, CancellationToken clientGone)
+    {
+        // The console's session for this launch reports to this follower only (ConsoleSession).
+        var follower = new ConsoleFollower(limit, report);
+        var opens = Build.AppOpens;
+        AppConsole.TakeOver();
+        try
+        {
+            var code = await RunBuildServiceCommandAsync(id, report, launchOptions, follower);
+            // Not opened (failed, stopped, or installed only): the result line above says why.
+            if (code != 0 || Build.AppOpens == opens) return code;
+            var (end, detail) = await follower.WaitAsync(clientGone);
+            report(FollowLimit.Ended(end, limit.Deadline, limit.Until, detail));
+            return FollowLimit.ExitCode(end);
+        }
+        finally
+        {
+            follower.End(FollowEnd.Detached);   // no more lines from here
+        }
+    }
+
+    // The device log stream held for the latest command-line run or launch, so what the app logs is in the buffer
+    // for log. One at a time: the next launch's hold replaces it; Stop in the Device log tab drops it.
+    private IDisposable? _launchLogHold;
+
+    /// <summary>A command-line run or launch is about to start: hold the log stream for the project's app (its
+    /// product name) before it builds or launches, so the app's first lines are caught, and release the previous
+    /// launch's hold once the new one is taken (the stream doesn't stop in between). The hold stays whatever the
+    /// launch's result, until the next command-line launch or Stop in the tab. False when it wasn't taken (no
+    /// device ready, no product name): then it is taken once the app is open.</summary>
+    private bool HoldLogForLaunch()
+    {
+        if (State.Status?.DeviceReady != true) return false;
+        if (((Ws.IsOpen ? ProjectFiles.ReadProductName(Ws.Path) : null) ?? State.Status?.ProductName) is not { Length: > 0 } product)
+            return false;
+        var previous = _launchLogHold;
+        _launchLogHold = DeviceLogStream.Shared.Hold(product);
+        previous?.Dispose();
+        return true;
+    }
+
+    /// <summary>Stop in the Device log tab: the user's Stop wins over the command-line launch's hold (a following
+    /// log command keeps its own).</summary>
+    private void DropLaunchLogHold()
+    {
+        _launchLogHold?.Dispose();
+        _launchLogHold = null;
+    }
+
+    /// <summary>A toolbar command from the command line: its output as it comes, then its result line.</summary>
+    private async Task<int> RunBuildServiceCommandAsync(string command, Action<string> report, string? launchOptions = null,
+        ConsoleFollower? follow = null)
+    {
+        string? last = null;
+        void OnLine(string line)
+        {
+            last = line;
+            report(line);
+        }
+        Build.Line += OnLine;
+        try
+        {
+            var finishes = Build.Finishes;
+            var opens = Build.AppOpens;
+            var heldLog = command is "run" or "open-app" && HoldLogForLaunch();
+            var started = DateTimeOffset.Now;
+            // Notices (why it didn't run) come back as output lines; no dialog waits for an answer.
+            await RunFromCommandLineAsync(command, OnLine, launchOptions, follow);
+            if (!heldLog && Build.AppOpens != opens) HoldLogForLaunch();
+            var ran = Build.Finishes != finishes;
+            // crashes looks back to here by default: only a run or launch that started (not one refused).
+            if (command is "run" or "open-app" && (ran || Build.AppOpens != opens)) _lastCommandLineLaunch = started;
+            // stop fails only when closing the app fails (cancelling a command is a success).
+            var exitRan = command == "stop" ? ran && Build.CommandId == "close-app" : ran;
+            // The result, unless its notice just said it.
+            if (ran && Build.ResultTitle is { } title && title + (Build.ResultMessage is { } m ? ": " + m : "") is var result && result != last)
+                report(result);
+            return CommandChannel.ExitCode(command, exitRan, Build.Phase == BuildPhase.Succeeded);
+        }
+        finally
+        {
+            Build.Line -= OnLine;
+        }
+    }
+
+    /// <summary>
+    /// new (in --in\&lt;name&gt;) and init (in the project folder itself) from the command line. The values are
+    /// checked again here (the pipe takes any request). The result line is the project's path.
+    /// </summary>
+    private async Task<int> CreateFromCommandLineAsync(AgentRequest request, Action<string> report)
+    {
+        if (ProjectInit.RequestError(request) is { } bad) { report(bad); return 2; }
+        var inPlace = request.Command == "init";
+        var location = inPlace ? request.Project : request.Value(ProjectInit.InOption) ?? request.Project;
+        if (location == null || !Path.IsPathFullyQualified(location) || !Directory.Exists(location))
+        {
+            report($"{location ?? "The folder"} doesn't exist.");
+            return 2;
+        }
+        location = Path.TrimEndingDirectorySeparator(Path.GetFullPath(location));
+        string name;
+        if (inPlace)
+        {
+            var blocking = ProjectInit.BlockingEntries(Directory.EnumerateFileSystemEntries(location).Select(e => Path.GetFileName(e)));
+            if (blocking.Count > 0) { report(ProjectInit.BlockingMessage(blocking)); return 2; }
+            if ((request.Value(ProjectInit.NameOption) ?? ProjectInit.NameFromFolder(Path.GetFileName(location))) is not { } named)
+            {
+                report($"The folder's name gives no project name: add {ProjectInit.NameOption} <Name> (a letter, then letters, digits, _).");
+                return 2;
+            }
+            name = named;
+        }
+        else
+        {
+            name = request.Positional[0];
+            if (Path.Exists(Path.Combine(location, name))) { report($"{Path.Combine(location, name)} already exists."); return 2; }
+        }
+        if (Unreachable(location) is { } unreachable) { report(unreachable); return 2; }
+
+        if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
+        var status = State.Status;
+        if (ProjectInit.EnvironmentProblem(status?.WslAvailable == true, status?.DistroPresent == true, Settings.Distro, status?.Xtool) is { } missing)
+        {
+            report("Can't create the project: " + missing);
+            return 5;
+        }
+        // The window may have started a command meanwhile (the pipe checked before the status refresh).
+        if (CommandSpecs.BusyWith(CommandSpecs.All[request.Command], Build.IsRunning ? Build.Command ?? "a command" : null, _creating) is { } busy)
+        {
+            report($"iOS Dev Setup is busy ({busy}). Run {request.Command} when it ends.");
+            return 4;
+        }
+
+        var log = Output.To(Output.General);
+        ShowDock("output", Output.General);
+        log("");
+        log($"===== {(inPlace ? "Make an iOS project" : "New project")} {name}  {DateTime.Now:HH:mm:ss} =====");
+        var created = await CreateProjectAsync(inPlace, location, name, request.Value(ProjectInit.BundleIdOption)!,
+            request.Value(ProjectInit.TemplateOption) ?? "app", request.Has(ProjectInit.GitOption), line => { log(line); report(line); });
+        if (created == null)
+        {
+            report("Couldn't create the project: the lines above say why.");
+            return 1;
+        }
+        if (await OpenCreatedFromCommandLineAsync(created) is { } notOpened) report($"Created, but not opened in the window: {notOpened}");
+        report(request.WslPaths ? Wsl.TryToWslPath(created) ?? created : created);
+        return 0;
+    }
+
+    // The project just made, in the window. init's folder may be open already, as a plain folder.
+    private async Task<string?> OpenCreatedFromCommandLineAsync(string folder)
+    {
+        if (!Ws.IsOpen || !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Ws.Path)), folder, StringComparison.OrdinalIgnoreCase))
+            return await OpenFromCommandLineAsync(folder);
+        await Ws.OpenAsync(folder);   // read it again, now a project
+        return null;
+    }
+
+    private bool _creating;
+
+    /// <summary>A project is being created (New project or new/init): one-at-a-time commands wait.</summary>
+    public bool IsCreating => _creating;
+
+    /// <summary>Makes the project: in <paramref name="location"/>\<paramref name="name"/>, or in
+    /// <paramref name="location"/> itself when <paramref name="inPlace"/>. Its folder, or null.</summary>
+    private async Task<string?> CreateProjectAsync(bool inPlace, string location, string name, string bundleId,
+        string template, bool initGit, Action<string> log)
+    {
+        _creating = true;
+        try
+        {
+            if (!inPlace) return await Actions.NewProjectAsync(location, name, bundleId, log, template, initGit);
+            return await Actions.InitProjectAsync(location, name, bundleId, log, template, initGit) ? location : null;
+        }
+        finally
+        {
+            _creating = false;
+        }
+    }
+
+    private async Task RunCommandAsync(string id, Action<string>? commandLine, string? launchOptions = null, ConsoleFollower? follow = null)
     {
         var previous = _commandLine;
         if (commandLine != null) _commandLine = commandLine;
         try
         {
-            await RunCommandCoreAsync(id, fromCommandLine: commandLine != null);
+            await RunCommandCoreAsync(id, fromCommandLine: commandLine != null, launchOptions, follow);
         }
         catch (Exception ex)
         {
@@ -1207,7 +1667,7 @@ public sealed partial class MainWindow : Window
         return saved;
     }
 
-    private async Task RunCommandCoreAsync(string id, bool fromCommandLine)
+    private async Task RunCommandCoreAsync(string id, bool fromCommandLine, string? launchOptions = null, ConsoleFollower? follow = null)
     {
         if (id.StartsWith("view:", StringComparison.Ordinal)) { Navigate(id[5..]); return; }
         if (id is "run" or "build" or "ipa" or "test" && !await SaveBeforeCommandAsync()) return;
@@ -1217,9 +1677,10 @@ public sealed partial class MainWindow : Window
             case "build":
             case "ipa":
             case "test":
-                await BuildCommandAsync(id);
+                await BuildCommandAsync(id, launchOptions, follow);
                 break;
-            case "stop": await Build.StopAsync(); break;
+            // The console's app too, when one runs (opened by another command, or a command-line --console).
+            case "stop": await Build.StopAsync(AppConsole.ProjectPath); break;
             case "clean":
                 if (!RequireProject() || !await RequireIdleAsync("clean")) return;
                 // Typed as a command, it is meant: the window may not even be in front to answer.
@@ -1232,7 +1693,7 @@ public sealed partial class MainWindow : Window
             case "close-app":
                 if (!RequireProject() || !await RequireIdleAsync(id)) return;
                 ShowDock("output", Output.Build);
-                await (id == "open-app" ? Build.OpenAppAsync() : Build.CloseAppAsync());
+                await (id == "open-app" ? Build.OpenAppAsync(launchOptions, follow) : Build.CloseAppAsync());
                 break;
             case "next-issue": GoToIssue(+1); break;
             case "prev-issue": GoToIssue(-1); break;
@@ -1288,7 +1749,7 @@ public sealed partial class MainWindow : Window
             case "show-monitor": ShowDock("monitor"); break;
             case "start-log":
                 ShowDock("log");
-                if (DeviceLog.IsRunning) DeviceLog.Stop(); else _ = DeviceLog.StartAsync();
+                if (DeviceLog.IsRunning) DeviceLog.Stop(); else DeviceLog.Start();
                 break;
             case "palette": OpenPalette(); break;
             case "screen-window": PopOutScreen(); break;
@@ -1447,7 +1908,7 @@ public sealed partial class MainWindow : Window
         return !Build.IsRunning;
     }
 
-    private async Task BuildCommandAsync(string id)
+    private async Task BuildCommandAsync(string id, string? launchOptions = null, ConsoleFollower? follow = null)
     {
         if (!Ws.IsOpen) { RequireProject(); return; }
         var verb = id switch { "run" => "run again", "ipa" => "export", "test" => "test", _ => "build again" };
@@ -1467,7 +1928,7 @@ public sealed partial class MainWindow : Window
         {
             case "run":
                 ShowDock("output", Output.Build);
-                await Build.RunAsync();
+                await Build.RunAsync(launchOptions, follow);
                 break;
             case "build":
                 ShowDock("output", Output.Build);
@@ -1501,13 +1962,22 @@ public sealed partial class MainWindow : Window
     private async Task OpenFolderAsync()
     {
         if (await Ui.PickFolderAsync() is not { } folder) return;
+        // Empty or a fresh clone: open it and offer to make it a project.
+        if (Actions.CanInitIn(folder))
+        {
+            await OpenProjectAsync(folder);
+            if (Ws.IsOpen && !Ws.IsProject && string.Equals(Ws.Path, Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), StringComparison.OrdinalIgnoreCase))
+                ShowInitNotice(folder);
+            return;
+        }
         if (!File.Exists(Path.Combine(folder, "Package.swift")) && !await Ui.ConfirmAsync(Root.XamlRoot, "Not an xtool project",
                 $"{folder} has no Package.swift. An xtool project has Package.swift and xtool.yml. Open it anyway?", "Open"))
             return;
         await OpenProjectAsync(folder);
     }
 
-    private async Task NewProjectAsync()
+    /// <param name="inThisFolder">Start with "In this folder" chosen (the notice's Make it an iOS project).</param>
+    private async Task NewProjectAsync(bool inThisFolder = false)
     {
         if (State.Status?.Xtool == null)
         {
@@ -1515,13 +1985,26 @@ public sealed partial class MainWindow : Window
                 CommandButton("Environment", "view:environment"));
             return;
         }
+        if (_creating)
+        {
+            ShowNotice(InfoBarSeverity.Informational, "A project is being created", "Wait for it to finish.", Output.General);
+            return;
+        }
         if (!await RequireIdleAsync("create a project")) return;
-        if (await Dialogs.NewProjectDialog.AskAsync(Root.XamlRoot) is not { } answer) return;
+        var here = Ws.IsOpen && !Ws.IsProject && Actions.CanInitIn(Ws.Path) ? Ws.Path : null;
+        if (await Dialogs.NewProjectDialog.AskAsync(Root.XamlRoot, here, inThisFolder) is not { } answer) return;
+        // The command line may have started one while the dialog was open.
+        if (_creating || Build.IsRunning)
+        {
+            ShowNotice(InfoBarSeverity.Informational, "Busy", $"{(_creating ? "A project is being created" : Build.Command + " is running")}: create yours when it ends.", Output.General);
+            return;
+        }
         ShowDock("output", Output.General);
         var log = Output.To(Output.General);
         log("");
-        log($"===== New project {answer.ProjectName}  {DateTime.Now:HH:mm:ss} =====");
-        var folder = await Actions.NewProjectAsync(answer.Location, answer.ProjectName, answer.BundleId, log, answer.TemplateId, answer.InitGit);
+        log($"===== {(answer.InThisFolder ? "Make an iOS project" : "New project")} {answer.ProjectName}  {DateTime.Now:HH:mm:ss} =====");
+        var folder = await CreateProjectAsync(answer.InThisFolder, answer.Location, answer.ProjectName, answer.BundleId,
+            answer.TemplateId, answer.InitGit, log);
         if (folder == null)
         {
             ShowNotice(InfoBarSeverity.Error, "Couldn't create the project", "See the output below.", Output.General);
@@ -1533,6 +2016,30 @@ public sealed partial class MainWindow : Window
             $"Edit Sources in your editor, then press {_keys.ShortcutFor("run") ?? "F5"} to build and run it on the device.", null,
             CommandButton(EditorLauncher.EditorName() is { } editor ? $"Open in {editor}" : "Open folder", "editor"),
             CommandButton("Run", "run"));
+    }
+
+    /// <summary>The folder isn't a project but can become one: Make it an iOS project... opens it (if it
+    /// isn't open yet) and New project with "In this folder" chosen.</summary>
+    private void ShowInitNotice(string folder)
+    {
+        var make = new Button { Content = "Make it an iOS project..." };
+        make.Click += async (_, _) =>
+        {
+            NoticeBar.IsOpen = false;
+            try
+            {
+                if (!Ws.IsOpen || !string.Equals(Ws.Path, Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), StringComparison.OrdinalIgnoreCase))
+                    await OpenProjectAsync(folder);
+                await NewProjectAsync(inThisFolder: true);
+            }
+            catch (Exception ex)
+            {
+                App.LogCrash(ex);
+                ShowNotice(InfoBarSeverity.Error, "Something went wrong", ex.Message, null);
+            }
+        };
+        ShowNotice(InfoBarSeverity.Informational, "Not an xtool project",
+            $"{Path.GetFileName(folder)} is empty or a fresh clone: it can become an iOS project in place, its files kept.", null, make);
     }
 
     private async Task SetUpVsCodeAsync()

@@ -64,6 +64,20 @@ hand (**Save** or **Revert** at the bottom):
 
 ![The project's Info and permissions tab](images/project-settings.png)
 
+**New project...** (File menu, Ctrl+Shift+N) asks for a name, a bundle ID (your own, not
+`com.example...`), a template and git, then makes the project with xtool and opens it. Two choices
+at the top:
+
+- **In a new folder**: the project goes in a new folder named after it, in **Location**.
+- **In this folder**: the project goes in the folder open now, when it is empty or a fresh clone
+  (only `.git`, `README`, `LICENSE`, `.gitignore`, `.gitattributes`, `.github`, `.vscode`,
+  `docs`). Those files stay; `.gitignore` gets the build folders' lines it lacks. The name starts
+  as the folder's.
+
+Opening such a folder (**Open folder...**, or `iOSDevSetup.exe <folder>`) shows a notice, **Not an
+xtool project**, with **Make it an iOS project...**: it opens New project with **In this folder**
+chosen. The command line does the same with `new` and `init` ([Command line](cli.md#making-a-project-new-and-init)).
+
 ### Screen (Ctrl+2)
 
 The live device screen over the USB cable (iOS 27 or later). Click and drag to touch, type to send
@@ -106,7 +120,9 @@ another program is reloaded; if it also has unsaved edits, you choose **Reload**
   files open in the built-in editor or in that program, and how VS Code opens projects (with the
   WSL extension, automatically, or on Windows).
 - **Run**: follow the device log, open the app with its console, build when a Swift file is saved
-  (errors reach Issues a few seconds after saving in your editor).
+  (errors reach Issues a few seconds after saving in your editor), and **Let the command line touch
+  the device**: on (the default), `tap`, `swipe`, `type` and `press` act on the device's screen
+  ([Command line](cli.md#touch-tap-swipe-type-press)); off, they return 5.
 - **Notifications** when a build, test or run ends while the window is in the background.
 - **Appearance**: theme (Windows setting, light, dark), compact mode, the editor's font size.
 - **WSL distribution** that holds the build tools, the Xcode SDK, the data folder, and versions.

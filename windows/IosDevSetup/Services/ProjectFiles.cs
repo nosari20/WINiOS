@@ -8,13 +8,10 @@ public static partial class ProjectFiles
     [GeneratedRegex(@"^(\s*bundleID:\s*)(\S*)(.*)$")]
     private static partial Regex BundleLineRegex();
 
-    [GeneratedRegex(@"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")]
-    private static partial Regex BundleIdRegex();
-
     [GeneratedRegex(@"name:\s*""([^""]+)""")]
     private static partial Regex PackageNameRegex();
 
-    public static bool IsValidBundleId(string value) => BundleIdRegex().IsMatch(value);
+    public static bool IsValidBundleId(string value) => ProjectInit.IsValidBundleId(value);
 
     /// <summary>The package name in Package.swift (xtool's product and the app's process name), or null.</summary>
     public static string? ReadProductName(string projectPath)
