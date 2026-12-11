@@ -1,6 +1,6 @@
 # Terminal panel: PowerShell and bash inside the app
 
-Status: design, 2026-12-11. Builds on branch `device-remote` (Terminal menu, `TerminalLaunch`).
+Status: built, 2026-12-11 (branch `terminal-panel`, checked by hand). Builds on branch `device-remote` (Terminal menu, `TerminalLaunch`).
 
 ## Why
 

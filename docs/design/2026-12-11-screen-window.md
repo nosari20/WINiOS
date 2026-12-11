@@ -1,6 +1,6 @@
 # The screen's own window, in the IDE's style
 
-Status: design, 2026-12-11 (small change on branch `device-remote`).
+Status: built, 2026-12-11 (small change on branch `device-remote`, checked by hand).
 
 ## Why
 
