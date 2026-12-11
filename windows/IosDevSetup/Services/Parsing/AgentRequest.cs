@@ -78,6 +78,12 @@ public static class CommandSpecs
             [FollowLimit.ForOption] = OptionKind.Value,
             [FollowLimit.UntilOption] = OptionKind.Value,
         }, OneAtATime: false),
+        // Never busy, never switches the project: prints the app's crash reports with their lines.
+        new("crashes", 0, 0, new Dictionary<string, OptionKind>
+        {
+            [CrashFormat.SinceOption] = OptionKind.Value,
+            [CrashFormat.AllAppsOption] = OptionKind.Flag,
+        }, OneAtATime: false),
         // They make the project, then open it themselves.
         new("new", 1, 1, new Dictionary<string, OptionKind>
         {
@@ -268,4 +274,29 @@ public static partial class Durations
 
     [GeneratedRegex("^([0-9]+)(ms|s|m)$")]
     private static partial Regex DurationRegex();
+
+    /// <summary>The longest look back for crashes --since.</summary>
+    public static readonly TimeSpan MaxSince = TimeSpan.FromDays(30);
+
+    /// <summary>How far back crashes --since looks: a whole number with ms, s, m, h or d; above zero and at most
+    /// 30 days. Null otherwise. (<see cref="Parse"/>, for following, stays within an hour.)</summary>
+    public static TimeSpan? ParseSince(string text)
+    {
+        if (SinceRegex().Match(text) is not { Success: true } m
+            || !long.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+            || count <= 0 || count > MaxSince.TotalMilliseconds)
+            return null;
+        var duration = m.Groups[2].Value switch
+        {
+            "ms" => TimeSpan.FromMilliseconds(count),
+            "s" => TimeSpan.FromSeconds(count),
+            "m" => TimeSpan.FromMinutes(count),
+            "h" => TimeSpan.FromHours(count),
+            _ => TimeSpan.FromDays(count),
+        };
+        return duration <= MaxSince ? duration : null;
+    }
+
+    [GeneratedRegex("^([0-9]+)(ms|s|m|h|d)$")]
+    private static partial Regex SinceRegex();
 }

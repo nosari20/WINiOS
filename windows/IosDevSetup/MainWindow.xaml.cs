@@ -1201,6 +1201,8 @@ public sealed partial class MainWindow : Window
                 if (bad != null) { report(bad); return 2; }
                 // launch: Product > Open app (no build); it needs the app installed.
                 var id = request.Command == "launch" ? "open-app" : "run";
+                // crashes looks back to here by default.
+                _lastCommandLineLaunch = DateTimeOffset.Now;
                 return FollowLimit.FromRequest(request) is { } limit
                     ? await FollowFromCommandLineAsync(id, limit, report, launchOptions, clientGone)
                     : await RunBuildServiceCommandAsync(id, report, launchOptions);
@@ -1211,6 +1213,8 @@ public sealed partial class MainWindow : Window
                 return await ScreenshotFromCommandLineAsync(request, report);
             case "log":
                 return await LogFromCommandLineAsync(request, report, clientGone);
+            case "crashes":
+                return await CrashesFromCommandLineAsync(request, report);
             default:
                 report($"Unknown command: {request.Command}.");
                 return 2;
@@ -1339,6 +1343,82 @@ public sealed partial class MainWindow : Window
             hold?.Dispose();
         }
         report(LogFormat.Result(Volatile.Read(ref count)));
+        return 0;
+    }
+
+    // When the last command-line run or launch of this session started (memory only): crashes' default look back.
+    private DateTimeOffset? _lastCommandLineLaunch;
+
+    /// <summary>
+    /// crashes from the command line: copies the device's new reports of the app (the product of the project given,
+    /// else of the open one; never opens or switches it) or of every app (--all-apps), and prints those since --since
+    /// (default: the last command-line run or launch, else 24 h), oldest first, the app's frames looked up in the
+    /// project's last build when it is there (<see cref="CrashFormat"/>).
+    /// </summary>
+    private async Task<int> CrashesFromCommandLineAsync(AgentRequest request, Action<string> report)
+    {
+        if (CrashFormat.RequestError(request) is { } bad) { report(bad); return 2; }
+        var all = request.Has(CrashFormat.AllAppsOption);
+        var project = new[] { request.Project, Ws.IsOpen ? Ws.Path : null }
+            .FirstOrDefault(folder => folder != null && File.Exists(Path.Combine(folder, "xtool.yml")));
+        var product = project != null ? ProjectFiles.ReadProductName(project) : null;
+        if (product == null && !all) { report(CrashFormat.NoAppText); return 2; }
+        var since = CrashFormat.Since(request, DateTimeOffset.Now, _lastCommandLineLaunch);
+
+        if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
+        if (DeviceHint.ToolsProblem(State.Status) is { } notReady) { report(notReady); return 5; }
+
+        // The copy's output goes to the window's Device output, as the tab's; its last line says why it failed.
+        string? lastLine = null;
+        var deviceOutput = Output.To(Output.Device);
+        if (!await CrashService.PullAsync(all ? null : product, line => { if (line.Trim().Length > 0) lastLine = line.Trim(); deviceOutput(line); }))
+        {
+            report("Couldn't copy the crash reports from the device" + (lastLine != null ? ": " + lastLine : "."));
+            return 1;
+        }
+        CrashesPanel.RefreshSoon();
+
+        // A report is written after its crash: an older file can't hold a newer report.
+        var read = new List<(CrashReport, DateTimeOffset)>();
+        foreach (var file in CrashService.ReportFiles(all ? null : product).Where(f => f.LastWriteTime >= since.LocalDateTime))
+        {
+            // The project's app's frames are marked by its name; another app's by its path on the device.
+            var appName = product != null && CrashService.IsReportOf(file.Name, product) ? product : null;
+            try { read.Add((CrashReportParser.ParseFile(file.FullName, appName), new DateTimeOffset(file.LastWriteTime))); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        var reports = CrashFormat.Pick(read, since);
+
+        // The project's app's frames, looked up in its last build; another app's stay image + offset.
+        string? note = null;
+        var binary = CrashService.FindBinary(project, product);
+        foreach (var crash in reports)
+        {
+            var frames = CrashFormat.Frames(crash).Where(f => f.Image == product && f.Line == null).ToList();
+            if (frames.Count == 0) continue;
+            if (binary == null)
+            {
+                note ??= $"The app's frames show as image + offset: no build of {product} in the project's xtool folder to look them up in.";
+                continue;
+            }
+            try
+            {
+                var (ran, found, why) = await CrashService.SymbolicateAsync(binary, frames);
+                if (ran && found == 0) note ??= "Some of the app's frames show as image + offset: " + (why ?? "lldb found no lines for them in the last build.");
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                note ??= "The app's frames show as image + offset: lldb didn't run (" + ex.Message + ").";
+            }
+        }
+
+        // lldb's paths are WSL paths: the client prints /mnt/c/... as Windows paths unless --paths wsl, others are mapped here.
+        string MapPath(string path) =>
+            request.WslPaths ? path : PathMap.ToWindows(path, project, Settings.Distro) ?? path;
+        foreach (var crash in reports)
+            foreach (var line in CrashFormat.Lines(crash, MapPath)) report(line);
+        if (note != null) report(note);
+        report(CrashFormat.Result(reports.Count));
         return 0;
     }
 

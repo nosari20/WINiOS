@@ -54,7 +54,7 @@ public static class CommandChannel
         The command runs in the iOS Dev Setup window (started if needed), as its toolbar would, on the
         project in the current folder, with the scheme chosen there (Debug or Release). Its output is
         printed as it comes; the last line is the result. build, run, launch, test, ipa, clean, new, init:
-        one at a time, here or in the window; stop, screenshot and log any time.
+        one at a time, here or in the window; stop, screenshot, log and crashes any time.
 
         Commands (each returns when it has finished)
           build   Build the app. Errors: path/File.swift:12:5: error: message (warnings alike).
@@ -70,6 +70,10 @@ public static class CommandChannel
           log     Print the app's device log (Logger, os_log, NSLog) kept since run or launch, one
                   entry per line: HH:mm:ss.fff LEVEL Process[pid] Subsystem: message; last line:
                   <n> log lines. No log kept yet: it starts one and follows 10s. Needs the device.
+          crashes Print the app's crash reports since the last run/launch here (else 24h), oldest
+                  first: time process: exception (signal) reason, then the crashing lines of its
+                  code, path/File.swift:17:26: symbol (from the last build). Last line: <n> crash
+                  reports. Needs the device.
           new     new <Name> --bundle-id <id>: make a project in <Name> (in --in or the current folder).
           init    init --bundle-id <id>: make the current folder (empty or a fresh clone) a project;
                   README, LICENSE and .gitignore stay. Other files there: exit 2, naming them.
@@ -96,6 +100,8 @@ public static class CommandChannel
           --level <level>     log: debug, info (default), notice, error or fault, and the levels above.
           --all-processes     log: every process, not only the project's app and its extensions.
           --grep <text>       log: only entries holding this text (any case).
+          --since <duration>  crashes: look back this far: 30m, 2h, 7d (max 30d).
+          --all-apps          crashes: every app's reports (only the project's app gets lines).
           --out <file.png>    screenshot: a full or relative path to a .png (its folder must exist).
           --bundle-id <id>    new, init: the app's ID, com.<you>.<name>. Required: ask the user for
                               their prefix (com.example is refused).

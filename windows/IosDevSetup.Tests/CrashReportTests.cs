@@ -13,7 +13,7 @@ public class CrashReportTests
     // is what lldb 21 printed for this report. Identifiers are zeroed, the system images' UUIDs
     // are made up. System reports come from an iPad, cut down to the fields that matter.
 
-    private const string SwiftFatalError = """
+    internal const string SwiftFatalError = """
         {"app_name":"CrashDemo","timestamp":"2026-12-10 08:57:01.00 +0100","app_version":"1.0","slice_uuid":"4c4c44fc-5555-3144-a157-0067f10af0e1","adam_id":"0","build_version":"1","platform":2,"bundleID":"com.example.CrashDemo","share_with_app_devs":0,"is_first_party":0,"bug_type":"309","os_version":"iPhone OS 27.0.1 (24A446)","roots_installed":0,"name":"CrashDemo","incident_id":"00000000-0000-4000-8000-000000000000"}
         {
           "uptime" : 2400,
@@ -116,7 +116,7 @@ public class CrashReportTests
         """;
 
     // An uncaught Objective-C exception: abort() on the main thread, the throw site in lastExceptionBacktrace.
-    private const string UncaughtException = """
+    internal const string UncaughtException = """
         {"app_name":"CrashDemo","timestamp":"2026-12-10 09:12:40.00 +0100","app_version":"1.0","build_version":"1","bundleID":"com.example.CrashDemo","bug_type":"309","os_version":"iPhone OS 27.0.1 (24A446)","name":"CrashDemo","incident_id":"00000000-0000-4000-8000-000000000000"}
         {
           "procName" : "CrashDemo",
@@ -172,7 +172,7 @@ public class CrashReportTests
         }
         """;
 
-    private const string Jetsam = """
+    internal const string Jetsam = """
         {"bug_type":"298","timestamp":"2026-11-28 18:25:32.00 +0100","os_version":"iPhone OS 27.0.1 (24A446)","roots_installed":0,"incident_id":"00000000-0000-4000-8000-000000000000"}
         {
           "build" : "iPhone OS 27.0.1 (24A446)",
@@ -555,7 +555,7 @@ public class CrashReportTests
 
     // What lldb 21 (swiftly, WSL Ubuntu) printed for BuildLldbCommand(Binary, AppFrames) on the real
     // debug build of the fixture's app (paths shortened).
-    private const string LldbDebugOutput = """
+    internal const string LldbDebugOutput = """
         (lldb) target create --arch arm64 "/mnt/c/Projects/CrashDemo/xtool/CrashDemo.app/CrashDemo"
         Current executable set to '/mnt/c/Projects/CrashDemo/xtool/CrashDemo.app/CrashDemo' (arm64).
         (lldb) target modules load --uuid 4c4c44fc-5555-3144-a157-0067f10af0e1 --file "CrashDemo" __TEXT 0x102b48000

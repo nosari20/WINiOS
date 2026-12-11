@@ -49,6 +49,7 @@ the window's toolbar (Debug or Release).
 | `clean` | Deletes the project's `.build` and `xtool` folders, without asking | | when they're gone |
 | `screenshot` | Saves the device's screen as a PNG and prints its path and pixel size; works while a build runs and never switches the window's project (see [Screenshot](#screenshot)) | the device | when it's saved |
 | `log` | Prints the app's device log (`Logger`, `os_log`, `NSLog`) kept since `run` or `launch`, then follows new entries with `--for`/`--until`; works any time and never switches the window's project (see [Device log](#device-log)) | the device | when it's printed, or the follow ends |
+| `crashes` | Copies the app's crash reports from the device and prints those since the last command-line `run` or `launch` (else the last 24 h), each with the crashing lines of the project's code; works any time and never switches the window's project (see [Crash reports](#crash-reports)) | the device | when they're printed |
 | `new` | `new <Name> --bundle-id <id>`: makes a project in a new folder `<Name>`, then opens it in the window (see [Making a project](#making-a-project-new-and-init)) | xtool | when it's made |
 | `init` | `init --bundle-id <id>`: makes the current folder (or `--project`), empty or a fresh clone, a project in place, then opens it | xtool | when it's made |
 
@@ -243,6 +244,46 @@ $ iOSDevSetup.exe log --for 5s
 2 log lines.
 ```
 
+### Crash reports
+
+```
+iOSDevSetup.exe crashes [--since <duration>] [--all-apps]
+```
+
+Copies the new crash reports from the device, as the window's Crashes tab does, and prints those
+written since the last command-line `run` or `launch` of this window session (else in the last 24
+hours; `--since` looks back as far as it says: `30m`, `2h`, `7d`, at most `30d`), oldest first, so
+the newest is last. Each report is a line with its time (the device's clock), process, exception,
+signal and reason, then one line per frame of the app's own code where it crashed (where an
+uncaught exception was thrown, when the report has that), looked up in the project's last build
+(its `xtool` folder) like the tab's "Find lines":
+
+```
+<path>:<line>:<col>: <symbol>
+```
+
+The path is per `--paths`. A frame that can't be looked up (no build, a build other than the one
+that crashed, another app's code) prints as `<image> + 0x<offset>`, with the report's symbol when
+it has one, and one line says why before the result. The last line is the result,
+`<n> crash reports.`, and the exit code is 0 (even for 0 reports).
+
+- The app is the product of the project (`--project`, or the current folder, when it is an xtool
+  project, else the project open in the window). The window's project isn't switched. Without a
+  project, `--all-apps` is needed (else exit code 2:
+  `Run crashes in a project folder, give --project, or use --all-apps.`).
+- `--all-apps`: every app's reports (and the system's, such as out-of-memory events); only the
+  project's app, when there is one, is looked up in the build.
+- Without a device that is ready, it prints why and returns 5; when copying fails, 1 with the
+  tool's last line.
+
+```
+$ iOSDevSetup.exe crashes
+2026-12-10 08:56:59 MyApp: EXC_BREAKPOINT (SIGTRAP) MyApp/ContentView.swift:17: Fatal error: Index out of range
+C:\src\MyApp\Sources\MyApp\ContentView.swift:17:26: ContentView.crash(at:)
+C:\src\MyApp\Sources\MyApp\ContentView.swift:10:17: closure #1 in closure #1 in ContentView.body.getter
+1 crash reports.
+```
+
 ## Options
 
 | Option | Meaning |
@@ -259,6 +300,8 @@ $ iOSDevSetup.exe log --for 5s
 | `--level <level>` | `log`: `debug`, `info`, `notice`, `error` or `fault`: that level and the ones above. Default: `info`. |
 | `--all-processes` | `log`: every process's entries, not only the project's app and its extensions. Needed without a project. |
 | `--grep <text>` | `log`: only entries whose message, process or subsystem holds this text (any case). |
+| `--since <duration>` | `crashes`: how far back to look (`30m`, `2h`, `7d`; whole numbers with `ms`, `s`, `m`, `h` or `d`; at most `30d`). Default: since the last command-line `run` or `launch` in this window session, else 24 h. |
+| `--all-apps` | `crashes`: every app's reports, not only the project's app. Needed without a project. |
 | `--out <file.png>` | `screenshot`: where to save: a `.png` path in an existing folder. Default: the project's `xtool\screenshots` folder. |
 | `--bundle-id <id>` | `new`, `init`: the app's bundle ID, `com.<you>.<name>`. Required; `com.example.*` is refused. |
 | `--in <folder>` | `new`: the folder the project's folder is made in. Default: the current folder. |
@@ -308,10 +351,10 @@ Known limits, in this version:
 |---|---|---|
 | 0 | Succeeded | Go on. After `run`, a last line `The app is installed...` means the app isn't open: ask the user. |
 | 1 | Failed; the last line says why | Compile errors or failed tests: fix them, run again. After `--console`, `App crashed: ...`: fix the crash. Anything else (`Not signed in`, `Apple ID sign-in needed`, `Device not ready`, `Install failed`): ask the user. |
-| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file, `--for`/`--until` without `--console`, `--console` with `--no-wait`; for `log`, no project and no `--all-processes`, a bad `--level`, `--for`/`--until` with `--no-wait`; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
+| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file, `--for`/`--until` without `--console`, `--console` with `--no-wait`; for `log`, no project and no `--all-processes`, a bad `--level`, `--for`/`--until` with `--no-wait`; for `crashes`, no project and no `--all-apps`, a bad `--since`; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
 | 3 | The window didn't start | Ask the user to look at iOS Dev Setup. |
 | 4 | Busy with another command, maybe the user's | Wait (half a minute or so) and run again. Don't `stop` what you didn't start. |
-| 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`), or no device ready for `screenshot` or `log`: ask the user. |
+| 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`), or no device ready for `screenshot`, `log` or `crashes`: ask the user. |
 
 If the last line isn't about your code, ask the user rather than retrying.
 

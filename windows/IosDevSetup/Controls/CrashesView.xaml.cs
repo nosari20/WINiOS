@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Text.RegularExpressions;
 using IosDevSetup.Services;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -71,7 +70,7 @@ public sealed partial class CrashesView : UserControl
         UpdateButtons();
     }
 
-    private static string Root => Path.Combine(AppSettings.DataDir, "crashes");
+    private static string Root => CrashService.Root;
 
     private static string? Product => Workspace.Current.IsOpen ? State.Status?.ProductName : null;
 
@@ -110,18 +109,10 @@ public sealed partial class CrashesView : UserControl
         _loaded = true;
         var selected = (ReportsList.SelectedItem as CrashItem)?.Report.FilePath;
         _items.Clear();
-        if (Directory.Exists(Root))
+        foreach (var file in CrashService.ReportFiles(AppOnly ? Product : null).Take(300))
         {
-            var product = AppOnly ? Product : null;
-            var files = new DirectoryInfo(Root).EnumerateFiles("*.ips", SearchOption.AllDirectories)
-                .Where(f => product == null || f.Name.StartsWith(product + "-", StringComparison.Ordinal) || f.Name.StartsWith(product + ".", StringComparison.Ordinal))
-                .GroupBy(f => f.Name).Select(g => g.First())  // the same report in "all" and the app's folder
-                .OrderByDescending(f => f.LastWriteTimeUtc).Take(300);
-            foreach (var file in files)
-            {
-                try { _items.Add(new CrashItem { Report = CrashReportParser.ParseFile(file.FullName, Product) }); }
-                catch (IOException) { }
-            }
+            try { _items.Add(new CrashItem { Report = CrashReportParser.ParseFile(file.FullName, Product) }); }
+            catch (IOException) { }
         }
         var count = _items.Count;
         EmptyText.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -144,12 +135,10 @@ public sealed partial class CrashesView : UserControl
         UpdateButtons();
         StateText.Text = "Copying reports from the device...";
         var product = AppOnly ? Product : null;
-        var folder = Path.Combine(Root, product != null && SafeNameRegex().IsMatch(product) ? product : "all");
         var log = Output.To(Output.Device);
         try
         {
-            var match = product != null ? "^" + Regex.Escape(product) + "[-.]" : null;
-            if (!await Actions.PullCrashesAsync(folder, match, log))
+            if (!await CrashService.PullAsync(product, log))
                 Notice?.Invoke(this, "Couldn't copy the crash reports: see the Device output.");
         }
         finally
@@ -234,14 +223,8 @@ public sealed partial class CrashesView : UserControl
         if (_frames.FirstOrDefault(f => f.Frame.IsAppImage) is { } first) FramesList.ScrollIntoView(first);
     }
 
-    private static string? FindBinary(CrashReport report)
-    {
-        if (!Workspace.Current.IsOpen) return null;
-        var image = report.AppFrames.FirstOrDefault()?.Image;
-        if (image == null || !SafeNameRegex().IsMatch(image)) return null;
-        var path = Path.Combine(Workspace.Current.Path, "xtool", image + ".app", image);
-        return File.Exists(path) ? path : null;
-    }
+    private static string? FindBinary(CrashReport report) =>
+        CrashService.FindBinary(Workspace.Current.IsOpen ? Workspace.Current.Path : null, report.AppFrames.FirstOrDefault()?.Image);
 
     private async void Symbolicate_Click(object sender, RoutedEventArgs e)
     {
@@ -258,20 +241,15 @@ public sealed partial class CrashesView : UserControl
             return;
         }
         var frames = (report.LastExceptionBacktrace ?? []).Concat(report.CrashedThread).ToList();
-        var command = CrashSymbolicator.BuildLldbCommand(Wsl.ToWslPath(binary), frames);
-        if (command == null) return;
+        if (CrashSymbolicator.BuildLldbCommand(Wsl.ToWslPath(binary), frames) == null) return;
         _busy = true;
         UpdateButtons();
         StateText.Text = "Looking up the app's frames...";
-        var output = new System.Text.StringBuilder();
         try
         {
-            await Wsl.RunAsync(State.Settings.Distro, command, line => { lock (output) output.AppendLine(line); });
-            var text = output.ToString();
-            var found = CrashSymbolicator.ApplyLldbOutput(text, frames);
+            var (_, found, why) = await CrashService.SymbolicateAsync(binary, frames);
             if (found == 0)
             {
-                var why = CrashSymbolicator.DescribeLldbError(text);
                 StateText.Text = why ?? "No lines found for the app's frames.";
                 if (!quiet && why != null) Notice?.Invoke(this, why);
             }
@@ -306,7 +284,4 @@ public sealed partial class CrashesView : UserControl
         Open(FramesList.SelectedItem as FrameRow);
         e.Handled = true;
     }
-
-    [GeneratedRegex("^[A-Za-z0-9_]+$")]
-    private static partial Regex SafeNameRegex();
 }

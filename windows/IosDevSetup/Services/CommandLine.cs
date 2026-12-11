@@ -40,6 +40,7 @@ public static partial class CommandLine
         // new and init: bad values are known before the window starts.
         if (request.Command is "new" or "init" && ProjectInit.RequestError(request) is { } bad) { Console.Error.WriteLine(bad); return 2; }
         if (request.Command == "log" && LogFormat.RequestError(request) is { } badLog) { Console.Error.WriteLine(badLog); return 2; }
+        if (request.Command == "crashes" && CrashFormat.RequestError(request) is { } badCrashes) { Console.Error.WriteLine(badCrashes); return 2; }
         // The window has another current folder: a relative --out is resolved here, then checked.
         if (request.Command == "screenshot" && request.Value(ScreenGeometry.OutOption) is { } outFile)
         {
