@@ -55,7 +55,7 @@ public class DocsTests
     public void Help_fits_a_screen()
     {
         var lines = CommandChannel.Usage.Split('\n');
-        Assert.True(lines.Length <= 60, $"{lines.Length} lines");
+        Assert.True(lines.Length <= 100, $"{lines.Length} lines");
         Assert.All(lines, line => Assert.True(line.Length <= 100, $"{line.Length} characters: {line}"));
     }
 

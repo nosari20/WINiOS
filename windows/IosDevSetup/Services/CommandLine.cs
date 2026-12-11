@@ -34,26 +34,25 @@ public static partial class CommandLine
                 return 2;
         }
 
-        var command = args[0];
-        var (options, error) = CommandChannel.ParseOptions(args[1..]);
-        if (options == null) { Console.Error.WriteLine(error); Usage(); return 2; }
-        var (project, wslPaths, wait) = (options.Project ?? Environment.CurrentDirectory, options.WslPaths, options.Wait);
+        var (request, error) = AgentRequest.Parse(args[0], args[1..]);
+        if (request == null) { Console.Error.WriteLine(error); Usage(); return 2; }
+        var project = request.Project ?? Environment.CurrentDirectory;
         // From WSL, a path may come as /mnt/c/...: the app wants a Windows path.
         if (WslDriveRegex().Match(project) is { Success: true } m)
             project = $"{char.ToUpperInvariant(m.Groups[1].Value[0])}:\\" + m.Groups[2].Value.Replace('/', '\\');
-        project = Path.GetFullPath(project);
+        request = request with { Project = Path.GetFullPath(project) };
 
         using var pipe = Connect(startApp: true);
         if (pipe == null) { Console.Error.WriteLine("iOS Dev Setup didn't start."); return 3; }
         var reader = new StreamReader(pipe, Encoding.UTF8);
         var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
-        writer.WriteLine(string.Join('\t', "run", command, project, wait ? "1" : "0"));
+        writer.WriteLine("agent\t" + request.ToJson());
         while (reader.ReadLine() is { } line)
         {
             if (line.StartsWith("L\t", StringComparison.Ordinal))
             {
                 var text = line[2..];
-                Console.Out.WriteLine(wslPaths ? text : ToWindowsPaths(text));
+                Console.Out.WriteLine(request.WslPaths ? text : ToWindowsPaths(text));
             }
             else if (line.StartsWith("E\t", StringComparison.Ordinal))
                 return int.TryParse(line.AsSpan(2), out var code) ? code : 1;

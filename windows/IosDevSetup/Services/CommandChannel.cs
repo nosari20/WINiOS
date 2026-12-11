@@ -6,15 +6,16 @@ namespace IosDevSetup.Services;
 /// <summary>
 /// What the command-line client and the running app share: the pipe's name and the requests.
 /// One request line per connection, tab-separated: "activate", "open\t&lt;folder&gt;" or
-/// "run\t&lt;command&gt;\t&lt;folder&gt;\t&lt;wait 0|1&gt;". The app answers with "L\t&lt;output line&gt;" lines and
-/// ends with "E\t&lt;exit code&gt;".
+/// "agent\t&lt;json&gt;" (an <see cref="AgentRequest"/>; an older exe's "run\t&lt;command&gt;\t&lt;folder&gt;\t&lt;wait 0|1&gt;"
+/// still works). The app answers with "L\t&lt;output line&gt;" lines and ends with "E\t&lt;exit code&gt;".
 /// </summary>
 public static class CommandChannel
 {
-    /// <summary>Commands the command line may run.</summary>
-    public static readonly string[] Commands = ["build", "run", "test", "stop", "ipa", "clean"];
+    /// <summary>Commands the command line may run, in the help's order (<see cref="CommandSpecs"/>).</summary>
+    public static readonly string[] Commands = [.. CommandSpecs.Ordered.Select(spec => spec.Name)];
 
-    public const string ProjectOption = "--project", PathsOption = "--paths", NoWaitOption = "--no-wait";
+    public const string ProjectOption = CommandSpecs.ProjectOption, PathsOption = CommandSpecs.PathsOption,
+        NoWaitOption = CommandSpecs.NoWaitOption;
 
     /// <summary>The command line's options (DocsTests checks the help and docs/cli.md name each).</summary>
     public static readonly string[] Options = [ProjectOption, PathsOption, NoWaitOption];
@@ -30,31 +31,10 @@ public static class CommandChannel
         return args.Length == 1 && directoryExists(args[0]) ? CommandArgs.OpenFolder : CommandArgs.Unknown;
     }
 
-    /// <summary>Reads the options after the command. Error: what to print (exit code 2).</summary>
-    public static (CommandOptions? Options, string? Error) ParseOptions(IReadOnlyList<string> args)
-    {
-        string? project = null;
-        bool wslPaths = false, wait = true;
-        for (var i = 0; i < args.Count; i++)
-        {
-            switch (args[i])
-            {
-                case ProjectOption when i + 1 < args.Count: project = args[++i]; break;
-                case PathsOption when i + 1 < args.Count:
-                    if (args[++i] is not ("windows" or "wsl")) return (null, $"Unknown value for {PathsOption}: {args[i]} (windows or wsl).");
-                    wslPaths = args[i] == "wsl";
-                    break;
-                case NoWaitOption: wait = false; break;
-                default: return (null, $"Unknown argument: {args[i]}");
-            }
-        }
-        return (new CommandOptions(project, wslPaths, wait), null);
-    }
-
     /// <summary>
     /// iOSDevSetup.exe --help. Written for an AI agent or a script as much as for a person: an agent runs
     /// --help first, so everything it needs to drive the command line is here (docs/cli.md has the rest).
-    /// At most 60 lines of 100 characters (DocsTests).
+    /// At most 100 lines of 100 characters (DocsTests).
     /// </summary>
     public static readonly string Usage = """
         iOS Dev Setup: build, test and run iOS apps on an iPhone or iPad from Windows (xtool in WSL).
@@ -132,6 +112,3 @@ public enum CommandArgs
     /// <summary>Anything else: a mistyped command or option. Exit code 2, never the window.</summary>
     Unknown,
 }
-
-/// <summary>The command line's options: the project (null: the current folder), WSL paths, waiting.</summary>
-public sealed record CommandOptions(string? Project, bool WslPaths, bool Wait);

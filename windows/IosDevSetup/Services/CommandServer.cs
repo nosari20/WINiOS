@@ -7,7 +7,7 @@ namespace IosDevSetup.Services;
 /// <summary>
 /// The running app's end of <see cref="CommandChannel"/>: a second start brings this window forward
 /// (or opens a folder in it), and "iOSDevSetup.exe build" runs Build here and gets its output.
-/// Only the same user can connect; only the commands of <see cref="CommandChannel.Commands"/> run.
+/// Only the same user can connect; only the commands of <see cref="CommandSpecs.All"/> run.
 /// </summary>
 public static class CommandServer
 {
@@ -76,6 +76,7 @@ public static class CommandServer
         catch (Exception ex) when (ex is IOException or OperationCanceledException) { return; }
         if (request == null) return;
         var parts = request.Split('\t');
+        AgentRequest? agent = null;
 
         switch (parts[0])
         {
@@ -85,7 +86,12 @@ public static class CommandServer
             case "open" when parts.Length >= 2 && Directory.Exists(parts[1]):
                 queue.TryEnqueue(() => { window.BringToFront(); _ = window.OpenFromCommandLineAsync(parts[1], canAsk: true); });
                 return;
-            case "run" when parts.Length >= 4 && CommandChannel.Commands.Contains(parts[1]):
+            case "agent" when parts.Length >= 2 && AgentRequest.FromJson(request["agent\t".Length..]) is { } parsed && CommandSpecs.All.ContainsKey(parsed.Command):
+                agent = parsed;
+                break;
+            // An older iOSDevSetup.exe driving this window.
+            case "run" when parts.Length >= 4 && CommandSpecs.All.ContainsKey(parts[1]):
+                agent = new AgentRequest(parts[1], parts[2], WslPaths: false, Wait: parts[3] == "1", [], new Dictionary<string, IReadOnlyList<string>>());
                 break;
 #if DEBUG
             // Checks of the built-in editor drive the page without the keyboard (Debug builds, IOSDEVSETUP_EDITOR_TEST=1).
@@ -141,51 +147,35 @@ public static class CommandServer
                 return;
         }
 
-        var (command, folder, wait) = (parts[1], parts[2], parts[3] == "1");
+        var command = agent!;
+        var spec = CommandSpecs.All[command.Command];
         var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        string? last = null;
-        void OnLine(string line)
-        {
-            last = line;
-            Send("L", line);
-        }
         queue.TryEnqueue(async () =>
         {
-            var build = BuildService.Current;
             try
             {
-                if (build.IsRunning && command != "stop")
+                var build = BuildService.Current;
+                if (spec.OneAtATime && build.IsRunning)
                 {
-                    Send("L", $"iOS Dev Setup is busy ({build.Command}). Stop it there, or run {command} when it ends.");
+                    Send("L", $"iOS Dev Setup is busy ({build.Command}). Stop it there, or run {spec.Name} when it ends.");
                     done.TrySetResult(4);
                     return;
                 }
-                if (await window.OpenFromCommandLineAsync(folder) is { } problem)
+                // The client always sends the project; without one, the window's open project is used.
+                if (spec.OpensProject && command.Project is { } folder && await window.OpenFromCommandLineAsync(folder) is { } problem)
                 {
                     Send("L", problem);
                     done.TrySetResult(2);
                     return;
                 }
-                build.Line += OnLine;
-                var finishes = build.Finishes;
-                // Notices (why it didn't run) come back as output lines; no dialog waits for an answer.
-                var task = window.RunFromCommandLineAsync(command, OnLine);
-                if (!wait) { done.TrySetResult(0); await task; return; }
-                await task;
-                var ran = build.Finishes != finishes;
-                // The result, unless its notice just said it.
-                if (ran && build.ResultTitle is { } title && title + (build.ResultMessage is { } m ? ": " + m : "") is var result && result != last)
-                    Send("L", result);
-                done.TrySetResult(CommandChannel.ExitCode(command, ran, build.Phase == BuildPhase.Succeeded));
+                var task = window.RunAgentCommandAsync(command, line => Send("L", line));
+                if (!command.Wait) { done.TrySetResult(0); await task; return; }
+                done.TrySetResult(await task);
             }
             catch (Exception ex)
             {
                 Send("L", ex.Message);
                 done.TrySetResult(1);
-            }
-            finally
-            {
-                build.Line -= OnLine;
             }
         });
         var code = await done.Task;

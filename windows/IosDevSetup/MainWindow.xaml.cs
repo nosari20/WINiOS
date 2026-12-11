@@ -1167,6 +1167,50 @@ public sealed partial class MainWindow : Window
     /// one may be looking at the window, and nothing waits for an answer in a dialog.</summary>
     public Task RunFromCommandLineAsync(string id, Action<string> report) => RunCommandAsync(id, report);
 
+    /// <summary>
+    /// Runs a command-line request and returns its exit code (<see cref="CommandChannel.ExitCode"/>). The
+    /// pipe server has already refused it when busy and opened its project when it builds; its output
+    /// lines go to <paramref name="report"/>.
+    /// </summary>
+    public async Task<int> RunAgentCommandAsync(AgentRequest request, Action<string> report)
+    {
+        switch (request.Command)
+        {
+            case "build" or "run" or "test" or "stop" or "ipa" or "clean":
+                return await RunBuildServiceCommandAsync(request.Command, report);
+            default:
+                report($"Unknown command: {request.Command}.");
+                return 2;
+        }
+    }
+
+    /// <summary>A toolbar command from the command line: its output as it comes, then its result line.</summary>
+    private async Task<int> RunBuildServiceCommandAsync(string command, Action<string> report)
+    {
+        string? last = null;
+        void OnLine(string line)
+        {
+            last = line;
+            report(line);
+        }
+        Build.Line += OnLine;
+        try
+        {
+            var finishes = Build.Finishes;
+            // Notices (why it didn't run) come back as output lines; no dialog waits for an answer.
+            await RunFromCommandLineAsync(command, OnLine);
+            var ran = Build.Finishes != finishes;
+            // The result, unless its notice just said it.
+            if (ran && Build.ResultTitle is { } title && title + (Build.ResultMessage is { } m ? ": " + m : "") is var result && result != last)
+                report(result);
+            return CommandChannel.ExitCode(command, ran, Build.Phase == BuildPhase.Succeeded);
+        }
+        finally
+        {
+            Build.Line -= OnLine;
+        }
+    }
+
     private async Task RunCommandAsync(string id, Action<string>? commandLine)
     {
         var previous = _commandLine;
