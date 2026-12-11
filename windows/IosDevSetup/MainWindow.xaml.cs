@@ -1169,7 +1169,10 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Runs a command for the command line: notices also go to <paramref name="report"/>, since no
     /// one may be looking at the window, and nothing waits for an answer in a dialog.</summary>
-    public Task RunFromCommandLineAsync(string id, Action<string> report) => RunCommandAsync(id, report);
+    /// <param name="launchOptions">run, open-app: launch options for this launch only (the command line's
+    /// one-shot options), never saved; null: the project's saved Run options.</param>
+    public Task RunFromCommandLineAsync(string id, Action<string> report, string? launchOptions = null) =>
+        RunCommandAsync(id, report, launchOptions);
 
     /// <summary>
     /// Runs a command-line request and returns its exit code (<see cref="CommandChannel.ExitCode"/>). The
@@ -1180,8 +1183,16 @@ public sealed partial class MainWindow : Window
     {
         switch (request.Command)
         {
-            case "build" or "run" or "test" or "stop" or "ipa" or "clean":
+            case "build" or "test" or "stop" or "ipa" or "clean":
                 return await RunBuildServiceCommandAsync(request.Command, report);
+            case "run" or "launch":
+            {
+                // One-shot --arg, --env, --managed-config: checked (the file read) before anything starts.
+                var (launchOptions, bad) = LaunchOptions.FromRequest(request, request.Project ?? Ws.Path);
+                if (bad != null) { report(bad); return 2; }
+                // launch: Product > Open app (no build); it needs the app installed.
+                return await RunBuildServiceCommandAsync(request.Command == "launch" ? "open-app" : "run", report, launchOptions);
+            }
             case "new" or "init":
                 return await CreateFromCommandLineAsync(request, report);
             case "screenshot":
@@ -1244,7 +1255,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>A toolbar command from the command line: its output as it comes, then its result line.</summary>
-    private async Task<int> RunBuildServiceCommandAsync(string command, Action<string> report)
+    private async Task<int> RunBuildServiceCommandAsync(string command, Action<string> report, string? launchOptions = null)
     {
         string? last = null;
         void OnLine(string line)
@@ -1257,7 +1268,7 @@ public sealed partial class MainWindow : Window
         {
             var finishes = Build.Finishes;
             // Notices (why it didn't run) come back as output lines; no dialog waits for an answer.
-            await RunFromCommandLineAsync(command, OnLine);
+            await RunFromCommandLineAsync(command, OnLine, launchOptions);
             var ran = Build.Finishes != finishes;
             // The result, unless its notice just said it.
             if (ran && Build.ResultTitle is { } title && title + (Build.ResultMessage is { } m ? ": " + m : "") is var result && result != last)
@@ -1365,13 +1376,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task RunCommandAsync(string id, Action<string>? commandLine)
+    private async Task RunCommandAsync(string id, Action<string>? commandLine, string? launchOptions = null)
     {
         var previous = _commandLine;
         if (commandLine != null) _commandLine = commandLine;
         try
         {
-            await RunCommandCoreAsync(id, fromCommandLine: commandLine != null);
+            await RunCommandCoreAsync(id, fromCommandLine: commandLine != null, launchOptions);
         }
         catch (Exception ex)
         {
@@ -1405,7 +1416,7 @@ public sealed partial class MainWindow : Window
         return saved;
     }
 
-    private async Task RunCommandCoreAsync(string id, bool fromCommandLine)
+    private async Task RunCommandCoreAsync(string id, bool fromCommandLine, string? launchOptions = null)
     {
         if (id.StartsWith("view:", StringComparison.Ordinal)) { Navigate(id[5..]); return; }
         if (id is "run" or "build" or "ipa" or "test" && !await SaveBeforeCommandAsync()) return;
@@ -1415,7 +1426,7 @@ public sealed partial class MainWindow : Window
             case "build":
             case "ipa":
             case "test":
-                await BuildCommandAsync(id);
+                await BuildCommandAsync(id, launchOptions);
                 break;
             case "stop": await Build.StopAsync(); break;
             case "clean":
@@ -1430,7 +1441,7 @@ public sealed partial class MainWindow : Window
             case "close-app":
                 if (!RequireProject() || !await RequireIdleAsync(id)) return;
                 ShowDock("output", Output.Build);
-                await (id == "open-app" ? Build.OpenAppAsync() : Build.CloseAppAsync());
+                await (id == "open-app" ? Build.OpenAppAsync(launchOptions) : Build.CloseAppAsync());
                 break;
             case "next-issue": GoToIssue(+1); break;
             case "prev-issue": GoToIssue(-1); break;
@@ -1645,7 +1656,7 @@ public sealed partial class MainWindow : Window
         return !Build.IsRunning;
     }
 
-    private async Task BuildCommandAsync(string id)
+    private async Task BuildCommandAsync(string id, string? launchOptions = null)
     {
         if (!Ws.IsOpen) { RequireProject(); return; }
         var verb = id switch { "run" => "run again", "ipa" => "export", "test" => "test", _ => "build again" };
@@ -1665,7 +1676,7 @@ public sealed partial class MainWindow : Window
         {
             case "run":
                 ShowDock("output", Output.Build);
-                await Build.RunAsync();
+                await Build.RunAsync(launchOptions);
                 break;
             case "build":
                 ShowDock("output", Output.Build);

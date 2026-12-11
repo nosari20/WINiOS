@@ -43,11 +43,21 @@ public static class CommandSpecs
 
     private static readonly IReadOnlyDictionary<string, OptionKind> None = new Dictionary<string, OptionKind>();
 
+    // One-shot launch options (run, launch): they replace the saved Run options for that launch.
+    private static readonly IReadOnlyDictionary<string, OptionKind> Launch = new Dictionary<string, OptionKind>
+    {
+        [LaunchOptions.ArgOption] = OptionKind.Repeated,
+        [LaunchOptions.EnvOption] = OptionKind.Repeated,
+        [LaunchOptions.ManagedConfigOption] = OptionKind.Value,
+    };
+
     /// <summary>The commands in declaration order (the help's order).</summary>
     public static readonly IReadOnlyList<CommandSpec> Ordered =
     [
         new("build", 0, 0, None, OneAtATime: true) { OpensProject = true },
-        new("run", 0, 0, None, OneAtATime: true) { OpensProject = true },
+        new("run", 0, 0, Launch, OneAtATime: true) { OpensProject = true },
+        // Opens the installed app of that project, without building.
+        new("launch", 0, 0, Launch, OneAtATime: true) { OpensProject = true },
         new("test", 0, 0, None, OneAtATime: true) { OpensProject = true },
         // Stop is never busy and never switches the project: it stops whatever runs.
         new("stop", 0, 0, None, OneAtATime: false),

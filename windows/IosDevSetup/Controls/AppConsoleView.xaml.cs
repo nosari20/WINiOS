@@ -76,14 +76,15 @@ public sealed partial class AppConsoleView : UserControl
     /// Opens the project's app with its console attached. Returns null once it is open (the output keeps
     /// coming until it quits or Detach), otherwise why it couldn't be opened.
     /// </summary>
-    public Task<string?> LaunchAsync(string projectPath)
+    /// <param name="launchOptions">Launch options for this launch only; null: the saved Run options.</param>
+    public Task<string?> LaunchAsync(string projectPath, string? launchOptions = null)
     {
         var opened = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _queue.TryEnqueue(() => _ = RunAsync(projectPath, opened));
+        _queue.TryEnqueue(() => _ = RunAsync(projectPath, opened, launchOptions));
         return opened.Task;
     }
 
-    private async Task RunAsync(string projectPath, TaskCompletionSource<string?> opened)
+    private async Task RunAsync(string projectPath, TaskCompletionSource<string?> opened, string? launchOptions)
     {
         Stop();
         for (var i = 0; i < 50 && IsRunning; i++) await Task.Delay(100);
@@ -111,7 +112,7 @@ public sealed partial class AppConsoleView : UserControl
                 if (line.StartsWith("@@exited", StringComparison.Ordinal)) { exited = true; return; }
                 if (!string.IsNullOrWhiteSpace(line)) last = line.Trim();
                 Lines.Append(line);
-            }, cts.Token);
+            }, cts.Token, launchOptions);
         }
         catch (Exception ex)
         {

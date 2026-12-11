@@ -53,12 +53,13 @@ public static class CommandChannel
 
         The command runs in the iOS Dev Setup window (started if needed), as its toolbar would, on the
         project in the current folder, with the scheme chosen there (Debug or Release). Its output is
-        printed as it comes; the last line is the result. build, run, test, ipa, clean, new, init: one at a
-        time, here or in the window; stop and screenshot any time.
+        printed as it comes; the last line is the result. build, run, launch, test, ipa, clean, new, init:
+        one at a time, here or in the window; stop and screenshot any time.
 
         Commands (each returns when it has finished)
           build   Build the app. Errors: path/File.swift:12:5: error: message (warnings alike).
           run     Build, install and open the app on the device. Needs the device and an Apple ID.
+          launch  Open the installed app on the device, without building (run installs it first).
           test    swift test in WSL (the package's test targets); failures name file and line.
           stop    Stop what is running (never busy); with nothing running, close the app run opened.
           ipa     Build and write a signed .ipa to the project's xtool folder. Needs an Apple ID.
@@ -76,6 +77,11 @@ public static class CommandChannel
                               In bash, quote Windows paths in single quotes: 'C:\src\My App'.
           --paths wsl         Print paths as /mnt/c/... (for a tool in WSL); default: windows.
           --no-wait           Return once the command has started: exit code 0 whatever its result.
+          --arg <value>       run, launch: one launch argument (repeat for more, in order).
+          --env KEY=VALUE     run, launch: an environment variable for the app (repeatable).
+          --managed-config <file.plist>  run, launch: a managed app configuration (dict plist).
+                              Any of these three: the saved Run options aren't used for that
+                              launch (and nothing is saved). Example: launch --arg -demo --env A=1
           --out <file.png>    screenshot: a full or relative path to a .png (its folder must exist).
           --bundle-id <id>    new, init: the app's ID, com.<you>.<name>. Required: ask the user for
                               their prefix (com.example is refused).

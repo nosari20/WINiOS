@@ -168,10 +168,13 @@ public static class Actions
 
     /// <summary>Opens the project's app on the device (Scripts/launch-app.sh, with pymobiledevice3).
     /// Returns null once it is open, otherwise why it couldn't be opened.</summary>
-    public static Task<string?> LaunchAppAsync(string projectPath, Action<string> log, CancellationToken ct = default)
+    /// <param name="optionsOverride">Launch options for this launch only (the command line's, from
+    /// <see cref="Services.LaunchOptions.FromOneShot"/>) instead of the saved Run options; null: the saved ones.</param>
+    public static Task<string?> LaunchAppAsync(string projectPath, Action<string> log, CancellationToken ct = default,
+        string? optionsOverride = null)
     {
         string options;
-        try { options = LaunchOptions(projectPath); }
+        try { options = optionsOverride ?? LaunchOptions(projectPath); }
         catch (FormatException ex)
         {
             log(ex.Message);
@@ -189,13 +192,7 @@ public static class Actions
     public static string LaunchOptions(string projectPath)
     {
         var prefs = AppState.Current.Settings.For(projectPath);
-        var parts = prefs.LaunchEnvironment
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(l => l.Contains('=') && !l.StartsWith('#'))
-            .Select(l => "--env " + Wsl.Quote(l)).ToList();
-        if (ManagedConfigArgument(projectPath) is { } managed) parts.Add(managed);
-        if (prefs.LaunchArguments.Trim() is { Length: > 0 } args) parts.Add(args);
-        return string.Join(' ', parts);
+        return Services.LaunchOptions.FromSaved(prefs.LaunchEnvironment, ManagedConfigArgument(projectPath), prefs.LaunchArguments);
     }
 
     /// <summary>
@@ -229,12 +226,15 @@ public static class Actions
     /// until it quits or <paramref name="ct"/> is cancelled. Lines "@@pid N name" (opened) and
     /// "@@exited N" (it quit) come from the script. Returns the exit code of the script.
     /// </summary>
-    public static Task<int> LaunchWithConsoleAsync(string projectPath, Action<string> onLine, CancellationToken ct)
+    /// <param name="optionsOverride">Launch options for this launch only instead of the saved Run options (see
+    /// <see cref="LaunchAppAsync"/>); null: the saved ones.</param>
+    public static Task<int> LaunchWithConsoleAsync(string projectPath, Action<string> onLine, CancellationToken ct,
+        string? optionsOverride = null)
     {
         var bundleId = ProjectFiles.ReadBundleId(projectPath);
         if (string.IsNullOrEmpty(bundleId)) { onLine("xtool.yml has no bundleID."); return Task.FromResult(1); }
         var script = Scripts.ExtractForWsl(Scripts.Launch);
-        var options = LaunchOptions(projectPath);
+        var options = optionsOverride ?? LaunchOptions(projectPath);
         return Wsl.RunAsync(Distro, $"bash {Wsl.Quote(script)} console {Wsl.Quote(bundleId)} {options}", onLine,
             user: "root", cancellationToken: ct);
     }

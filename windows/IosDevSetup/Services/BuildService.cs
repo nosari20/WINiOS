@@ -35,9 +35,10 @@ public sealed partial class BuildService
 
     /// <summary>
     /// Opens the app with its console (Settings > Run > Show the app's console): set by the window to the
-    /// Console panel. Returns null once the app is open, otherwise why it couldn't be opened.
+    /// Console panel. Takes the project and the launch options for this launch only (null: the saved Run
+    /// options). Returns null once the app is open, otherwise why it couldn't be opened.
     /// </summary>
-    public Func<string, Task<string?>>? ConsoleLauncher { get; set; }
+    public Func<string, string?, Task<string?>>? ConsoleLauncher { get; set; }
 
     public IssueParser Issues { get; } = new();
 
@@ -148,7 +149,9 @@ public sealed partial class BuildService
 
     // ------------------------------------------------------------------ commands
     /// <summary>Builds, installs on the device and opens the app (F5).</summary>
-    public Task RunAsync()
+    /// <param name="launchOptions">Launch options for this launch only (the command line's one-shot options,
+    /// <see cref="LaunchOptions.FromOneShot"/>), never saved; null: the project's saved Run options.</param>
+    public Task RunAsync(string? launchOptions = null)
     {
         // Opening the app from here needs Developer Mode; without it, explain instead of trying.
         var developerModeOff = State.Status?.DeveloperMode == false;
@@ -157,7 +160,7 @@ public sealed partial class BuildService
                 ? "The app is installed. To open it, turn on Developer Mode on the device (Settings > Privacy & Security), " +
                   "then trust your Apple ID in Settings > General > VPN & Device Management."
                 : "The app is installed.",
-            launch: !developerModeOff);
+            launch: !developerModeOff, launchOptions: launchOptions);
     }
 
     public Task BuildAsync() =>
@@ -175,10 +178,13 @@ public sealed partial class BuildService
     public Task CleanAsync() => RunSimple("clean", "Clean", ct => Actions.CleanAsync(Project, Write, ct),
         "Build folder removed. The next build starts from scratch.");
 
-    public Task OpenAppAsync() => RunSimple("open-app", "Open app", async ct =>
+    /// <summary>Opens the installed app on the device, without building.</summary>
+    /// <param name="launchOptions">Launch options for this launch only, as for <see cref="RunAsync"/>; null: the saved ones.</param>
+    public Task OpenAppAsync(string? launchOptions = null) => RunSimple("open-app", "Open app", async ct =>
     {
+        if (launchOptions != null) Write(LaunchOptions.FromCommandLineNote);
         if (!await Actions.EnsureDeviceAsync(Write)) return false;
-        var problem = await Actions.LaunchAppAsync(Project, Write, ct);
+        var problem = await Actions.LaunchAppAsync(Project, Write, ct, launchOptions);
         if (problem != null) { Write("Couldn't open the app: " + problem + "."); return false; }
         MarkAppOpened();
         return true;
@@ -344,8 +350,9 @@ public sealed partial class BuildService
     }
 
     /// <param name="launch">Open the app on the device once it is installed.</param>
+    /// <param name="launchOptions">With <paramref name="launch"/>: options for this launch instead of the saved ones.</param>
     private async Task RunXtool(string id, string title, string arguments, bool needsDevice, bool needsSignIn,
-        string successMessage, bool launch = false, bool isRetry = false)
+        string successMessage, bool launch = false, bool isRetry = false, string? launchOptions = null)
     {
         if (IsRunning) return;
         if (needsSignIn && State.Status?.SignedIn != true && !isRetry)
@@ -379,8 +386,11 @@ public sealed partial class BuildService
         try
         {
             if (id is "run" or "ipa") ReportSigningProblems();
+            // The command line's options replace the saved ones: a saved managed configuration isn't read.
+            if (launch && launchOptions != null)
+                Write(LaunchOptions.FromCommandLineNote);
             // A managed configuration that can't be passed stops Run before it builds (Project settings > Run).
-            if (launch)
+            else if (launch)
             {
                 try
                 {
@@ -460,8 +470,8 @@ public sealed partial class BuildService
                     SetStage(RunStage.Open);
                     SetStep("Opening the app");
                     var problem = Settings.ConsoleOnRun && ConsoleLauncher != null
-                        ? await ConsoleLauncher(Project)
-                        : await Actions.LaunchAppAsync(Project, Write, ct);
+                        ? await ConsoleLauncher(Project, launchOptions)
+                        : await Actions.LaunchAppAsync(Project, Write, ct, launchOptions);
                     if (problem == null)
                     {
                         MarkAppOpened();
@@ -499,7 +509,7 @@ public sealed partial class BuildService
 
         // Sign-in missing or expired: sign in from here and run once more.
         if (authProblem && !isRetry && SignIn != null && await SignIn(Log))
-            await RunXtool(id, title, arguments, needsDevice, needsSignIn, successMessage, launch, isRetry: true);
+            await RunXtool(id, title, arguments, needsDevice, needsSignIn, successMessage, launch, isRetry: true, launchOptions);
     }
 
     // A project's pre- or post-build commands: bash in WSL, in the project folder.

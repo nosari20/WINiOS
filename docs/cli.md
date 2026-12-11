@@ -42,6 +42,7 @@ the window's toolbar (Debug or Release).
 |---|---|---|---|
 | `build` | Builds the app into the project's `xtool` folder | | when the build ends |
 | `run` | Builds, installs and opens the app on the device (closing the old one first) | the device, an Apple ID | once the app is open, or installed but not opened (see below) |
+| `launch` | Opens the app already installed on the device, without building (see [Launch options](#launch-options-run-and-launch)); the launcher's message and exit code 1 when it isn't installed | the device | once the app is open |
 | `test` | `swift test` in WSL for the package's test targets (XCTest and Swift Testing) | | when the tests end |
 | `stop` | Stops what is running: a build, a run, tests. Never refused as busy. With nothing running, closes the app `run` opened | | once stopped or closed |
 | `ipa` | Builds and writes a signed `.ipa` to the project's `xtool` folder | an Apple ID | when it's written |
@@ -64,6 +65,37 @@ started.
 
 `iOSDevSetup.exe <folder>` (a folder and no command) opens that project in the window and prints
 nothing.
+
+### Launch options (run and launch)
+
+```
+iOSDevSetup.exe run|launch [--arg <value>]... [--env KEY=VALUE]... [--managed-config <file.plist>]
+```
+
+For one launch, without touching the user's Run options (Project settings > Run):
+
+- `--arg <value>`: one launch argument, passed as it is (spaces and quotes included). Repeat it for
+  more; they keep their order.
+- `--env KEY=VALUE`: an environment variable. `KEY` is a letter or `_`, then letters, digits or `_`;
+  anything else is refused (exit code 2) before the window starts.
+- `--managed-config <file.plist>`: a managed app configuration, read now and checked like the saved
+  one (a property list whose top level is a dictionary, at most 30,000 characters on one line). A
+  relative path is from the current folder. A missing or bad file: exit code 2 naming the file and
+  the problem.
+
+When any of the three is given, **none** of the saved Run options (arguments, environment,
+managed configuration) is used for that launch, so the app gets exactly what the command line
+says; the Output shows `Launch options from the command line (saved Run options not used).`
+Nothing is saved: the next Run from the window uses the saved options again. Without them, the
+saved options apply, as today. Build scripts (Project settings) are unchanged.
+
+```
+$ iOSDevSetup.exe launch --arg -demo --arg 'two words' --env API_URL=https://example.com/v1
+```
+
+`launch` ends with `Open app: done: The app is open on the device.` (exit code 0), or `Open app
+failed: ...` after the launcher's reason (exit code 1), for example when the app isn't installed:
+`run` installs it.
 
 ### Making a project (new and init)
 
@@ -133,6 +165,9 @@ when the tool fails, 1 with its text. The size is remembered per device, for the
 | `--project <folder>` | The project. Default: the current folder. Quote a path with spaces. |
 | `--paths windows\|wsl` | `wsl` prints file paths as `/mnt/c/...`, for a tool running in WSL. Default: `windows`. Any other value is an error (exit code 2). |
 | `--no-wait` | Return once the command has started: exit code 0 whatever its result (2 and 4 still apply). The first lines may be printed. |
+| `--arg <value>` | `run`, `launch`: one launch argument for this launch; repeatable, in order. See [Launch options](#launch-options-run-and-launch). |
+| `--env KEY=VALUE` | `run`, `launch`: an environment variable for this launch; repeatable. |
+| `--managed-config <file.plist>` | `run`, `launch`: a managed app configuration (a dictionary plist) for this launch. Any of these three replaces all the saved Run options for that launch; nothing is saved. |
 | `--out <file.png>` | `screenshot`: where to save: a `.png` path in an existing folder. Default: the project's `xtool\screenshots` folder. |
 | `--bundle-id <id>` | `new`, `init`: the app's bundle ID, `com.<you>.<name>`. Required; `com.example.*` is refused. |
 | `--in <folder>` | `new`: the folder the project's folder is made in. Default: the current folder. |
@@ -182,7 +217,7 @@ Known limits, in this version:
 |---|---|---|
 | 0 | Succeeded | Go on. After `run`, a last line `The app is installed...` means the app isn't open: ask the user. |
 | 1 | Failed; the last line says why | Compile errors or failed tests: fix them, run again. Anything else (`Not signed in`, `Apple ID sign-in needed`, `Device not ready`, `Install failed`): ask the user. |
-| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
+| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
 | 3 | The window didn't start | Ask the user to look at iOS Dev Setup. |
 | 4 | Busy with another command, maybe the user's | Wait (half a minute or so) and run again. Don't `stop` what you didn't start. |
 | 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`): ask the user. |

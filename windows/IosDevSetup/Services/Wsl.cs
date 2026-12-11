@@ -40,7 +40,7 @@ public static class Wsl
     }
 
     /// <summary>Quotes a value for bash.</summary>
-    public static string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
+    public static string Quote(string value) => WslArgs.Quote(value);
 
     /// <inheritdoc cref="WslArgs.Bash"/>
     public static List<string> BashArgs(string distro, string command, string? workDir = null, string? user = null)
