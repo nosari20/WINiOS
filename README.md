@@ -197,7 +197,8 @@ there):
 
 - **The icon in an asset catalog** (`Assets.car`), which the App Store requires: xtool copies the
   `iconPath` PNG as it is. Compiling catalogs on Linux is being built
-  ([AssetKit](https://github.com/xtool-org/AssetKit)), unreleased. This is also why dark and tinted
+  ([AssetKit](https://github.com/xtool-org/AssetKit)), unreleased; the 2.0 betas still fail on them
+  ([#502](https://github.com/xtool-org/xtool/issues/502)). This is also why dark and tinted
   icons aren't possible: iOS makes them from the single icon.
 - **Distribution signing** with an App Store certificate and profile: only development signing
   (open pull request [#326](https://github.com/xtool-org/xtool/pull/326)).
