@@ -84,3 +84,28 @@ public class TerminalProtocolTests
     [InlineData("{\"t\":\"pasteRequest\"}")]
     public void Parse_rejects_anything_else(string json) => Assert.Null(TerminalProtocol.Parse(json));
 }
+
+public class TerminalProtocolSurrogateTests
+{
+    [Theory]
+    [InlineData("a\uD800b")]
+    [InlineData("a\uDC00b")]
+    [InlineData("a\uD800")]
+    public void Lone_surrogates_become_the_replacement_character(string text)
+    {
+        var expected = text.Replace('\uD800', '�').Replace('\uDC00', '�');
+        foreach (var json in new[] { TerminalProtocol.Out("t1", text), TerminalProtocol.Paste("t1", text) })
+        {
+            var root = System.Text.Json.JsonDocument.Parse(json).RootElement;
+            var got = root.GetProperty(root.TryGetProperty("data", out _) ? "data" : "text").GetString();
+            Assert.Equal(expected, got);
+        }
+    }
+
+    [Fact]
+    public void A_valid_pair_survives()
+    {
+        var root = System.Text.Json.JsonDocument.Parse(TerminalProtocol.Out("t1", "x\U0001F600y")).RootElement;
+        Assert.Equal("x\U0001F600y", root.GetProperty("data").GetString());
+    }
+}

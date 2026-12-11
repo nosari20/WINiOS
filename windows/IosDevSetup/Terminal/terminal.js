@@ -45,6 +45,7 @@
   function fitShown() {
     const t = terms.get(shownId);
     if (!t) return;
+    if (!host.clientWidth || !host.clientHeight) return; // collapsed panel: fitting would post 2x1
     try { t.fit.fit(); } catch (e) { return; }
     reportSize(shownId, t);
   }

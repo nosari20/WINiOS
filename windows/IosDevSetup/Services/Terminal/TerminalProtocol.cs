@@ -50,12 +50,30 @@ public static class TerminalProtocol
 
     public static string Open(string id, string name) => Write("open", w => { w.WriteString("id", id); w.WriteString("name", name); });
     public static string Show(string id) => Write("show", w => w.WriteString("id", id));
-    public static string Out(string id, string data) => Write("out", w => { w.WriteString("id", id); w.WriteString("data", data); });
+    public static string Out(string id, string data) => Write("out", w => { w.WriteString("id", id); w.WriteString("data", Clean(data)); });
     public static string Close(string id) => Write("close", w => w.WriteString("id", id));
     public static string Clear(string id) => Write("clear", w => w.WriteString("id", id));
-    public static string Paste(string id, string text) => Write("paste", w => { w.WriteString("id", id); w.WriteString("text", text); });
+    public static string Paste(string id, string text) => Write("paste", w => { w.WriteString("id", id); w.WriteString("text", Clean(text)); });
     public static string Theme(string theme) => Write("theme", w => w.WriteString("theme", theme));
     public static string Focus() => Write("focus", _ => { });
+
+    /// <summary>Utf8JsonWriter refuses a lone UTF-16 surrogate (clipboard text can hold one): it becomes U+FFFD.</summary>
+    private static string Clean(string s)
+    {
+        StringBuilder? b = null;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (char.IsHighSurrogate(c) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+            {
+                b?.Append(c).Append(s[++i]);
+                i += b == null ? 1 : 0;
+            }
+            else if (char.IsSurrogate(c)) (b ??= new StringBuilder(s, 0, i, s.Length)).Append('�');
+            else b?.Append(c);
+        }
+        return b?.ToString() ?? s;
+    }
 
     private static string Write(string type, Action<Utf8JsonWriter> fields)
     {

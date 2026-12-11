@@ -1,0 +1,368 @@
+using IosDevSetup.Services;
+using IosDevSetup.Services.Terminal;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
+
+namespace IosDevSetup.Controls;
+
+/// <summary>
+/// The terminals: a row of tab buttons over the xterm.js page (Terminal\terminal.*) in a WebView2. The shells and
+/// their tabs belong to <see cref="TerminalSessions.Shared"/> (call <see cref="TerminalSessions.Init"/> before this
+/// view is created); the view draws them, sends keystrokes and sizes to them, and moves their output into the page
+/// on a 16 ms timer. The WebView2 starts with the first terminal.
+/// </summary>
+public sealed partial class TerminalView : UserControl
+{
+    private const int DrainBudget = 65536;   // chars per terminal per tick
+
+    private static AppSettings Settings => AppState.Current.Settings;
+    private static TerminalSessions Sessions => TerminalSessions.Shared;
+
+    private readonly TerminalBridge _bridge;
+    private readonly DispatcherQueueTimer _timer;
+    private Task<bool>? _start;
+    private bool _ready;             // the page said ready and got init
+    private bool _restarted;         // the page was lost and loaded again: tell the shells
+    private bool _viewGone;          // WebView2 is missing or stopped for good
+    private string? _currentId;
+    private bool _focused;
+    private int _fontSize = Settings.EditorFontSize;
+
+    public TerminalView()
+    {
+        InitializeComponent();
+        _bridge = new TerminalBridge(View);
+        _bridge.Received += OnReceived;
+        _bridge.Failed += (_, _) => OnPageLost();
+        _timer = DispatcherQueue.CreateTimer();
+        _timer.Interval = TimeSpan.FromMilliseconds(16);
+        _timer.Tick += (_, _) => Drain();
+        Sessions.Added += OnAdded;
+        Sessions.Removed += OnRemoved;
+        Sessions.Changed += OnChanged;
+        View.GotFocus += (_, _) => _focused = true;
+        View.LostFocus += (_, _) => _focused = false;
+        ActualThemeChanged += (_, _) => ApplyTheme();
+        Loaded += OnLoaded;
+        _currentId = Sessions.Tabs.FirstOrDefault()?.Id;
+        RebuildStrip();
+    }
+
+    /// <summary>The app's shortcuts (the host's <c>Keybindings.ForTerminal()</c>): pressed in the terminal they run the
+    /// app command instead of reaching the shell. Applies at once when the page is up.</summary>
+    public IReadOnlyList<(DomChord Chord, string Command)> Keys
+    {
+        get => _keys;
+        set { _keys = value; if (_ready) SendInit(); }
+    }
+    private IReadOnlyList<(DomChord Chord, string Command)> _keys = [];
+
+    /// <summary>Runs an app command for a shortcut pressed in the terminal.</summary>
+    public Action<string>? RunCommand { get; set; }
+
+    /// <summary>The terminal's text size (the editor's, from Settings).</summary>
+    public int TerminalFontSize
+    {
+        get => _fontSize;
+        set { if (value == _fontSize) return; _fontSize = value; if (_ready) SendInit(); }
+    }
+
+    /// <summary>The keyboard focus is in the terminal page.</summary>
+    public bool HasKeyboardFocus => _focused;
+
+    /// <summary>Opens a terminal of this kind and shows it.</summary>
+    public void NewTerminal(TerminalKind kind)
+    {
+        EnsureStarted();
+        var tab = Sessions.Open(kind);
+        Select(tab.Id);
+    }
+
+    /// <summary>Puts the keyboard focus in the shown terminal.</summary>
+    public void FocusCurrent()
+    {
+        if (!_ready || _currentId == null) return;
+        _bridge.Focus();
+        _bridge.Post(TerminalProtocol.Focus());
+    }
+
+    /// <summary>Clears the shown terminal's screen and scrollback.</summary>
+    public void ClearCurrent()
+    {
+        if (_ready && _currentId is { } id) _bridge.Post(TerminalProtocol.Clear(id));
+    }
+
+    /// <summary>Follows the app's theme (also done by itself when the view's theme changes).</summary>
+    public void ApplyTheme()
+    {
+        if (_ready) _bridge.Post(TerminalProtocol.Theme(ThemeName));
+    }
+
+    private string ThemeName => ActualTheme == ElementTheme.Light ? "light" : "dark";
+
+    // ------------------------------------------------------------------ starting the page
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (Sessions.Tabs.Count > 0) EnsureStarted();
+        ApplyTheme();
+    }
+
+    private void EnsureStarted()
+    {
+        if (_start != null) return;
+        _start = StartAsync();
+    }
+
+    private async Task<bool> StartAsync()
+    {
+        string? problem = null;
+        try
+        {
+            var root = Path.Combine(AppSettings.DataDir, "editor");
+            var assets = await Task.Run(() => EditorAssets.EnsureExtracted(root));
+            if (await _bridge.StartAsync(assets, Path.Combine(root, "webview"))) return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            problem = e.Message;
+        }
+        _viewGone = true;
+        ShowOverlay(problem == null ? "The terminal needs the WebView2 runtime" : "The terminal couldn't start: " + problem, buttons: false);
+        return false;
+    }
+
+    private void OnPageLost()
+    {
+        _ready = false;
+        _restarted = true;
+        _timer.Stop();
+        if (!_bridge.Reload())
+        {
+            _viewGone = true;
+            ShowOverlay("The terminal display stopped. Restart iOS Dev Setup to use terminals here.", buttons: false);
+        }
+    }
+
+    /// <summary>The page loaded: give it the settings and every terminal, and show the one that is selected.</summary>
+    private void OnPageReady()
+    {
+        SendInit();
+        _ready = true;
+        foreach (var tab in Sessions.Tabs)
+        {
+            _bridge.Post(TerminalProtocol.Open(tab.Id, tab.Name));
+            if (tab.StartError != null) _bridge.Post(TerminalProtocol.Out(tab.Id, TerminalText.StartFailedLine(tab.StartError)));
+            else if (tab.ExitCode is { } code)
+            {
+                DrainAll(tab);
+                _bridge.Post(TerminalProtocol.Out(tab.Id, TerminalText.ExitLine(code)));
+            }
+            else if (_restarted) _bridge.Post(TerminalProtocol.Out(tab.Id, TerminalText.DisplayRestartedLine));
+        }
+        _restarted = false;
+        if (_currentId != null) _bridge.Post(TerminalProtocol.Show(_currentId));
+        UpdateOverlay();
+        UpdateTimer();
+    }
+
+    private void SendInit() => _bridge.Post(TerminalProtocol.Init(ThemeName, _fontSize, _keys));
+
+    // ------------------------------------------------------------------ the page's messages
+
+    private void OnReceived(object? sender, TerminalEvent message)
+    {
+        switch (message)
+        {
+            case TerminalEvent.Ready:
+                OnPageReady();
+                break;
+            case TerminalEvent.Input input:
+                if (Find(input.Id)?.Session is { HasExited: false } live) live.Write(input.Data);
+                break;
+            case TerminalEvent.Size size:
+                if (Find(size.Id)?.Session is { HasExited: false } s)
+                    s.Resize((short)Math.Clamp(size.Cols, 1, 1000), (short)Math.Clamp(size.Rows, 1, 1000));
+                break;
+            case TerminalEvent.Command command:
+                RunCommand?.Invoke(command.Name);
+                break;
+            case TerminalEvent.Copy copy:
+                SetClipboard(copy.Text);
+                break;
+            case TerminalEvent.PasteRequest paste:
+                _ = PasteAsync(paste.Id);
+                break;
+        }
+    }
+
+    private static TerminalTab? Find(string id) => Sessions.Tabs.FirstOrDefault(t => t.Id == id);
+
+    private static void SetClipboard(string text)
+    {
+        try
+        {
+            var data = new DataPackage();
+            data.SetText(text);
+            Clipboard.SetContent(data);
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException) { }
+    }
+
+    private async Task PasteAsync(string id)
+    {
+        try
+        {
+            var content = Clipboard.GetContent();
+            if (!content.Contains(StandardDataFormats.Text)) return;
+            var text = await content.GetTextAsync();
+            if (!string.IsNullOrEmpty(text) && Find(id) != null) _bridge.Post(TerminalProtocol.Paste(id, text));
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException) { }
+    }
+
+    // ------------------------------------------------------------------ terminals coming and going
+
+    private void OnAdded(TerminalTab tab)
+    {
+        if (_currentId == null) _currentId = tab.Id;
+        if (_ready)
+        {
+            _bridge.Post(TerminalProtocol.Open(tab.Id, tab.Name));
+            if (tab.StartError != null) _bridge.Post(TerminalProtocol.Out(tab.Id, TerminalText.StartFailedLine(tab.StartError)));
+        }
+        else if (!_viewGone) EnsureStarted();
+        if (_currentId == tab.Id && _ready) _bridge.Post(TerminalProtocol.Show(tab.Id));
+        RebuildStrip();
+        UpdateOverlay();
+        UpdateTimer();
+    }
+
+    private void OnRemoved(TerminalTab tab)
+    {
+        if (_ready) _bridge.Post(TerminalProtocol.Close(tab.Id));
+        if (_currentId == tab.Id)
+        {
+            _currentId = Sessions.Tabs.LastOrDefault()?.Id;
+            if (_ready && _currentId != null) _bridge.Post(TerminalProtocol.Show(_currentId));
+        }
+        RebuildStrip();
+        UpdateOverlay();
+        UpdateTimer();
+    }
+
+    /// <summary>A shell ended with a code other than 0: show the rest of its output, then the exit line.</summary>
+    private void OnChanged(TerminalTab tab)
+    {
+        if (tab.ExitCode is { } code && _ready)
+        {
+            DrainAll(tab);
+            _bridge.Post(TerminalProtocol.Out(tab.Id, TerminalText.ExitLine(code)));
+        }
+        RebuildStrip();
+    }
+
+    private void Select(string id)
+    {
+        _currentId = id;
+        if (_ready) _bridge.Post(TerminalProtocol.Show(id));
+        RebuildStrip();
+    }
+
+    // ------------------------------------------------------------------ output
+
+    private void UpdateTimer()
+    {
+        if (_ready && Sessions.Tabs.Count > 0) { if (!_timer.IsRunning) _timer.Start(); }
+        else _timer.Stop();
+    }
+
+    private void Drain()
+    {
+        foreach (var tab in Sessions.Tabs) Drain(tab, DrainBudget);
+    }
+
+    private void DrainAll(TerminalTab tab)
+    {
+        while (Drain(tab, DrainBudget)) { }
+    }
+
+    /// <summary>Sends up to <paramref name="budget"/> chars of the tab's pending output to the page; true when it sent some.</summary>
+    private bool Drain(TerminalTab tab, int budget)
+    {
+        if (tab.Session == null) return false;
+        var sent = false;
+        while (budget > 0)
+        {
+            var text = tab.Session.Output.Take(budget);
+            if (text.Length == 0) break;
+            _bridge.Post(TerminalProtocol.Out(tab.Id, text));
+            budget -= text.Length;
+            sent = true;
+        }
+        return sent;
+    }
+
+    // ------------------------------------------------------------------ the strip and the empty state
+
+    private void RebuildStrip()
+    {
+        TabStrip.Children.Clear();
+        foreach (var tab in Sessions.Tabs)
+        {
+            var selected = tab.Id == _currentId;
+            var id = tab.Id;
+            var name = new Button
+            {
+                Content = new TextBlock { Text = tab.Name, FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal },
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(8, 4, 4, 4),
+                AllowFocusOnInteraction = false,
+            };
+            name.Click += (_, _) => { Select(id); FocusCurrent(); };
+            var close = new Button
+            {
+                Content = new FontIcon { Glyph = "", FontSize = 10 },
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(4),
+                AllowFocusOnInteraction = false,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(close, "Close " + tab.Name);
+            ToolTipService.SetToolTip(close, "Close " + tab.Name);
+            close.Click += (_, _) => { Sessions.Close(id); FocusCurrent(); };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(name);
+            row.Children.Add(close);
+            TabStrip.Children.Add(new Border
+            {
+                Child = row,
+                CornerRadius = new CornerRadius(4),
+                Background = selected ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"] : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            });
+        }
+    }
+
+    private void UpdateOverlay()
+    {
+        if (_viewGone) return;
+        if (Sessions.Tabs.Count == 0) ShowOverlay("No terminal", buttons: true);
+        else Overlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowOverlay(string text, bool buttons)
+    {
+        OverlayText.Text = text;
+        OverlayButtons.Visibility = buttons ? Visibility.Visible : Visibility.Collapsed;
+        Overlay.Visibility = Visibility.Visible;
+    }
+
+    private void New_Click(SplitButton sender, SplitButtonClickEventArgs args) => NewTerminal(TerminalKind.PowerShell);
+    private void NewPowerShell_Click(object sender, RoutedEventArgs e) => NewTerminal(TerminalKind.PowerShell);
+    private void NewBash_Click(object sender, RoutedEventArgs e) => NewTerminal(TerminalKind.Bash);
+}
