@@ -42,7 +42,8 @@ public static class CommandChannel
         Usage
           iOSDevSetup.exe <command> [--project <folder>] [--paths windows|wsl] [--no-wait]
           iOSDevSetup.exe <folder>      open the project in the window, print nothing
-        The command comes first, in lower case; anything else prints this help (exit code 2).
+        The command comes first, in lower case; anything else prints this help (exit code 2), as does
+        an option the command doesn't take or one missing its value, after the error.
 
         Calling it (a windowed program: the call decides whether output and exit code come back)
           Git Bash    iOSDevSetup.exe build                       output and exit code as usual
@@ -54,7 +55,9 @@ public static class CommandChannel
         The command runs in the iOS Dev Setup window (started if needed), as its toolbar would, on the
         project in the current folder, with the scheme chosen there (Debug or Release). Its output is
         printed as it comes; the last line is the result. build, run, launch, test, ipa, clean, new, init:
-        one at a time, here or in the window; the others any time.
+        one at a time, here or in the window (exit 4 while one runs); they open the project in the window.
+        The others (stop, screenshot, log, crashes, tap, swipe, type, press): any time, even during a
+        build, and they never switch the window's project.
 
         Commands (each returns when it has finished)
           build   Build the app. Errors: path/File.swift:12:5: error: message (warnings alike).
@@ -98,9 +101,10 @@ public static class CommandChannel
                               launch (and nothing is saved). Example: launch --arg -demo --env A=1
           --console           run, launch: then print the app's output (print()), one line each, until:
                               it quits (last line "App quit.", exit 0; "App crashed: ...", exit 1),
-                              a line holds --until's text, or --for's time passes (default 60s);
-                              the last line says which. The app keeps running; other commands
-                              run meanwhile. Not with --no-wait.
+                              a line holds --until's text, or --for's time passes (default 60s; with
+                              --until alone, 60m at most); the last line says which. App lines may
+                              come before the run's result line. The app keeps running; other
+                              commands run meanwhile. Not with --no-wait.
           --for <duration>    run, launch --console, log: follow at most: 30s, 2m, 1500ms (max 60m).
           --until <text>      run, launch --console, log: stop following at a new line holding this text.
           --level <level>     log: debug, info (default), notice, error or fault, and the levels above.

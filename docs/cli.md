@@ -57,11 +57,21 @@ the window's toolbar (Debug or Release).
 | `new` | `new <Name> --bundle-id <id>`: makes a project in a new folder `<Name>`, then opens it in the window (see [Making a project](#making-a-project-new-and-init)) | xtool | when it's made |
 | `init` | `init --bundle-id <id>`: makes the current folder (or `--project`), empty or a fresh clone, a project in place, then opens it | xtool | when it's made |
 
-`build`, `run`, `launch`, `test`, `ipa`, `clean`, `new` and `init` run one at a time, whether started
-here or in the window; the others (`stop`, `screenshot`, `tap`, `swipe`, `type`, `press`, `log`,
-`crashes`) run any time and never switch the window's project. Files open in the
-window's Code view are saved before `build`, `run`, `test` and `ipa`. With `--project`, the
-window switches to that project, as the person using it will see.
+Two kinds of commands:
+
+- `build`, `run`, `launch`, `test`, `ipa`, `clean`, `new` and `init` run **one at a time**, whether
+  started here or in the window: while one runs, another is refused with exit code 4 (busy). They
+  open their project in the window (the current folder's, or `--project`'s), switching from the one
+  open there, as the person using it will see.
+- `stop`, `screenshot`, `log`, `crashes`, `tap`, `swipe`, `type` and `press` work **any time**, even
+  while a build runs, and never switch the window's project (`--project` only tells them which
+  project's app or folder to use).
+
+Files open in the window's Code view are saved before `build`, `run`, `test` and `ipa`.
+
+A mistyped command, an option the command doesn't take (`Unknown option for <command>: <option>`)
+or an option without its value (`<option> needs a value.`) prints that error, then the help, and
+exits with code 2.
 
 `run` can succeed (exit code 0) without opening the app: when Developer Mode is off (always so
 on a device's first install), the last line is `Run succeeded: The app is installed. To open it,
@@ -98,10 +108,11 @@ Nothing is saved: the next Run from the window uses the saved options again. Wit
 saved options apply, as today. Build scripts (Project settings) are unchanged.
 
 ```
-$ iOSDevSetup.exe launch --arg -demo --arg 'two words' --env API_URL=https://example.com/v1
+$ iOSDevSetup.exe launch --arg "-demo mode" --arg "it's" --env "PROBE=a b=c"
 ```
 
-`launch` ends with `Open app: done: The app is open on the device.` (exit code 0), or `Open app
+The app then gets the arguments `-demo mode` and `it's`, and `PROBE` set to `a b=c` (see the
+`--console` example below, where the app prints them). `launch` ends with `Open app: done: The app is open on the device.` (exit code 0), or `Open app
 failed: ...` after the launcher's reason (exit code 1), for example when the app isn't installed:
 `run` installs it.
 
@@ -112,14 +123,15 @@ iOSDevSetup.exe run|launch --console [--for <duration>] [--until <text>]
 ```
 
 `--console` opens the app with its console for this launch, whatever the window's "Open the app
-with its console on Run" setting says. Once the app is open (the run's result line), the command
-keeps printing what the app prints (`print()`, stdout and stderr), one line each as it is, until
-the first of:
+with its console on Run" setting says. The command prints what the app prints (`print()`, stdout
+and stderr), one line each as it is, from the app's start: its first lines can come **before** the
+run's result line (`Run succeeded: ...` or `Open app: done: ...`), since the app runs while the
+launch is still reporting. After the result line it keeps printing until the first of:
 
 | End | Last line | Exit code |
 |---|---|---|
 | The app quits (closed on the device, `stop`, Stop in the window) | `App quit.` | 0 |
-| The app crashes (iOS wrote a crash report; it takes a few seconds) | `App crashed: <exception> at <File.swift:line>` | 1 |
+| The app crashes (iOS wrote a crash report; it takes a few seconds) | `App crashed: <exception> at <File.swift:line>`, or `in <symbol>` when the report has no source line | 1 |
 | A line holds the `--until` text (case-sensitive) | `Stopped following: saw "<text>". The app is still running.` | 0 |
 | `--for` passes (default 60 s when neither `--for` nor `--until` is given; with `--until` alone, at most 60 minutes) | `Stopped following after 60 s. The app is still running.` | 0 |
 | Detach in the window's Console tab | `Detached in the window. The app is still running.` | 0 |
@@ -132,15 +144,36 @@ Durations are `1500ms`, `30s` or `2m`, at most `60m`. For `run` and `launch`, `-
 `--console` doesn't go with `--no-wait`; an empty `--until` is refused (exit code 2 for each).
 When the run fails or only installs the app, nothing is followed: its result line is the last.
 
+An app that prints its arguments, its `PROBE` variable, then `tick 1`, `tick 2`... every second:
+
 ```
-$ iOSDevSetup.exe launch --console --until "Loaded"
-===== Open app =====
+$ iOSDevSetup.exe run --console --until "tick 3" --arg "-demo mode" --arg "it's" --env "PROBE=a b=c"
 ...
-Open app: done: The app is open on the device.
-Starting MyApp
-Loaded 12 items
-Stopped following: saw "Loaded". The app is still running.
+args: ["-demo mode", "it\'s"]
+env PROBE: a b=c
+Run succeeded: The app is open on the device. Done in 14 s.
+tick 1
+tick 2
+tick 3
+Stopped following: saw "tick 3". The app is still running.
 ```
+
+(`it\'s` is how Swift prints that string in an array.) With `--for 3s` instead, the last line is
+`Stopped following after 3 s. The app is still running.`; with `iOSDevSetup.exe stop` from another
+shell, `App quit.` (exit code 0). An app that crashes at start (exit code 1):
+
+```
+$ iOSDevSetup.exe launch --console --arg -crash
+===== Open app =====
+Launch options from the command line (saved Run options not used).
+MyApp/MyAppApp.swift:20: Fatal error: crash requested by -crash
+Open app: done: The app is open on the device.
+App crashed: EXC_BREAKPOINT in MyAppApp.init()
+```
+
+The older follower, when a newer `--console` launch takes over, ends with `Taken over by a
+command-line launch.` (exit code 0). Refused calls (exit code 2): `--for needs --console.`,
+`--console needs to wait: leave out --no-wait.`
 
 ### Making a project (new and init)
 
@@ -168,17 +201,30 @@ They don't build: run `build` or `run` next.
   command runs, 1 when `xtool new` fails.
 
 ```
-$ iOSDevSetup.exe new MyApp --bundle-id com.yourname.myapp --in 'C:\src' --template tests --git
-> xtool new MyApp --skip-setup
-...
-Bundle ID set to com.yourname.myapp.
-Added MyAppCore (logic to test) and MyAppCoreTests; Product > Test runs them.
-git repository created.
-C:\src\MyApp
-$ iOSDevSetup.exe new MyApp --in 'C:\src'
+$ iOSDevSetup.exe new Demo --in 'C:\src'
 Give --bundle-id com.<you>.<name>: ask the user for their own prefix (com.<you>).
-$ cd /c/src/notes && iOSDevSetup.exe init --bundle-id com.yourname.notes
-init works on an empty folder or a fresh clone; this one also has Sources, notes.txt.
+$ iOSDevSetup.exe new Demo --in 'C:\src' --bundle-id com.example.demo
+Use your own bundle ID: com.example is taken by everyone.
+$ iOSDevSetup.exe new Demo --in 'C:\src' --bundle-id com.acme.demo --template tests
+...
+Bundle ID set to com.acme.demo.
+Added DemoCore (logic to test) and DemoCoreTests; Product > Test runs them.
+C:\src\Demo
+$ iOSDevSetup.exe new Demo --in 'C:\src' --bundle-id com.acme.demo
+C:\src\Demo already exists.
+```
+
+The first, second and last are exit code 2, the third 0. `init`, in a fresh clone (exit code 0),
+then in a folder that already has `Sources` (exit code 2):
+
+```
+$ cd /c/src/clone && iOSDevSetup.exe init --bundle-id com.acme.clone --git
+...
+Added xtool's missing lines to your .gitignore.
+Already a git repository: git init skipped.
+C:\src\clone
+$ iOSDevSetup.exe init --bundle-id com.acme.other
+init works on an empty folder or a fresh clone; this one also has Sources.
 ```
 
 ### Screenshot
@@ -197,8 +243,16 @@ else is exit code 2. The last line is the result, the path per `--paths`:
 ```
 $ iOSDevSetup.exe screenshot --project 'C:\src\MyApp'
 > Screenshot
-Screenshot: C:\src\MyApp\xtool\screenshots\20261211-213105.png (1640 × 2360 px, portrait)
+Screenshot: C:\src\MyApp\xtool\screenshots\20261211-220045.png (2360 × 1640 px, landscape)
+$ iOSDevSetup.exe screenshot --paths wsl
+> Screenshot
+Screenshot: /mnt/c/src/MyApp/xtool/screenshots/20261211-220049.png (2360 × 1640 px, landscape)
+$ iOSDevSetup.exe screenshot --out shot.txt
+--out must name a .png file: C:\src\MyApp\shot.txt
 ```
+
+The last one is exit code 2. A device held upright gives `portrait` and its width smaller than
+its height.
 
 Without a device that is ready (plugged in, trusted, tools installed) it prints why and returns 5;
 when the tool fails, 1 with its text. The size is remembered per device, for the touch commands.
@@ -235,16 +289,23 @@ never switch the window's project.
 
 ```
 $ iOSDevSetup.exe screenshot
-Screenshot: C:\src\MyApp\xtool\screenshots\20261211-213105.png (2360 × 1640 px, landscape)
-$ iOSDevSetup.exe tap 120 640
-Tapped 120,640.
-$ iOSDevSetup.exe swipe 1180 400 1180 1200
-Swiped 1180,400 to 1180,1200.
-$ iOSDevSetup.exe type 'hello world'
-Typed 11 characters.
+> Screenshot
+Screenshot: C:\src\MyApp\xtool\screenshots\20261211-220045.png (2360 × 1640 px, landscape)
+$ iOSDevSetup.exe tap 1180 790
+Tapped 1180,790.
+$ iOSDevSetup.exe type 'Buy milk and bread'
+Typed 18 characters.
+$ iOSDevSetup.exe swipe 1180 500 1180 1100
+Swiped 1180,500 to 1180,1100.
 $ iOSDevSetup.exe press home
 Pressed home.
+$ iOSDevSetup.exe tap 2360 10
+2360,10 is outside the screenshot (2360 × 1640): positions are its pixels, from 0,0 at the top left.
+$ iOSDevSetup.exe press nope
+press can't press nope: press home, lock, return, delete, tab, escape, up, down, left, right.
 ```
+
+The last two are exit code 2.
 
 They return 5, saying why, when the user has turned off **Let the command line touch the device**
 (Settings > Run: `The command line may not touch the device (Settings > Run).`), on a device below
@@ -261,8 +322,10 @@ Prints what the app logged with `Logger`, `os_log` or `NSLog` (its `print()` out
 console's: `--console`). The device keeps no history: the window keeps the entries in a buffer
 while its log stream runs, and every command-line `run` and `launch` starts the stream for the
 app before it launches, so its first lines are kept. The stream stays on after the launch, whether
-it succeeded or not, until the next command-line `run` or `launch`, or Stop in the window's Device
-log tab. `log` prints the entries of that buffer, oldest first, one per line:
+it succeeded or not. A stream held only by a command-line launch stops at the next command-line
+`run` or `launch` (which holds its own, for its app), when the user clicks Stop in the window's
+Device log tab after starting it there, or when the window closes. `log` prints the entries of that
+buffer, oldest first, one per line:
 
 ```
 HH:mm:ss.fff LEVEL Process[pid] Subsystem: message
@@ -291,11 +354,9 @@ spaces. The last line is the result, `<n> log lines.`, and the exit code is 0 (e
 ```
 $ iOSDevSetup.exe launch
 ...
-$ iOSDevSetup.exe log --for 5s
-09:38:14.748 NOTICE MyApp[412] Loaded 12 items
-09:38:15.102 ERROR MyApp[412] Network: Request failed
-    URL: https://example.com/items
-2 log lines.
+$ iOSDevSetup.exe log --grep "started"
+22:50:32.026 INFO MyApp[1620] started
+1 log lines.
 ```
 
 ### Crash reports
@@ -332,11 +393,19 @@ it has one, and one line says why before the result. The last line is the result
 
 ```
 $ iOSDevSetup.exe crashes
-2026-12-10 08:56:59 MyApp: EXC_BREAKPOINT (SIGTRAP) MyApp/ContentView.swift:17: Fatal error: Index out of range
-C:\src\MyApp\Sources\MyApp\ContentView.swift:17:26: ContentView.crash(at:)
-C:\src\MyApp\Sources\MyApp\ContentView.swift:10:17: closure #1 in closure #1 in ContentView.body.getter
+2026-12-11 22:58:25 MyApp: EXC_BREAKPOINT (SIGTRAP) Trace/BPT trap: 5
+C:\src\MyApp\Sources\MyApp\MyAppApp.swift:20:13: MyAppApp.init()
+MyApp + 0x55f4: protocol witness for App.init() in conformance MyAppApp
+MyApp + 0x55c8: static MyAppApp.$main()
+MyApp + 0x5608: main
 1 crash reports.
+$ iOSDevSetup.exe crashes --since 40d
+--since 40d: write a duration such as 30m, 2h or 7d, at most 30d.
 ```
+
+The first line of a report is the crash; the next ones its frames: the one with a path is the
+project's line to open (`MyAppApp.swift`, line 20), the `MyApp + 0x...` ones are frames without a
+line (here, Swift's generated code). The last call is exit code 2.
 
 ## Options
 
@@ -426,6 +495,68 @@ the user rather than retrying:
   iOS SDK) in the window.
 
 An Apple ID without a paid membership signs apps for 7 days; after that `run` installs again.
+
+## An agent's loop
+
+How an agent tries its change on the device, from the project folder in Git Bash. Each step reads
+the last line (and the exit code) before the next.
+
+1. Build, install and open the app, reading what it prints for a few seconds (or until a line you
+   expect, with `--until`):
+
+   ```
+   $ iOSDevSetup.exe run --console --for 3s
+   ...
+   Run succeeded: The app is open on the device. Done in 14 s.
+   tick 1
+   tick 2
+   Stopped following after 3 s. The app is still running.
+   ```
+
+   Exit code 1 with compile errors: fix them and run again. A last line `Run succeeded: The app is
+   installed...` means it isn't open: ask the user.
+2. Look at the screen: open the PNG (an agent that reads images can), and find what to touch, in
+   the picture's pixels.
+
+   ```
+   $ iOSDevSetup.exe screenshot
+   > Screenshot
+   Screenshot: C:\src\MyApp\xtool\screenshots\20261211-220045.png (2360 × 1640 px, landscape)
+   ```
+
+3. Touch it and type, at the positions read in that screenshot, then take a new one to see the
+   result:
+
+   ```
+   $ iOSDevSetup.exe tap 1180 790
+   Tapped 1180,790.
+   $ iOSDevSetup.exe type 'Buy milk and bread'
+   Typed 18 characters.
+   $ iOSDevSetup.exe press return
+   Pressed return.
+   $ iOSDevSetup.exe screenshot
+   ...
+   ```
+
+4. Read what the app logged with `Logger` since the run, and whether it crashed:
+
+   ```
+   $ iOSDevSetup.exe log --grep "started"
+   22:50:32.026 INFO MyApp[1620] started
+   1 log lines.
+   $ iOSDevSetup.exe crashes
+   2026-12-11 22:58:25 MyApp: EXC_BREAKPOINT (SIGTRAP) Trace/BPT trap: 5
+   C:\src\MyApp\Sources\MyApp\MyAppApp.swift:20:13: MyAppApp.init()
+   ...
+   1 crash reports.
+   ```
+
+   A crash names the project's file and line: fix it, then go back to 1. `0 crash reports.` means
+   none since that run.
+
+Steps 2 to 4 work while a build runs and never switch the window's project; `run` is refused
+(exit code 4) while the user's own build or run goes on: wait and try again. When done, `stop`
+closes the app you opened.
 
 ## Examples
 
@@ -526,6 +657,14 @@ This project is built with iOS Dev Setup (xtool in WSL). Use its command line, f
   Always pipe: without it the call returns at once with no output.
 - WSL: `/mnt/c/Tools/iOSDevSetup.exe build --paths wsl`
 - The command comes first, in lower case. Stop only what you started.
+- `build`, `run`, `launch`, `test`, `ipa`, `clean`, `new`, `init` run one at a time (exit 4 while
+  another runs, maybe mine: wait, run again). The others work any time.
+- Try a change on the device: `run --console --for 10s` (or `--until "<text>"`) prints what the
+  app prints; `screenshot` saves the screen as a PNG (path on the last line); `tap <x> <y>`,
+  `swipe <x1> <y1> <x2> <y2>`, `type <text>` and `press home|return|...` act on it, at pixels of
+  that screenshot (iOS 27 or later); `log --grep <text>` prints what the app logged; `crashes`
+  prints its crashes since the run, with the file and line.
+- New project: `new <Name> --bundle-id com.<prefix>.<name>`: ask me for the prefix.
 
 Exit codes: 0 ok (after `run`, "The app is installed..." means it isn't open: ask me),
 1 failed (the last line says why), 2 not a project or bad arguments, 3 the app didn't start,
