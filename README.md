@@ -13,6 +13,11 @@ reads crash reports and shows the device screen.
 
 > Not affiliated with Apple. iPhone, iPad and Xcode are trademarks of Apple Inc.
 
+> [!WARNING]
+> **No App Store or TestFlight from Windows yet** (checked on 2026-12-11, xtool 1.24.0 and
+> 2.0.0-beta.2). iOS Dev Setup builds and installs apps on your own devices. Publishing them still
+> needs a Mac for the last step: see [Publishing on the App Store](#publishing-on-the-app-store).
+
 ## Features
 
 The window is laid out like an IDE: a toolbar with Run, the scheme and the device; the project's
@@ -166,7 +171,8 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
   (`group.com.you.shared` becomes `group.XTL-….com.you.shared`), keychain access groups are replaced
   by the app's own, and Access Wi-Fi information and Increased memory limit can't be set up. The
   Signing tab marks each one, and Run and Export .ipa list the problems in Issues first.
-- **Development signing only**: no ad hoc, App Store or TestFlight distribution.
+- **Development signing only**: no ad hoc, App Store or TestFlight distribution (see
+  [Publishing on the App Store](#publishing-on-the-app-store)).
 - **Keep the app open** while you use xtool from a terminal: the bridge to the device lives in it.
 - No Simulator: apps run on a real device only.
 - No debugger yet: breakpoints need `debugserver` on the device, which Apple only offers to Xcode
@@ -179,6 +185,68 @@ Details, including the bridge protocol: [docs/how-it-works.md](docs/how-it-works
 - What xtool supports is what you can build: Swift packages (SwiftUI or UIKit), no Xcode projects.
 - The Code view is for quick fixes: no code completion, go to definition or refactoring (that needs
   a Swift language server). Use **Open in VS Code** for real editing sessions.
+
+## Publishing on the App Store
+
+*Last checked: 2026-12-11, with xtool 1.24.0 (the version iOS Dev Setup installs) and the 2.0.0
+betas.*
+
+An app built here can't be uploaded to App Store Connect yet. What released xtool lacks, from its
+issue tracker ([#117](https://github.com/xtool-org/xtool/issues/117) and the pull requests linked
+there):
+
+- **The icon in an asset catalog** (`Assets.car`), which the App Store requires: xtool copies the
+  `iconPath` PNG as it is. Compiling catalogs on Linux is being built
+  ([AssetKit](https://github.com/xtool-org/AssetKit)), unreleased. This is also why dark and tinted
+  icons aren't possible: iOS makes them from the single icon.
+- **Distribution signing** with an App Store certificate and profile: only development signing
+  (open pull request [#326](https://github.com/xtool-org/xtool/pull/326)).
+- **The build information Apple checks** (`DTPlatformName`, `DTSDKName`, `DTXcode`... in
+  `Info.plist`); without it the upload fails with "Unsupported SDK or Xcode version"
+  ([#323](https://github.com/xtool-org/xtool/pull/323)).
+- **An upload command**: Transporter and `altool` are Mac-only
+  ([#327](https://github.com/xtool-org/xtool/pull/327) adds `xtool upload`).
+
+People have published from Linux with those pull requests merged into a fork; that isn't released
+or supported. Until a release includes them, finish on a Mac, as below. To hear about it, watch
+xtool's releases on GitHub (**Watch > Custom > Releases**).
+
+### Releasing on the App Store, from a Mac
+
+You need a paid [Apple Developer Program](https://developer.apple.com/programs/) membership (a
+free Apple ID can't publish) and a Mac with Xcode, borrowed or rented in the cloud.
+
+1. **On Windows**: build, test and run the app on your device here. In **Project > General**, set
+   the bundle ID you'll publish under, the version (`1.0.0`) and the build number (raise it for each
+   upload). Commit and push the project.
+2. **In [App Store Connect](https://appstoreconnect.apple.com)**: **Apps > + > New App**, with that
+   bundle ID (register it under Certificates, Identifiers & Profiles if it isn't listed), a name,
+   the primary language and a SKU.
+3. **On the Mac**: clone the project, install xtool (see
+   [its README](https://github.com/xtool-org/xtool)), and in
+   the project folder run:
+
+   ```bash
+   xtool dev generate-xcode-project
+   open xtool/*.xcworkspace
+   ```
+
+   It writes an Xcode workspace for the package in the project's `xtool` folder.
+4. **In Xcode**:
+   - Add an asset catalog to the app target (**File > New > File > Asset Catalog**) with an
+     **App Icon** set, and drop your 1024 × 1024 PNG into it. Dark and tinted variants are optional
+     here. In the target's **General** tab, choose it as the App Icon.
+   - In **Signing & Capabilities**, choose your team and keep **Automatically manage signing** on;
+     Xcode makes the distribution certificate and profile.
+   - Pick **Any iOS Device (arm64)** as the destination, then **Product > Archive**.
+   - In the Organizer that opens: **Distribute App > App Store Connect > Upload**.
+5. **In App Store Connect**: once the build is processed (minutes to an hour), test it with
+   **TestFlight**, then fill in the app's page (screenshots, description, privacy answers, age
+   rating), pick the build, and **Submit for Review**.
+
+Steps 3 and 4 were checked only as far as `xtool dev generate-xcode-project` writing the workspace;
+the rest is Xcode's usual flow. The `xtool` folder is build output (Clean build folder deletes it):
+generate it again on the Mac whenever the project changes.
 
 ## Privacy
 
