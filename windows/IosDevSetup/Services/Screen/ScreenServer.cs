@@ -26,7 +26,7 @@ public sealed record ScreenServerState(ScreenServerKind Kind, int Port, string P
 /// The app's one screen server: pymobiledevice3's serve-web for the selected device (device-tools.sh screen, run as
 /// root in WSL) on a free loopback port, with a new password each run. Views hold it while they are on screen: it
 /// starts with the first hold and stops 15 s after the last (<see cref="ScreenLease"/>), restarts when the device
-/// changes, and stops at once on <see cref="StopNow"/> (app exit). Stopping a run kills wsl.exe, and pymobiledevice3
+/// changes, and stops at once on <see cref="Shutdown"/> (app exit). Stopping a run kills wsl.exe, and pymobiledevice3
 /// with it (the script execs it). Thread-safe; <see cref="Changed"/> is raised on any thread.
 /// </summary>
 public sealed class ScreenServer
@@ -43,7 +43,7 @@ public sealed class ScreenServer
     private static readonly TimeSpan CheckLimit = TimeSpan.FromSeconds(30);
     /// <summary>The mount, between its lines (the script's own auto-mount timeout).</summary>
     private static readonly TimeSpan MountLimit = TimeSpan.FromSeconds(300);
-    /// <summary>How long <see cref="StopNow"/> waits for a stopped run (its kill, then up to 3 s for its output).</summary>
+    /// <summary>How long <see cref="Shutdown"/> waits for a stopped run (its kill, then up to 3 s for its output).</summary>
     private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(4);
 
     private static readonly Action<string> Log = Output.To(Output.Screen);
@@ -77,7 +77,7 @@ public sealed class ScreenServer
     /// <summary>Stops the server now, whoever holds it (app exit), and waits a moment until its process is killed:
     /// the app may end right after, before a kill left to a background thread would happen. Final: nothing starts a
     /// run afterwards (a view shown while the app closes must not start one that never gets stopped).</summary>
-    public void StopNow()
+    public void Shutdown()
     {
         _lease.Shutdown();
         Task[] runs;
@@ -86,7 +86,7 @@ public sealed class ScreenServer
         catch (AggregateException) { }
     }
 
-    // Runs continue off the UI thread (ConfigureAwait(false) throughout), so StopNow can wait on that thread.
+    // Runs continue off the UI thread (ConfigureAwait(false) throughout), so Shutdown can wait on that thread.
     private Task Track(Task run)
     {
         lock (_gate) _runs.Add(run);
