@@ -90,7 +90,28 @@ Opening takes about 4 seconds, plus about 6 seconds the first time after a devic
   is gone. The Console panel shows the output; on exit the window pulls new crash reports for the
   app and says whether it crashed or closed.
 - Launch arguments and environment variables from the project's Run options are passed to
-  `dvt launch` in all three modes (each argument quoted with `printf %q`).
+  `dvt launch` in all three modes. `dvt launch` takes the bundle ID and the arguments as one string
+  and splits it with Python's `shlex.split`, so the script quotes each argument with `shlex.quote`
+  (bash's `printf %q` writes a line break as `$'
+'`, which `shlex` doesn't read).
+
+### Managed app configuration
+
+An MDM pushes an app's configuration into its `com.apple.configuration.managed` defaults key. iOS
+also reads launch arguments of the form `-key value` into `UserDefaults` (the argument domain), and
+parses a value that is a property list: an XML plist arrives with its types (numbers, true/false,
+dates, data, arrays, dictionaries), as from an MDM; the old-style `{key = value;}` form would give
+strings only. So when the Run options name a plist file, every launch from the app passes
+`-com.apple.configuration.managed '<plist ...>'` before the user's own arguments (`Services/Actions.cs`).
+
+`ManagedConfig.Compact` (`Services/Parsing`) writes the file on one line: comments and the layout
+between elements dropped, text kept exactly, line breaks and tabs inside values as `&#10;` and
+`&#9;`. It refuses what iOS wouldn't read as a plist dictionary (an unknown element such as `<foo>`
+would make iOS pass the whole text as a string) and anything over 30,000 characters (a Windows command
+line holds 32,767). Run reads the file before building and stops with the reason if it can't be passed.
+
+The argument only exists for launches from the PC: opened from the home screen, the app has no
+configuration, and a change while it runs isn't pushed (`UserDefaults.didChangeNotification`): Run again.
 
 ## Device tools
 

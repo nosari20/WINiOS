@@ -27,6 +27,9 @@ and the Output, Issues, Tests, Device log, Console, Crashes and Monitor panels b
 - **Project settings** without editing plists: bundle ID, display name, version, minimum iOS, icon,
   orientations, permission texts, URL schemes, entitlements, Swift packages (resolve and update),
   launch arguments, environment variables and pre/post-build scripts.
+- **Managed app configuration without an MDM**: in Project settings > Run options, choose the plist you'd
+  give your MDM. Each time the app is opened from here it gets it in
+  `UserDefaults.standard.dictionary(forKey: "com.apple.configuration.managed")`, typed like an MDM's.
 - **Run (F5), Build (Ctrl+B), Stop (Shift+F5)**, Debug or Release, export a signed `.ipa`, clean
   the build folder. Run builds, signs, installs and opens the app on the device, closing the old one
   first. Progress shows in the toolbar's activity area, like Xcode's.
