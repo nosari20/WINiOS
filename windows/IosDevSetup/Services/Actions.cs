@@ -169,11 +169,22 @@ public static class Actions
     /// <summary>Opens the project's app on the device (Scripts/launch-app.sh, with pymobiledevice3).
     /// Returns null once it is open, otherwise why it couldn't be opened.</summary>
     public static Task<string?> LaunchAppAsync(string projectPath, Action<string> log, CancellationToken ct = default)
-        => RunLauncherAsync("launch", "Open", ProjectFiles.ReadBundleId(projectPath), log, ct, LaunchOptions(projectPath));
+    {
+        string options;
+        try { options = LaunchOptions(projectPath); }
+        catch (FormatException ex)
+        {
+            log(ex.Message);
+            return Task.FromResult<string?>(ex.Message.TrimEnd('.'));
+        }
+        return RunLauncherAsync("launch", "Open", ProjectFiles.ReadBundleId(projectPath), log, ct, options);
+    }
 
     /// <summary>
     /// The launch arguments and environment of the project (Project settings > Run), as arguments of
-    /// launch-app.sh: "--env 'KEY=value'"... then the arguments as typed (shell syntax: quotes work).
+    /// launch-app.sh: "--env 'KEY=value'"..., the managed app configuration, then the arguments as typed
+    /// (shell syntax: quotes work; a hand-typed -com.apple.configuration.managed comes last and wins).
+    /// Throws <see cref="FormatException"/> when the managed configuration file can't be passed.
     /// </summary>
     public static string LaunchOptions(string projectPath)
     {
@@ -182,8 +193,35 @@ public static class Actions
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(l => l.Contains('=') && !l.StartsWith('#'))
             .Select(l => "--env " + Wsl.Quote(l)).ToList();
+        if (ManagedConfigArgument(projectPath) is { } managed) parts.Add(managed);
         if (prefs.LaunchArguments.Trim() is { Length: > 0 } args) parts.Add(args);
         return string.Join(' ', parts);
+    }
+
+    /// <summary>
+    /// The managed app configuration of the project (Project settings > Run) as a launch argument, read from its
+    /// file now; null when none is set or it is switched off. Throws <see cref="FormatException"/> naming the file
+    /// and why it can't be passed (missing, unreadable, not a plist with a dictionary at the top, too long).
+    /// </summary>
+    public static string? ManagedConfigArgument(string projectPath)
+    {
+        var prefs = AppState.Current.Settings.For(projectPath);
+        if (!prefs.ManagedConfigOn || prefs.ManagedConfigPath.Trim().Length == 0) return null;
+        var path = prefs.ManagedConfigPath.Trim();
+        try
+        {
+            path = ManagedConfig.ResolvePath(projectPath, path);
+            return ManagedConfig.Argument(File.ReadAllText(path));
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new FormatException($"The managed configuration file {path} doesn't exist.", ex);
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException
+                                       or ArgumentException or NotSupportedException)
+        {
+            throw new FormatException($"The managed configuration file {path} can't be used: {ex.Message}", ex);
+        }
     }
 
     /// <summary>

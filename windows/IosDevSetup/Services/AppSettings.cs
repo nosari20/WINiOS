@@ -187,6 +187,11 @@ public sealed class ProjectPrefs
     public string LaunchArguments { get; set; } = "";
     /// <summary>Environment variables for the app, one KEY=value per line.</summary>
     public string LaunchEnvironment { get; set; } = "";
+    /// <summary>XML plist passed as the managed app configuration when the app is opened from here
+    /// (relative to the project folder when inside it); empty for none.</summary>
+    public string ManagedConfigPath { get; set; } = "";
+    /// <summary>Pass <see cref="ManagedConfigPath"/>; off keeps the path without passing it.</summary>
+    public bool ManagedConfigOn { get; set; } = true;
     /// <summary>bash commands run in the project folder (in WSL) before and after each build.</summary>
     public string PreBuild { get; set; } = "";
     public string PostBuild { get; set; } = "";

@@ -379,6 +379,21 @@ public sealed partial class BuildService
         try
         {
             if (id is "run" or "ipa") ReportSigningProblems();
+            // A managed configuration that can't be passed stops Run before it builds (Project settings > Run).
+            if (launch)
+            {
+                try
+                {
+                    if (Actions.ManagedConfigArgument(Project) != null)
+                        Write($"The app gets {Settings.For(Project).ManagedConfigPath.Trim()} as its managed app configuration.");
+                }
+                catch (FormatException ex)
+                {
+                    Write(ex.Message);
+                    SetResult(ResultKind.Error, "Managed configuration can't be used", ex.Message, "view:project", "Project");
+                    return;
+                }
+            }
             if (needsDevice)
             {
                 SetStage(RunStage.Device);

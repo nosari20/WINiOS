@@ -27,6 +27,24 @@ public sealed class AppSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Managed_config_is_on_by_default_and_saved()
+    {
+        var fresh = new ProjectPrefs();
+        Assert.Equal("", fresh.ManagedConfigPath);
+        Assert.True(fresh.ManagedConfigOn);
+
+        var settings = new AppSettings();
+        var prefs = settings.For(@"C:\src\App");
+        prefs.ManagedConfigPath = @"Config\ManagedAppConfig.plist";
+        prefs.ManagedConfigOn = false;
+        settings.Save(SettingsFile);
+        var loaded = AppSettings.Load(SettingsFile, out _).For(@"C:\src\App");
+
+        Assert.Equal(@"Config\ManagedAppConfig.plist", loaded.ManagedConfigPath);
+        Assert.False(loaded.ManagedConfigOn);
+    }
+
+    [Fact]
     public void Settings_from_older_versions_with_removed_keys_still_load()
     {
         // ScreenCastPath was saved until the ScreenCast app was removed.
