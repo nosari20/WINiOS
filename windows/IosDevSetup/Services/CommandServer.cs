@@ -85,10 +85,10 @@ public static class CommandServer
         switch (parts[0])
         {
             case "activate":
-                queue.TryEnqueue(window.BringToFront);
+                queue.Post(window.BringToFront);
                 return;
             case "open" when parts.Length >= 2 && Directory.Exists(parts[1]):
-                queue.TryEnqueue(() => { window.BringToFront(); _ = window.OpenFromCommandLineAsync(parts[1], canAsk: true); });
+                queue.Post(() => { window.BringToFront(); _ = window.OpenFromCommandLineAsync(parts[1], canAsk: true); });
                 return;
             case "agent" when parts.Length >= 2 && AgentRequest.FromJson(request["agent\t".Length..]) is { } parsed && CommandSpecs.All.ContainsKey(parsed.Command):
                 agent = parsed;
@@ -102,7 +102,7 @@ public static class CommandServer
             case "editor-eval" when parts.Length >= 2 && Environment.GetEnvironmentVariable("IOSDEVSETUP_EDITOR_TEST") == "1":
             {
                 var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-                queue.TryEnqueue(async () =>
+                queue.Post(async () =>
                 {
                     try { result.TrySetResult(await window.EvalInEditorAsync(parts[1])); }
                     catch (Exception ex) { result.TrySetResult("error: " + ex.Message); }
@@ -115,7 +115,7 @@ public static class CommandServer
             case "editor-command" when parts.Length >= 2 && Environment.GetEnvironmentVariable("IOSDEVSETUP_EDITOR_TEST") == "1":
             {
                 var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                queue.TryEnqueue(async () =>
+                queue.Post(async () =>
                 {
                     try { await window.RunCommandAsync(parts[1]); }
                     finally { ran.TrySetResult(); }
@@ -129,7 +129,7 @@ public static class CommandServer
             case "editor-focused" when Environment.GetEnvironmentVariable("IOSDEVSETUP_EDITOR_TEST") == "1":
             {
                 var answer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-                queue.TryEnqueue(() => answer.TrySetResult(window.DescribeFocus()));
+                queue.Post(() => answer.TrySetResult(window.DescribeFocus()));
                 Send("L", await answer.Task);
                 Send("E", "0");
                 return;
@@ -138,7 +138,7 @@ public static class CommandServer
             case "editor-open" when parts.Length >= 4 && Environment.GetEnvironmentVariable("IOSDEVSETUP_EDITOR_TEST") == "1":
             {
                 var opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                queue.TryEnqueue(() => opened.TrySetResult(
+                queue.Post(() => opened.TrySetResult(
                     EditorLauncher.OpenFile(parts[1], int.TryParse(parts[2], out var l) ? l : 0, int.TryParse(parts[3], out var c) ? c : 0)));
                 Send("L", await opened.Task ? "opened" : "not opened");
                 Send("E", "0");
@@ -162,7 +162,7 @@ public static class CommandServer
             Gone();
         }
         var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        queue.TryEnqueue(async () =>
+        queue.Post(async () =>
         {
             try
             {

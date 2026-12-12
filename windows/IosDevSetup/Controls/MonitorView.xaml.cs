@@ -89,7 +89,7 @@ public sealed partial class MonitorView : UserControl
         {
             await Wsl.RunAsync(AppState.Current.Settings.Distro, command, line =>
             {
-                if (line.StartsWith('{') && Parse(line) is { } sample) _queue.TryEnqueue(() => Add(sample));
+                if (line.StartsWith('{') && Parse(line) is { } sample) _queue.Post(() => Add(sample));
                 else if (!string.IsNullOrWhiteSpace(line)) last = line.Trim();
             }, user: "root", cancellationToken: cts.Token);
         }

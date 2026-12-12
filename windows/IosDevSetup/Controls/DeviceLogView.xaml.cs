@@ -68,9 +68,9 @@ public sealed partial class DeviceLogView : UserControl
         UpdateState();
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(150);
-        _timer.Tick += (_, _) => Pull();
+        _timer.Tick += (_, _) => Guarded.Run(() => Pull());
         _timer.Start();
-        Stream.RunningChanged += () => DispatcherQueue.TryEnqueue(OnStreamRunningChanged);
+        Stream.RunningChanged += () => DispatcherQueue.Post(OnStreamRunningChanged);
     }
 
     /// <summary>The tool ended by itself (the device went away): the view stops, as the stream did.</summary>

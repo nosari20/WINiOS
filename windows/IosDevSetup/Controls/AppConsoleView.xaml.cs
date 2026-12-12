@@ -93,7 +93,7 @@ public sealed partial class AppConsoleView : UserControl
     public Task<string?> LaunchAsync(string projectPath, string? launchOptions = null, ConsoleFollower? follower = null)
     {
         var opened = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _queue.TryEnqueue(() => _ = RunAsync(projectPath, opened, launchOptions, follower));
+        _queue.Post(() => _ = RunAsync(projectPath, opened, launchOptions, follower));
         return opened.Task;
     }
 
@@ -123,7 +123,7 @@ public sealed partial class AppConsoleView : UserControl
                 switch (session.Read(line))
                 {
                     case SessionOutput.Opened:
-                        if (session.Pid is { } pid) _queue.TryEnqueue(() => { if (_session == session) { _pid = pid; Update(); } });
+                        if (session.Pid is { } pid) _queue.Post(() => { if (_session == session) { _pid = pid; Update(); } });
                         opened.TrySetResult(null);
                         break;
                     case SessionOutput.Line:

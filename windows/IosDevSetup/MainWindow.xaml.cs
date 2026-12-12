@@ -66,7 +66,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         // Before InitializeComponent: it creates the Terminal view, which reads the shared sessions.
-        TerminalSessions.Init(a => DispatcherQueue.TryEnqueue(() => a()), () => Settings.ProjectPath, () => Settings.Distro);
+        TerminalSessions.Init(a => DispatcherQueue.Post(() => a()), () => Settings.ProjectPath, () => Settings.Distro);
         InitializeComponent();
 
         ExtendsContentIntoTitleBar = true;
@@ -208,13 +208,13 @@ public sealed partial class MainWindow : Window
 
         _clock = DispatcherQueue.CreateTimer();
         _clock.Interval = TimeSpan.FromSeconds(1);
-        _clock.Tick += (_, _) => UpdateActivity();
+        _clock.Tick += (_, _) => Guarded.Run(() => UpdateActivity());
         _gitTimer = DispatcherQueue.CreateTimer();
         _gitTimer.Interval = TimeSpan.FromSeconds(20);
-        _gitTimer.Tick += (_, _) => _ = UpdateGitAsync();
+        _gitTimer.Tick += (_, _) => Guarded.Run(() => _ = UpdateGitAsync());
         _gitTimer.Start();
 
-        Notifier.Clicked += () => DispatcherQueue.TryEnqueue(() => WindowChrome.BringToFront(Hwnd));
+        Notifier.Clicked += () => DispatcherQueue.Post(() => WindowChrome.BringToFront(Hwnd));
         Activated += (_, args) =>
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated) return;
@@ -261,7 +261,7 @@ public sealed partial class MainWindow : Window
         if (AppSettings.LoadProblem is { } problem)
             ShowNotice(InfoBarSeverity.Warning, "Settings couldn't be read", problem, null, CommandButton("Open the data folder", "data-folder"));
         // Keep keyboard focus off the menu bar at start (no focus rectangle on "File").
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => Nav.Focus(FocusState.Programmatic));
+        DispatcherQueue.Post(DispatcherQueuePriority.Low, () => Nav.Focus(FocusState.Programmatic));
     }
 
     // ------------------------------------------------------------------ window placement
@@ -541,7 +541,7 @@ public sealed partial class MainWindow : Window
             ChannelBox.Items.Add(channel);
         }
         ChannelBox.SelectedItem = Output.Build;
-        Output.Reveal = channel => DispatcherQueue.TryEnqueue(() => ShowDock("output", channel));
+        Output.Reveal = channel => DispatcherQueue.Post(() => ShowDock("output", channel));
     }
 
     private void OpenFileFromOutput(string file, int line, int column)
