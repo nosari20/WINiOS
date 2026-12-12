@@ -8,8 +8,14 @@ public static class Guarded
     /// <summary>Where exceptions go when Run is given no report. The app sets it to its error log.</summary>
     public static Action<Exception>? Report { get; set; }
 
+    /// <summary>Set when the window closes: from then on nothing runs. The queue still delivers ticks and
+    /// callbacks until the process ends, and the controls they would touch are gone (a tick of the device
+    /// log's timer then threw E_UNEXPECTED from ToggleButton.IsChecked).</summary>
+    public static volatile bool Ended;
+
     public static void Run(Action body, Action<Exception>? report = null)
     {
+        if (Ended) return;
         try { body(); }
         catch (Exception ex)
         {
@@ -22,6 +28,7 @@ public static class Guarded
     /// UI thread's queue, with the same end.</summary>
     public static async Task RunAsync(Func<Task> body, Action<Exception>? report = null)
     {
+        if (Ended) return;
         try { await body(); }
         catch (Exception ex)
         {
