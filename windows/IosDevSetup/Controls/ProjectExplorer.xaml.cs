@@ -40,7 +40,7 @@ public sealed partial class ProjectExplorer : UserControl
         _syncTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _syncTimer.Interval = TimeSpan.FromMilliseconds(400);
         _syncTimer.IsRepeating = false;
-        _syncTimer.Tick += (_, _) => SyncAll();
+        _syncTimer.Tick += (_, _) => Guarded.Run(() => SyncAll());
         Workspace.Current.Changed += (_, _) => Load();
         AppState.Current.StatusChanged += (_, _) => UpdateHeader();
         Unloaded += (_, _) => StopWatching();
@@ -143,7 +143,7 @@ public sealed partial class ProjectExplorer : UserControl
             _watcher.Created += OnDiskChange;
             _watcher.Deleted += OnDiskChange;
             _watcher.Renamed += OnDiskChange;
-            _watcher.Error += (_, _) => DispatcherQueue.TryEnqueue(() => _syncTimer.Start());
+            _watcher.Error += (_, _) => DispatcherQueue.Post(() => _syncTimer.Start());
             _watcher.EnableRaisingEvents = true;
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
@@ -164,14 +164,14 @@ public sealed partial class ProjectExplorer : UserControl
         var relative = e.Name ?? "";
         if (!relative.EndsWith(".swift", StringComparison.OrdinalIgnoreCase)) return;
         if (ExplorerFilter.IsHiddenPath(relative)) return;
-        DispatcherQueue.TryEnqueue(() =>
+        DispatcherQueue.Post(() =>
         {
             if (_savedTimer == null)
             {
                 _savedTimer = DispatcherQueue.CreateTimer();
                 _savedTimer.Interval = TimeSpan.FromMilliseconds(700);
                 _savedTimer.IsRepeating = false;
-                _savedTimer.Tick += (_, _) => SourceSaved?.Invoke(this, EventArgs.Empty);
+                _savedTimer.Tick += (_, _) => Guarded.Run(() => SourceSaved?.Invoke(this, EventArgs.Empty));
             }
             _savedTimer.Stop();
             _savedTimer.Start();
@@ -183,7 +183,7 @@ public sealed partial class ProjectExplorer : UserControl
     {
         var relative = e.Name ?? "";
         if (ExplorerFilter.IsHiddenPath(relative)) return;
-        DispatcherQueue.TryEnqueue(() => { _syncTimer.Stop(); _syncTimer.Start(); });
+        DispatcherQueue.Post(() => { _syncTimer.Stop(); _syncTimer.Start(); });
     }
 
     /// <summary>Brings every loaded folder in line with the disk, keeping what is expanded.</summary>

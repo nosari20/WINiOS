@@ -42,7 +42,7 @@ public sealed partial class ConsoleView : UserControl
         List.ItemsSource = _lines;
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(100);
-        _timer.Tick += (_, _) => Flush();
+        _timer.Tick += (_, _) => Guarded.Run(() => Flush());
         _timer.Start();
 
         var find = new KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };

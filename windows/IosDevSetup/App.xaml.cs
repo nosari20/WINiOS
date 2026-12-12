@@ -25,6 +25,7 @@ public partial class App : Application
         StartTheme = AppState.Current.Settings.Theme;
         if (StartTheme == "light") RequestedTheme = ApplicationTheme.Light;
         else if (StartTheme == "dark") RequestedTheme = ApplicationTheme.Dark;
+        Guarded.Report = LogCrash;
         UnhandledException += (_, e) => { LogCrash(e.Exception); e.Handled = true; };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => LogCrash(e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) => { LogCrash(e.Exception); e.SetObserved(); };

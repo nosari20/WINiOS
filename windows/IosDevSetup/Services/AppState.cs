@@ -24,7 +24,7 @@ public sealed class AppState
     {
         _timer = dispatcher.CreateTimer();
         _timer.Interval = TimeSpan.FromSeconds(20);
-        _timer.Tick += (_, _) => _ = RefreshAsync();
+        _timer.Tick += (_, _) => Guarded.Run(() => _ = RefreshAsync());
         _timer.Start();
         _ = RefreshAsync();
     }

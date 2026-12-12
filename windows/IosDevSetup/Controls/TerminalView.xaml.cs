@@ -44,9 +44,9 @@ public sealed partial class TerminalView : UserControl
         _dispatcher = DispatcherQueue;
         _timer = _dispatcher.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(16);
-        _timer.Tick += (_, _) => Pump();
+        _timer.Tick += (_, _) => Guarded.Run(() => Pump());
         // The wake comes on a session's reader thread: it only posts to the UI thread (TryEnqueue never blocks).
-        _pump = new TerminalPump((id, text) => _bridge.Post(TerminalProtocol.Out(id, text)), () => _dispatcher.TryEnqueue(Pump));
+        _pump = new TerminalPump((id, text) => _bridge.Post(TerminalProtocol.Out(id, text)), () => _dispatcher.Post(Pump));
         foreach (var tab in Sessions.Tabs) if (tab.Session is { } session) _pump.Add(tab.Id, session.Output);
         Sessions.Added += OnAdded;
         Sessions.Removed += OnRemoved;

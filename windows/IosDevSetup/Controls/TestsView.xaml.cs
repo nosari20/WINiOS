@@ -75,7 +75,7 @@ public sealed partial class TestsView : UserControl
         _parser.Distro = AppState.Current.Settings.Distro;
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(250);
-        _timer.Tick += (_, _) => Sync();
+        _timer.Tick += (_, _) => Guarded.Run(() => Sync());
         _timer.Start();
         Sync(force: true);
     }

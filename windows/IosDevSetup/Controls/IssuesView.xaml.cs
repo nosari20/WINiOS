@@ -59,7 +59,7 @@ public sealed partial class IssuesView : UserControl
         // The parser fills from reader threads: pick up changes a few times a second.
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(250);
-        _timer.Tick += (_, _) => Sync();
+        _timer.Tick += (_, _) => Guarded.Run(() => Sync());
         _timer.Start();
     }
 

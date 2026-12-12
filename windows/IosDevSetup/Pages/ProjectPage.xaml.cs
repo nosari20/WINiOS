@@ -175,7 +175,7 @@ public sealed partial class ProjectPage : Page
         SetDirty(false);
         ShowProblems();
         // A text box raises TextChanged after its Text is set, not as it is: loading ends once those have run.
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.Post(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             _loading = false;
             SetDirty(false);

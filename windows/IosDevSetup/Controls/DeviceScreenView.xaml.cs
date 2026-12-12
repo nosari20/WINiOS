@@ -47,7 +47,7 @@ public sealed partial class DeviceScreenView : UserControl
         InitializeComponent();
         var queue = DispatcherQueue;
         AppState.Current.StatusChanged += (_, _) => { if (_active) Update(); };
-        ScreenServer.Shared.Changed += _ => queue.TryEnqueue(OnServer);
+        ScreenServer.Shared.Changed += _ => queue.Post(OnServer);
         ActualThemeChanged += (_, _) => { if (_pageReady) SendInit(); };
         Unloaded += (_, _) => Active = false;
     }

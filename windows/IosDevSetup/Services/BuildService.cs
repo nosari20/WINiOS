@@ -242,7 +242,7 @@ public sealed partial class BuildService
         AppOpenedFor = Project;
         AppOpens++;
         var product = State.Status?.ProductName ?? "";
-        _queue?.TryEnqueue(() => AppOpened?.Invoke(this, product));
+        _queue?.Post(() => AppOpened?.Invoke(this, product));
     }
 
     /// <summary>
@@ -594,7 +594,7 @@ public sealed partial class BuildService
         {
             var done = int.Parse(count.Groups[1].Value);
             var total = int.Parse(count.Groups[2].Value);
-            _queue?.TryEnqueue(() =>
+            _queue?.Post(() =>
             {
                 if (!IsRunning) return;
                 ProgressDone = done;
@@ -611,7 +611,7 @@ public sealed partial class BuildService
         if (step.Length > 40) step = step[..40];
         var stage = StageOf(word);
         // Lines arrive on a reader thread.
-        _queue?.TryEnqueue(() =>
+        _queue?.Post(() =>
         {
             if (!IsRunning) return;
             if (stage != RunStage.Build) { ProgressDone = ProgressTotal = null; }
