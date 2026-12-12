@@ -158,6 +158,7 @@ public sealed partial class MainWindow : Window
         };
         IssuesPanel.CountsChanged += (_, _) => UpdateIssueCounts();
         DeviceLog.Stopped += (_, _) => DropLaunchLogHold();
+        DeviceLog.LaunchHolds = () => _launchLogHold != null;
         DeviceLog.RunningChanged += (_, _) => { LogTab.Text = DeviceLog.IsRunning ? "Device log ●" : "Device log"; UpdateAppStatus(); };
         AppConsole.RunningChanged += (_, _) => { ConsoleTab.Text = AppConsole.IsRunning ? "Console ●" : "Console"; UpdateAppStatus(); };
         AppConsole.AppQuitReport = (product, openedAt) => { Build.AppEnded(); return ShowAppQuitAsync(product, openedAt); };
@@ -1486,15 +1487,17 @@ public sealed partial class MainWindow : Window
         var previous = _launchLogHold;
         _launchLogHold = DeviceLogStream.Shared.Hold(product);
         previous?.Dispose();
+        DeviceLog.CommandLineChanged();
         return true;
     }
 
-    /// <summary>Stop in the Device log tab: the user's Stop wins over the command-line launch's hold (a following
-    /// log command keeps its own).</summary>
+    /// <summary>Stop in the Device log tab (shown while the stream runs, even when only the command line holds it):
+    /// the user's Stop wins over the command-line launch's hold (a following log command keeps its own).</summary>
     private void DropLaunchLogHold()
     {
         _launchLogHold?.Dispose();
         _launchLogHold = null;
+        DeviceLog.CommandLineChanged();
     }
 
     /// <summary>A toolbar command from the command line: its output as it comes, then its result line.</summary>
@@ -1750,7 +1753,7 @@ public sealed partial class MainWindow : Window
             case "show-monitor": ShowDock("monitor"); break;
             case "start-log":
                 ShowDock("log");
-                if (DeviceLog.IsRunning) DeviceLog.Stop(); else DeviceLog.Start();
+                DeviceLog.Toggle();
                 break;
             case "palette": OpenPalette(); break;
             case "screen-window": PopOutScreen(); break;
