@@ -44,8 +44,19 @@ public sealed partial class DeviceLogView : UserControl
     /// hold too, so the stream stops unless a following log command holds it.</summary>
     public event EventHandler? Stopped;
 
+    /// <summary>The window holds the stream for the latest command-line run or launch (Stop drops it). Set by the
+    /// window, which calls <see cref="CommandLineChanged"/> when that changes.</summary>
+    public Func<bool>? LaunchHolds { get; set; }
+
     /// <summary>The view is started (it holds the stream).</summary>
     public bool IsRunning => _hold != null;
+
+    // What the button does now (LogTab.Button): Stop while the tab or a command-line run/launch holds the stream.
+    private LogTabButton Button()
+    {
+        var ready = State.Status is { DeviceReady: true };
+        return LogTab.Button(IsRunning, Stream.Running, LaunchHolds?.Invoke() == true, ready && (!AppOnly || AppName != null));
+    }
 
     public DeviceLogView()
     {
@@ -238,9 +249,7 @@ public sealed partial class DeviceLogView : UserControl
                              "print() output goes to the Console tab instead (Settings > Run > Show the app's console). " +
                              "Debug lines are hidden until you turn on the Debug chip.";
         }
-        var stream = IsRunning ? $"Streaming {Description()}"
-            : Stream.Running ? $"Streaming {Description()} for the command line"
-            : total > 0 ? "Stopped" : "";
+        var stream = LogTab.Status(IsRunning, Stream.Running, Description(), total);
         var shown = total > 0 ? $"{_rows.Count:N0} of {total:N0} lines shown" : "";
         var paused = PauseButton.IsChecked == true ? "view paused" : "";
         StateText.Text = string.Join("  ·  ", new[] { stream, shown, paused, _problem }.Where(s => !string.IsNullOrEmpty(s)));
@@ -263,16 +272,15 @@ public sealed partial class DeviceLogView : UserControl
     private void UpdateState()
     {
         AppItem.Content = AppName is { Length: > 0 } name ? $"Only my app ({name})" : "Only my app";
-        StartText.Text = IsRunning ? "Stop" : "Start";
-        StartIcon.Glyph = IsRunning ? "" : "";
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StartButton, IsRunning ? "Stop the device log" : "Start the device log");
-        if (!IsRunning)
-        {
-            var ready = State.Status is { DeviceReady: true };
-            StartButton.IsEnabled = ready && (!AppOnly || AppName != null);
-            _problem = !ready ? "Connect and trust the device to stream its log."
-                : AppOnly && AppName == null ? "Open a project to follow its app, or choose All processes." : null;
-        }
+        var button = Button();
+        StartText.Text = button.Stop ? "Stop" : "Start";
+        StartIcon.Glyph = button.Stop ? "" : "";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StartButton, button.Stop ? "Stop the device log" : "Start the device log");
+        StartButton.IsEnabled = button.Enabled;
+        var ready = State.Status is { DeviceReady: true };
+        _problem = button.Stop ? null
+            : !ready ? "Connect and trust the device to stream its log."
+            : AppOnly && AppName == null ? "Open a project to follow its app, or choose All processes." : null;
         UpdateCounts();
     }
 
@@ -296,11 +304,19 @@ public sealed partial class DeviceLogView : UserControl
         old?.Dispose();
     }
 
-    private void StartStop_Click(object sender, RoutedEventArgs e)
+    private void StartStop_Click(object sender, RoutedEventArgs e) => Toggle();
+
+    /// <summary>What the button does (<see cref="LogTab.Button"/>): Stop or Start.</summary>
+    public void Toggle()
     {
-        if (IsRunning) Stop();
+        var button = Button();
+        if (!button.Enabled) return;
+        if (button.Stop) Stop();
         else Start();
     }
+
+    /// <summary>The window took or dropped its command-line launch hold: the button may change.</summary>
+    public void CommandLineChanged() => UpdateState();
 
     /// <summary>Starts following the project's app (after Run), unless a log is already running.</summary>
     public void FollowApp()
@@ -330,16 +346,17 @@ public sealed partial class DeviceLogView : UserControl
         RunningChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Stops the view: releases its hold (the stream goes on while the command line holds it).</summary>
+    /// <summary>Stops the view: releases its hold, if it has one, and the window drops the command-line launch's
+    /// (the stream goes on only while a following log command holds it). Also when only the command line holds it.</summary>
     public void Stop()
     {
-        if (_hold == null) return;
+        if (_hold == null && !Stream.Running) return;
         var hold = _hold;
         _hold = null;
         Stopped?.Invoke(this, EventArgs.Empty);   // the launch hold first: one restart less if it read another app
-        hold.Dispose();
+        hold?.Dispose();
         UpdateState();
-        RunningChanged?.Invoke(this, EventArgs.Empty);
+        if (hold != null) RunningChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void Clear()

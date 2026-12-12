@@ -139,7 +139,7 @@ launch is still reporting. After the result line it keeps printing until the fir
 | End | Last line | Exit code |
 |---|---|---|
 | The app quits (closed on the device, `stop`, Stop in the window) | `App quit.` | 0 |
-| The app crashes (iOS wrote a crash report; it takes a few seconds) | `App crashed: <exception> at <File.swift:line>`, or `in <symbol>` when the report has no source line | 1 |
+| The app crashes (iOS wrote a crash report; it takes a few seconds), even while a `build` runs | `App crashed: <exception> at <File.swift:line>`, or `in <symbol>` when the report has no source line | 1 |
 | A line holds the `--until` text (case-sensitive) | `Stopped following: saw "<text>". The app is still running.` | 0 |
 | `--for` passes (default 60 s when neither `--for` nor `--until` is given; with `--until` alone, at most 60 minutes) | `Stopped following after 60 s. The app is still running.` | 0 |
 | Detach in the window's Console tab | `Detached in the window. The app is still running.` | 0 |
@@ -148,6 +148,10 @@ launch is still reporting. After the result line it keeps printing until the fir
 Ending the follow never stops the app: `stop` does. Busy ends once the app is open, as without
 `--console`: while it follows, other commands (`screenshot`, `stop`, even another `run`) work from
 another shell. If the command is killed, the follow ends quietly and the app keeps running.
+An app that crashes in its first instant may show none of its printed lines (the device sometimes
+doesn't deliver them); the crash is still reported, and `crashes` gives the line.
+iOS keeps only about 25 crash reports per app per day: past that, a crash reads as "App quit."
+and `crashes` finds nothing new until the next day.
 Durations are `1500ms`, `30s` or `2m`, at most `60m`. For `run` and `launch`, `--for` and `--until` need `--console`;
 `--console` doesn't go with `--no-wait`; an empty `--until` is refused (exit code 2 for each).
 When the run fails or only installs the app, nothing is followed: its result line is the last.
@@ -205,6 +209,10 @@ They don't build: run `build` or `run` next.
   and `docs`. Anything else (an existing Swift package included) is exit code 2, naming the first
   few. The name defaults to the folder's name without the characters Swift refuses. The files
   there stay: README and LICENSE as they are, `.gitignore` with the build folders' lines added.
+  When copying the project in fails half-way (exit code 1), what `init` copied is removed again
+  and `.gitignore` put back as it was, so `init` can run on the folder again. `init` works only on
+  a folder on this computer, and a `.gitignore` that is a link (symbolic link or junction) is exit
+  code 2: `init` never reads or writes through a link (one already there under another name is kept).
 - Exit code 5 when WSL or xtool isn't installed (the Environment checklist), 4 while another
   command runs, 1 when `xtool new` fails.
 
@@ -332,8 +340,9 @@ while its log stream runs, and every command-line `run` and `launch` starts the 
 app before it launches, so its first lines are kept. The stream stays on after the launch, whether
 it succeeded or not. A stream held only by a command-line launch stops at the next command-line
 `run` or `launch` (which holds its own, for its app), when the user clicks Stop in the window's
-Device log tab after starting it there, or when the window closes. `log` prints the entries of that
-buffer, oldest first, one per line:
+Device log tab (it shows Stop and "for the command line" while a launch holds the stream), or when
+the window closes; a following `log` keeps it until that `log` ends. `log` prints the entries of the buffer,
+oldest first, one per line:
 
 ```
 HH:mm:ss.fff LEVEL Process[pid] Subsystem: message
@@ -483,7 +492,7 @@ Known limits, in this version:
 |---|---|---|
 | 0 | Succeeded | Go on. After `run`, a last line `The app is installed...` means the app isn't open: ask the user. |
 | 1 | Failed; the last line says why | Compile errors or failed tests: fix them, run again. After `--console`, `App crashed: ...`: fix the crash. Anything else (`Not signed in`, `Apple ID sign-in needed`, `Device not ready`, `Install failed`): ask the user. |
-| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file, `--for`/`--until` without `--console`, `--console` with `--no-wait`; for `log`, no project and no `--all-processes`, a bad `--level`, `--for`/`--until` with `--no-wait`; for `crashes`, no project and no `--all-apps`, a bad `--since`; for `tap` and `swipe`, a position that isn't a whole number or is outside the last screenshot, no screenshot yet, or a screen turned since (take a new one); for `type`, empty text or a character it can't type; for `press`, an unknown key; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty: fix the call. `The Code view has unsaved changes...`: ask the user. |
+| 2 | Didn't start | Not a project (`--project` must hold `xtool.yml` and `Package.swift`), a folder WSL can't reach, a mistyped command or option; for `run` and `launch`, a bad `--env` or `--managed-config` file, `--for`/`--until` without `--console`, `--console` with `--no-wait`; for `log`, no project and no `--all-processes`, a bad `--level`, `--for`/`--until` with `--no-wait`; for `crashes`, no project and no `--all-apps`, a bad `--since`; for `tap` and `swipe`, a position that isn't a whole number or is outside the last screenshot, no screenshot yet, or a screen turned since (take a new one); for `type`, empty text or a character it can't type; for `press`, an unknown key; for `new` and `init`, no `--bundle-id` (ask the user), a bad name, a folder already there or not empty, for `init`, a folder not on this computer (a network drive or share) or a `.gitignore` that is a link: fix the call. `The Code view has unsaved changes...`: ask the user. |
 | 3 | The window didn't start | Ask the user to look at iOS Dev Setup. |
 | 4 | Busy with another command, maybe the user's | Wait (half a minute or so) and run again. Don't `stop` what you didn't start. |
 | 5 | Didn't run; the output says why | Usually missing setup (`Can't build yet: Missing: the iOS SDK`), or no device ready for `screenshot`, `log`, `crashes` or the touch commands; touch also needs iOS 27 and the setting **Let the command line touch the device** on: ask the user. |

@@ -52,12 +52,11 @@ public static class CommandChannel
           WSL         iOSDevSetup.exe build --paths wsl           from the project folder
           cmd         Not captured: use PowerShell or bash.
 
-        The command runs in the iOS Dev Setup window (started if needed), as its toolbar would, on the
-        project in the current folder, with the scheme chosen there (Debug or Release). Its output is
-        printed as it comes; the last line is the result. build, run, launch, test, ipa, clean, new, init:
-        one at a time, here or in the window (exit 4 while one runs); they open the project in the window.
-        The others (stop, screenshot, log, crashes, tap, swipe, type, press): any time, even during a
-        build, and they never switch the window's project.
+        The command runs in the iOS Dev Setup window (started if needed) as its toolbar would, on the
+        project in the current folder, in the scheme chosen there (Debug or Release). Output prints as it
+        comes; the last line is the result. build, run, launch, test, ipa, clean, new, init: one at a time,
+        here or in the window (exit 4 while one runs); they open the project there. Any time, even
+        mid-build, never switching projects: stop, screenshot, log, crashes, tap, swipe, type, press.
 
         Commands (each returns when it has finished)
           build   Build the app. Errors: path/File.swift:12:5: error: message (warnings alike).
@@ -79,10 +78,9 @@ public static class CommandChannel
           log     Print the app's device log (Logger, os_log, NSLog) kept since run or launch, one
                   entry per line: HH:mm:ss.fff LEVEL Process[pid] Subsystem: message; last line:
                   <n> log lines. No log kept yet: it starts one and follows 10s. Needs the device.
-          crashes Print the app's crash reports since the last run/launch here (else 24h), oldest
-                  first: time process: exception (signal) reason, then the crashing lines of its
-                  code, path/File.swift:17:26: symbol (from the last build). Last line: <n> crash
-                  reports. Needs the device.
+          crashes App crash reports since the last run/launch here (else 24h), oldest first: time process:
+                  exception (signal) reason, then its code's crashing lines, path/File.swift:17:26:
+                  symbol (last build). Last: <n> crash reports. Needs the device.
           new     new <Name> --bundle-id <id>: make a project in <Name> (in --in or the current folder).
           init    init --bundle-id <id>: make the current folder (empty or a fresh clone) a project;
                   README, LICENSE and .gitignore stay. Other files there: exit 2, naming them.
@@ -131,10 +129,8 @@ public static class CommandChannel
           4  Busy, maybe with the user's command: wait a little and run again. Stop only what you started.
           5  Didn't run: the output says why (often missing setup, such as the iOS SDK): ask the user.
 
-        Only the user can
-          sign in with an Apple ID, unlock the device and trust this PC, turn on Developer Mode, and
-          fix the Environment checklist. When the output asks for one of these, ask the user.
-
+        Only the user can sign in with an Apple ID, unlock the device and trust this PC, turn on Developer
+        Mode, and fix the Environment checklist. When the output asks for one of these, ask the user.
         Full reference: docs/cli.md in the iOS Dev Setup repository.
         """.ReplaceLineEndings("\n");
 

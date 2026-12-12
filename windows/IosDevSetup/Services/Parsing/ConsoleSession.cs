@@ -26,6 +26,8 @@ public sealed partial class ConsoleSession(ConsoleFollower? follower) : IDisposa
 
     public bool Opened => _opened;
     public int? Pid { get; private set; }
+    /// <summary>When "@@pid" came (UTC); null before.</summary>
+    public DateTime? OpenedAt { get; private set; }
     /// <summary>The last line that wasn't blank (why it couldn't be opened, when it wasn't).</summary>
     public string? Last { get; set; }
     public bool Detaching { get; private set; }
@@ -40,6 +42,7 @@ public sealed partial class ConsoleSession(ConsoleFollower? follower) : IDisposa
         if (line.StartsWith("@@pid ", StringComparison.Ordinal))
         {
             if (line.Split(' ', 3) is [_, var id, ..] && int.TryParse(id, out var pid)) Pid = pid;
+            OpenedAt = DateTime.UtcNow;
             _opened = true;
             return SessionOutput.Opened;
         }
@@ -78,6 +81,13 @@ public sealed partial class ConsoleSession(ConsoleFollower? follower) : IDisposa
     {
         if (_opened) follower?.End(End(crash), crash);
     }
+
+    /// <summary>The app quit while its console was attached: look for a crash report, unless this window closed
+    /// the app since it opened (close-app, stop, or run closing it to install again; <paramref name="closedAt"/>:
+    /// when the window last started closing it, UTC). Whatever command runs meanwhile, a build say, the lookup is
+    /// made: a crash then is still a crash.</summary>
+    public static bool LooksForCrash(DateTime? openedAt, DateTime? closedAt) =>
+        openedAt == null || closedAt == null || closedAt < openedAt;
 
     public void Dispose() => _cts.Dispose();
 }

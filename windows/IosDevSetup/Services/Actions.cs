@@ -343,7 +343,9 @@ public static class Actions
     /// Makes <paramref name="folder"/>, empty or a fresh clone (<see cref="ProjectInit.BlockingEntries"/>),
     /// an xtool project in place: xtool new in a temporary folder under the data folder, the bundle ID and
     /// the template applied there, then its files copied in without overwriting (a README is kept; a
-    /// .gitignore gets the missing lines). <paramref name="initGit"/> runs git init only without .git.
+    /// .gitignore gets the missing lines). <paramref name="initGit"/> runs git init only without .git. When the
+    /// copy fails half-way, what it made is removed and the .gitignore put back (<see cref="ProjectCopy"/>), so
+    /// init can run on the folder again.
     /// </summary>
     public static async Task<bool> InitProjectAsync(string folder, string name, string bundleId,
         Action<string> log, string template, bool initGit, CancellationToken ct = default)
@@ -352,6 +354,7 @@ public static class Actions
         if (!Directory.Exists(folder)) { log($"{folder} doesn't exist."); return false; }
         var blocking = ProjectInit.BlockingEntries(Directory.EnumerateFileSystemEntries(folder).Select(e => Path.GetFileName(e)));
         if (blocking.Count > 0) { log(ProjectInit.BlockingMessage(blocking)); return false; }
+        if (ProjectCopy.FolderProblem(folder) is { } refused) { log(refused); return false; }
 
         var temp = Directory.CreateDirectory(Path.Combine(AppSettings.DataDir, "new-project", Guid.NewGuid().ToString("N")[..12])).FullName;
         try
@@ -373,10 +376,20 @@ public static class Actions
             }
 
             var hadGit = Path.Exists(Path.Combine(folder, ".git"));
-            CopyWithoutOverwriting(created, folder, log);
-            var gitignore = Path.Combine(folder, ".gitignore");
-            if (initGit || hadGit)
-                File.WriteAllText(gitignore, ProjectInit.MergeGitignore(File.Exists(gitignore) ? File.ReadAllText(gitignore) : null, ProjectTemplates.GitIgnore));
+            var copy = new ProjectCopy();
+            try
+            {
+                copy.CopyInto(created, folder, log);
+                if (initGit || hadGit) copy.MergeGitignore(Path.Combine(folder, ".gitignore"), ProjectTemplates.GitIgnore);
+            }
+            catch (Exception ex)
+            {
+                var undone = copy.Undo(log);
+                log($"Couldn't copy the project in: {ex.Message}");
+                log(undone ? "What init had copied is removed: the folder is as it was."
+                    : "Some of what init had copied is still there (above): remove it before running init again.");
+                return false;
+            }
             if (initGit && hadGit) log("Already a git repository: git init skipped.");
             else if (initGit)
             {
@@ -390,31 +403,6 @@ public static class Actions
             try { Directory.Delete(temp, recursive: true); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
-    }
-
-    // xtool's new project into the folder: what is already there stays (only allowed names can be).
-    private static void CopyWithoutOverwriting(string from, string to, Action<string> log)
-    {
-        foreach (var entry in Directory.EnumerateFileSystemEntries(from))
-        {
-            var name = Path.GetFileName(entry);
-            var target = Path.Combine(to, name);
-            if (name.Equals(".gitignore", StringComparison.OrdinalIgnoreCase) && File.Exists(target))
-            {
-                File.WriteAllText(target, ProjectInit.MergeGitignore(File.ReadAllText(target), File.ReadAllText(entry)));
-                log("Added xtool's missing lines to your .gitignore.");
-            }
-            else if (Path.Exists(target)) log($"Kept your {name}.");
-            else if (Directory.Exists(entry)) CopyFolder(entry, target);
-            else File.Copy(entry, target);
-        }
-    }
-
-    private static void CopyFolder(string from, string to)
-    {
-        Directory.CreateDirectory(to);
-        foreach (var file in Directory.EnumerateFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
-        foreach (var folder in Directory.EnumerateDirectories(from)) CopyFolder(folder, Path.Combine(to, Path.GetFileName(folder)));
     }
 
     /// <summary>Deletes the build output (.build and xtool) of a project, so the next build starts over.</summary>

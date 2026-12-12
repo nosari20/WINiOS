@@ -65,6 +65,22 @@ public class ScriptTests
                     stream.Text.IndexOf("\"${envs[@]}\"", StringComparison.Ordinal), stream.Text);
     }
 
+    [Fact]
+    public void The_console_waits_for_late_output_before_reporting_the_exit()
+    {
+        // An app that dies in init may be gone before pymobiledevice3 has printed what it got: killing the stream
+        // as soon as the process is gone would cut those lines off. A grace first, to let late output through,
+        // then @@exited (after the app's lines) and the kill.
+        var script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App", "Scripts", "launch-app.sh"));
+        var exitLine = Regex.Match(script, @"(?m)^.*\[ ""\$alive"" = no \].*$").Value;
+        Assert.NotEmpty(exitLine);
+        var grace = Regex.Match(exitLine, @"sleep (\d+);");
+        Assert.True(grace.Success, exitLine);
+        Assert.InRange(int.Parse(grace.Groups[1].Value), 1, 3);
+        Assert.True(grace.Index < exitLine.IndexOf("echo \"@@exited", StringComparison.Ordinal), exitLine);
+        Assert.True(exitLine.IndexOf("echo \"@@exited", StringComparison.Ordinal) < exitLine.IndexOf("kill \"$stream_pid\"", StringComparison.Ordinal), exitLine);
+    }
+
     private static string Install() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App", "Scripts", "wsl-install.sh"));
 
     [Fact]

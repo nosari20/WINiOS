@@ -158,9 +158,10 @@ public sealed partial class MainWindow : Window
         };
         IssuesPanel.CountsChanged += (_, _) => UpdateIssueCounts();
         DeviceLog.Stopped += (_, _) => DropLaunchLogHold();
+        DeviceLog.LaunchHolds = () => _launchLogHold != null;
         DeviceLog.RunningChanged += (_, _) => { LogTab.Text = DeviceLog.IsRunning ? "Device log ●" : "Device log"; UpdateAppStatus(); };
         AppConsole.RunningChanged += (_, _) => { ConsoleTab.Text = AppConsole.IsRunning ? "Console ●" : "Console"; UpdateAppStatus(); };
-        AppConsole.AppQuitReport = product => { Build.AppEnded(); return ShowAppQuitAsync(product); };
+        AppConsole.AppQuitReport = (product, openedAt) => { Build.AppEnded(); return ShowAppQuitAsync(product, openedAt); };
         TestsPanel.RunRequested += (_, filter) => _ = RerunTestsAsync(filter);
         TestsPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
         IssuesPanel.Notice += (_, text) => ShowNotice(InfoBarSeverity.Warning, text, "", null);
@@ -886,11 +887,12 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// The app ended while its console was attached: a crash when iOS wrote a report for it just now
     /// (copied from the device to check), otherwise it was closed (swiped away, or it exited). Returns the
-    /// crash for a command-line follow (<see cref="FollowLimit.CrashDetail"/>), or null.
+    /// crash for a command-line follow (<see cref="FollowLimit.CrashDetail"/>), or null. Nothing to report when this
+    /// window closed the app (close-app, stop, run before installing); a build running meanwhile changes nothing.
     /// </summary>
-    private async Task<string?> ShowAppQuitAsync(string product)
+    private async Task<string?> ShowAppQuitAsync(string product, DateTime? openedAt)
     {
-        if (Build.IsRunning) return null;
+        if (!ConsoleSession.LooksForCrash(openedAt, Build.AppClosedAt)) return null;
         var since = DateTime.Now.AddSeconds(-10);
         var crash = await CrashesPanel.FindNewCrashAsync(product, since);
         if (crash == null)
@@ -1485,15 +1487,17 @@ public sealed partial class MainWindow : Window
         var previous = _launchLogHold;
         _launchLogHold = DeviceLogStream.Shared.Hold(product);
         previous?.Dispose();
+        DeviceLog.CommandLineChanged();
         return true;
     }
 
-    /// <summary>Stop in the Device log tab: the user's Stop wins over the command-line launch's hold (a following
-    /// log command keeps its own).</summary>
+    /// <summary>Stop in the Device log tab (shown while the stream runs, even when only the command line holds it):
+    /// the user's Stop wins over the command-line launch's hold (a following log command keeps its own).</summary>
     private void DropLaunchLogHold()
     {
         _launchLogHold?.Dispose();
         _launchLogHold = null;
+        DeviceLog.CommandLineChanged();
     }
 
     /// <summary>A toolbar command from the command line: its output as it comes, then its result line.</summary>
@@ -1565,6 +1569,8 @@ public sealed partial class MainWindow : Window
             if (Path.Exists(Path.Combine(location, name))) { report($"{Path.Combine(location, name)} already exists."); return 2; }
         }
         if (Unreachable(location) is { } unreachable) { report(unreachable); return 2; }
+        // init writes into a folder a repository filled: on this computer only, never through a .gitignore link.
+        if (inPlace && ProjectCopy.FolderProblem(location) is { } refused) { report(refused); return 2; }
 
         if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
         var status = State.Status;
@@ -1749,7 +1755,7 @@ public sealed partial class MainWindow : Window
             case "show-monitor": ShowDock("monitor"); break;
             case "start-log":
                 ShowDock("log");
-                if (DeviceLog.IsRunning) DeviceLog.Stop(); else DeviceLog.Start();
+                DeviceLog.Toggle();
                 break;
             case "palette": OpenPalette(); break;
             case "screen-window": PopOutScreen(); break;

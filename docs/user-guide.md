@@ -140,7 +140,8 @@ menu.
   Tests run with `swift test` in WSL, so code that needs UIKit or SwiftUI can't be tested there.
 - **Device log** (Ctrl+Shift+Y): your app's and its extensions' log (os_log, Logger, NSLog), started
   by Run. **Only my app** or **All processes**, level chips (Debug to Fault), a text filter (`!text`
-  hides lines), an image filter, pause, follow, copy and save.
+  hides lines), an image filter, pause, follow, copy and save. While a command-line `run` or `launch`
+  streams it, the tab says "for the command line" and its **Stop** stops that stream too.
 - **Console** (Ctrl+Shift+C): with **Open the app with its console on Run** checked, Run attaches the
   app here: its `print()` output, and whether it crashed or quit. **Detach** lets it run alone.
 - **Crashes**: crash reports from the device (**Get from device**), for this app or all; the line of

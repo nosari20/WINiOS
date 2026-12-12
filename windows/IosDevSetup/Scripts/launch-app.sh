@@ -98,7 +98,9 @@ if [ "$mode" = console ]; then
       alive=$(timeout 20 "$P" processes ps 2>/dev/null | python3 -c 'import json,sys
 try: print("yes" if sys.argv[1] in json.load(sys.stdin) else "no")
 except Exception: print("?")' "$pid")
-      [ "$alive" = no ] && { echo "@@exited $pid"; kill "$stream_pid" 2>/dev/null; return; }
+      # Gone: give the stream 2 s to let late output through (an app that dies at once may be gone before
+      # its lines arrive), so @@exited comes after them; then end the stream.
+      [ "$alive" = no ] && { sleep 2; echo "@@exited $pid"; kill "$stream_pid" 2>/dev/null; return; }
     done
   }
   # Log lines: "2026-12-10 09:38:14,123 host PID:123[456] INFO message": keep the message.

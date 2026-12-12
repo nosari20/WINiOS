@@ -87,4 +87,35 @@ public class ConsoleSessionTests
         Assert.True(session.Token.IsCancellationRequested);
         session.Finish(null);   // no follower: nothing to tell
     }
+
+    [Fact]
+    public void Remembers_when_the_app_opened()
+    {
+        using var session = new ConsoleSession(null);
+        Assert.Null(session.OpenedAt);
+        var before = DateTime.UtcNow;
+        session.Read("@@pid 7 MyApp");
+        Assert.InRange(session.OpenedAt!.Value, before, DateTime.UtcNow);
+    }
+
+    // The app quit while its console was attached: a crash lookup, unless this window closed it since it opened
+    // (close-app, stop, or run closing it to install again), whatever command runs meanwhile.
+    [Theory]
+    [InlineData(null, true)]        // never closed from here: a build running meanwhile changes nothing
+    [InlineData(-60, true)]         // closed from here before this launch: not this app's end
+    [InlineData(0, false)]          // closed the moment it opened
+    [InlineData(5, false)]          // close-app, stop, or run's close before installing
+    public void Looks_for_a_crash_unless_this_window_closed_the_app(int? closedSecondsAfterOpen, bool looks)
+    {
+        var opened = new DateTime(2026, 12, 12, 10, 0, 0, DateTimeKind.Utc);
+        DateTime? closed = closedSecondsAfterOpen is { } s ? opened.AddSeconds(s) : null;
+        Assert.Equal(looks, ConsoleSession.LooksForCrash(opened, closed));
+    }
+
+    [Fact]
+    public void Looks_for_a_crash_when_the_open_time_is_unknown()
+    {
+        Assert.True(ConsoleSession.LooksForCrash(null, null));
+        Assert.True(ConsoleSession.LooksForCrash(null, DateTime.UtcNow));
+    }
 }
