@@ -18,7 +18,7 @@
                 <TextBlock
                     FontFamily="Cascadia Mono, Consolas"
                     FontSize="12"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Foreground="{x:Bind local:DeviceLogView.LineBrush(Level)}"
                     Text="{x:Bind local:DeviceLogView.ShortTime(Time)}" />
                 <Border
                     Grid.Column="1"
@@ -39,14 +39,14 @@
                     MaxWidth="260"
                     FontFamily="Cascadia Mono, Consolas"
                     FontSize="12"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Foreground="{x:Bind local:DeviceLogView.LineBrush(Level)}"
                     Text="{x:Bind local:DeviceLogView.Source(Process, Subsystem)}"
                     TextTrimming="CharacterEllipsis" />
                 <TextBlock
                     Grid.Column="3"
                     FontFamily="Cascadia Mono, Consolas"
                     FontSize="12"
-                    Foreground="{x:Bind local:DeviceLogView.MessageBrush(Level)}"
+                    Foreground="{x:Bind local:DeviceLogView.LineBrush(Level)}"
                     Text="{x:Bind Message}"
                     TextWrapping="Wrap" />
             </Grid>

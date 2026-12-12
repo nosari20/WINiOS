@@ -113,7 +113,7 @@ public sealed partial class DeviceLogView : UserControl
 
     public static Brush LevelForeground(LogLevel level) => Brush(LogColors.BadgeForeground(level));
 
-    public static Brush MessageBrush(LogLevel level) => Brush(LogColors.Message(level));
+    public static Brush LineBrush(LogLevel level) => Brush(LogColors.Line(level));
 
     public static string Source(string process, string? subsystem) =>
         subsystem == null || subsystem == process ? process : $"{process} {{{subsystem}}}";

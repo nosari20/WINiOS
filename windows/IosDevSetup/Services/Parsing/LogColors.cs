@@ -1,7 +1,7 @@
 namespace IosDevSetup.Services;
 
-/// <summary>The theme brushes (by resource key) a log line wears for its level: one look per level, so the
-/// level reads at a glance. Error is the caution color, not red: it is also idevicesyslog's Warning, and
+/// <summary>The theme brushes (by resource key) a log line wears for its level: the whole line takes its
+/// level's color, so the level reads at a glance. Error is the caution color, not red: it is also idevicesyslog's Warning, and
 /// red is left to faults.</summary>
 public static class LogColors
 {
@@ -25,10 +25,11 @@ public static class LogColors
         _ => "TextFillColorSecondaryBrush",
     };
 
-    /// <summary>The message's text.</summary>
-    public static string Message(LogLevel level) => level switch
+    /// <summary>The line's text: time, source and message.</summary>
+    public static string Line(LogLevel level) => level switch
     {
         LogLevel.Debug => "TextFillColorSecondaryBrush",
+        LogLevel.Info => "SystemFillColorAttentionBrush",
         LogLevel.Error => "SystemFillColorCautionBrush",
         LogLevel.Fault => "SystemFillColorCriticalBrush",
         _ => "TextFillColorPrimaryBrush",
