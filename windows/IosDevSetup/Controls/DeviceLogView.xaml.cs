@@ -108,27 +108,12 @@ public sealed partial class DeviceLogView : UserControl
         _ => "",
     };
 
-    public static Brush LevelBackground(LogLevel level) => level switch
-    {
-        LogLevel.Error => Brush("SystemFillColorCriticalBackgroundBrush"),
-        LogLevel.Fault => Brush("SystemFillColorCriticalBrush"),
-        _ => new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-    };
+    public static Brush LevelBackground(LogLevel level) =>
+        LogColors.BadgeBackground(level) is { } key ? Brush(key) : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
-    public static Brush LevelForeground(LogLevel level) => level switch
-    {
-        LogLevel.Error => Brush("SystemFillColorCriticalBrush"),
-        LogLevel.Fault => Brush("TextOnAccentFillColorPrimaryBrush"),
-        LogLevel.Debug => Brush("TextFillColorTertiaryBrush"),
-        _ => Brush("TextFillColorSecondaryBrush"),
-    };
+    public static Brush LevelForeground(LogLevel level) => Brush(LogColors.BadgeForeground(level));
 
-    public static Brush MessageBrush(LogLevel level) => level switch
-    {
-        LogLevel.Error or LogLevel.Fault => Brush("SystemFillColorCriticalBrush"),
-        LogLevel.Debug => Brush("TextFillColorSecondaryBrush"),
-        _ => Brush("TextFillColorPrimaryBrush"),
-    };
+    public static Brush LineBrush(LogLevel level) => Brush(LogColors.Line(level));
 
     public static string Source(string process, string? subsystem) =>
         subsystem == null || subsystem == process ? process : $"{process} {{{subsystem}}}";
