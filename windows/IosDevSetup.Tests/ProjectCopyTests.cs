@@ -1,18 +1,21 @@
 using System.Text;
 using IosDevSetup.Services;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace IosDevSetup.Tests;
 
 /// <summary>init's copy of xtool's project into the user's folder, and putting the folder back when it fails.</summary>
 public sealed class ProjectCopyTests : IDisposable
 {
+    private readonly ITestOutputHelper _output;
     private readonly string _root = Path.Combine(Path.GetTempPath(), "projectcopy-tests-" + Guid.NewGuid().ToString("N"));
     private readonly string _from, _to;
     private readonly List<string> _log = [];
 
-    public ProjectCopyTests()
+    public ProjectCopyTests(ITestOutputHelper output)
     {
+        _output = output;
         _from = Directory.CreateDirectory(Path.Combine(_root, "new", "MyApp")).FullName;
         _to = Directory.CreateDirectory(Path.Combine(_root, "clone")).FullName;
         // xtool's project, as init copies it.
@@ -132,13 +135,13 @@ public sealed class ProjectCopyTests : IDisposable
     // A cloned repository chooses its .gitignore: a link could lead outside the folder, or to a share where
     // Windows signs in with the user's credentials. init never reads or writes through one.
     [Theory]
-    [InlineData(false, true, null)]
-    [InlineData(true, true, "The folder's .gitignore is a link: init won't follow it.")]
-    [InlineData(true, false, "The folder's .gitignore is a link: init won't follow it.")]
-    [InlineData(false, false, "The folder's .gitignore isn't on this computer: init won't use it.")]
-    public void Refuses_a_link_or_a_path_off_this_computer(bool isLink, bool isSafe, string? expected)
+    [InlineData(true, false, null)]
+    [InlineData(true, true, ProjectCopy.LinkedGitignore)]
+    [InlineData(false, false, ProjectCopy.OffThisComputer)]
+    [InlineData(false, true, ProjectCopy.OffThisComputer)]   // the folder first: nothing there is used
+    public void Refuses_a_folder_off_this_computer_or_a_linked_gitignore(bool folderIsSafe, bool gitignoreIsLink, string? expected)
     {
-        Assert.Equal(expected, ProjectCopy.Refusal(".gitignore", isLink, isSafe));
+        Assert.Equal(expected, ProjectCopy.Refusal(folderIsSafe, gitignoreIsLink));
     }
 
     [Fact]
@@ -147,10 +150,16 @@ public sealed class ProjectCopyTests : IDisposable
         Assert.Null(ProjectCopy.FolderProblem(_to));
     }
 
-    private static bool TryLink(Action create)
+    // Creating links needs Developer Mode or admin rights: without them, the test says so and does nothing
+    // (xunit 2 has no run-time skip).
+    private bool LinksAllowed(Action create)
     {
         try { create(); return true; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }   // needs Developer Mode or admin
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _output.WriteLine("SKIPPED: this account can't create symbolic links (" + ex.Message + ")");
+            return false;
+        }
     }
 
     [Fact]
@@ -160,12 +169,12 @@ public sealed class ProjectCopyTests : IDisposable
         File.WriteAllText(outside, "secret\n");
         var gitignore = Path.Combine(_to, ".gitignore");
         File.Delete(gitignore);
-        if (!TryLink(() => File.CreateSymbolicLink(gitignore, outside))) return;
+        if (!LinksAllowed(() => File.CreateSymbolicLink(gitignore, outside))) return;
 
-        Assert.Equal("The folder's .gitignore is a link: init won't follow it.", ProjectCopy.FolderProblem(_to));
+        Assert.Equal(ProjectCopy.LinkedGitignore, ProjectCopy.FolderProblem(_to));
         var copy = new ProjectCopy();
         var refused = Assert.Throws<ProjectCopy.RefusedException>(() => copy.CopyInto(_from, _to, _log.Add));
-        Assert.Contains("is a link", refused.Message);
+        Assert.Equal(ProjectCopy.LinkedGitignore, refused.Message);
         Assert.Throws<ProjectCopy.RefusedException>(() => copy.MergeGitignore(gitignore, ".build/\n"));
         copy.Undo(_log.Add);
         Assert.Equal("secret\n", File.ReadAllText(outside));
@@ -173,15 +182,75 @@ public sealed class ProjectCopyTests : IDisposable
     }
 
     [Fact]
-    public void A_dangling_link_where_a_file_goes_is_not_written_through()
+    public void A_link_already_there_is_kept_and_never_followed()
     {
+        // A dangling link where xtool's file goes (only a fresh clone's names can be there, README say).
         var outside = Path.Combine(_root, "made-outside.swift");
         var target = Path.Combine(_to, "Package.swift");
-        if (!TryLink(() => File.CreateSymbolicLink(target, outside))) return;
+        if (!LinksAllowed(() => File.CreateSymbolicLink(target, outside))) return;
 
-        var copy = new ProjectCopy();
-        Assert.Throws<ProjectCopy.RefusedException>(() => copy.CopyInto(_from, _to, _log.Add));
-        copy.Undo(_log.Add);
+        new ProjectCopy().CopyInto(_from, _to, _log.Add);
+        Assert.Contains("Kept your Package.swift.", _log);
         Assert.False(File.Exists(outside));
+        Assert.True(File.GetAttributes(target).HasFlag(FileAttributes.ReparsePoint));
+    }
+
+    [Fact]
+    public void A_link_put_where_a_folder_goes_during_the_copy_is_not_written_into()
+    {
+        Write(_from, @"Sources\MyApp\Resources\Data.json", "{}\n");
+        var outside = Directory.CreateDirectory(Path.Combine(_root, "outside")).FullName;
+        var linked = false;
+        var copy = new ProjectCopy(beforeCopy: target =>
+        {
+            // The first file into Sources\MyApp: Resources, still to come, appears as a link to a folder outside.
+            if (!linked && Path.GetFileName(Path.GetDirectoryName(target)) == "MyApp")
+                linked = LinksAllowed(() => Directory.CreateSymbolicLink(Path.Combine(Path.GetDirectoryName(target)!, "Resources"), outside));
+        });
+        var thrown = Record.Exception(() => copy.CopyInto(_from, _to, _log.Add));
+        if (!linked) return;
+        Assert.IsAssignableFrom<IOException>(thrown);
+        copy.Undo(_log.Add);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+        Assert.False(File.Exists(Path.Combine(_to, "Package.swift")));
+    }
+
+    [Fact]
+    public void A_top_level_link_that_appears_before_its_turn_is_kept()
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(_root, "outside")).FullName;
+        var linked = false;
+        var copy = new ProjectCopy(beforeCopy: target =>
+        {
+            if (Path.GetFileName(target) == "Package.swift") linked = LinksAllowed(() => Directory.CreateSymbolicLink(Path.Combine(_to, "Sources"), outside));
+        });
+        copy.CopyInto(_from, _to, _log.Add);
+        if (!linked) return;
+        Assert.Contains("Kept your Sources.", _log);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+    }
+
+    [Fact]
+    public void A_folder_init_made_swapped_for_a_link_mid_copy_stops_the_copy()
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(_root, "outside")).FullName;
+        var linked = false;
+        var copy = new ProjectCopy(beforeCopy: target =>
+        {
+            // The first file into Sources\MyApp: the (empty) folder init just made becomes a link to one outside.
+            var parent = Path.GetDirectoryName(target)!;
+            if (!linked && Path.GetFileName(parent) == "MyApp")
+            {
+                Directory.Delete(parent);
+                linked = LinksAllowed(() => Directory.CreateSymbolicLink(parent, outside));
+            }
+        });
+        var thrown = Record.Exception(() => copy.CopyInto(_from, _to, _log.Add));
+        if (!linked) return;
+        Assert.IsType<ProjectCopy.RefusedException>(thrown);
+        copy.Undo(_log.Add);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+        Assert.False(File.Exists(Path.Combine(_to, "Package.swift")));
+        Assert.True(File.GetAttributes(Path.Combine(_to, "Sources", "MyApp")).HasFlag(FileAttributes.ReparsePoint));   // not init's to remove
     }
 }

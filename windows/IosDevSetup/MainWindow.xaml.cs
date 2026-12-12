@@ -1556,7 +1556,6 @@ public sealed partial class MainWindow : Window
         {
             var blocking = ProjectInit.BlockingEntries(Directory.EnumerateFileSystemEntries(location).Select(e => Path.GetFileName(e)));
             if (blocking.Count > 0) { report(ProjectInit.BlockingMessage(blocking)); return 2; }
-            if (ProjectCopy.FolderProblem(location) is { } refused) { report(refused); return 2; }
             if ((request.Value(ProjectInit.NameOption) ?? ProjectInit.NameFromFolder(Path.GetFileName(location))) is not { } named)
             {
                 report($"The folder's name gives no project name: add {ProjectInit.NameOption} <Name> (a letter, then letters, digits, _).");
@@ -1570,6 +1569,8 @@ public sealed partial class MainWindow : Window
             if (Path.Exists(Path.Combine(location, name))) { report($"{Path.Combine(location, name)} already exists."); return 2; }
         }
         if (Unreachable(location) is { } unreachable) { report(unreachable); return 2; }
+        // init writes into a folder a repository filled: on this computer only, never through a .gitignore link.
+        if (inPlace && ProjectCopy.FolderProblem(location) is { } refused) { report(refused); return 2; }
 
         if (State.Status == null || State.IsRefreshing) await State.RefreshAsync();
         var status = State.Status;
