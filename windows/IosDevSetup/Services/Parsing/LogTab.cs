@@ -9,11 +9,11 @@ public readonly record struct LogTabButton(bool Stop, bool Enabled);
 /// </summary>
 public static class LogTab
 {
-    /// <summary>Stop while the stream runs, whoever holds it: Stop releases the tab's hold and the command-line
-    /// launch's. A following log command's hold isn't the tab's to drop (it ends by itself): when that is all that
-    /// holds the stream, Stop shows, disabled. Start otherwise, enabled when <paramref name="canStart"/>.</summary>
+    /// <summary>Stop while the tab or the latest command-line run or launch holds the stream: Stop releases both.
+    /// A following log command's hold isn't the tab's to drop (it ends by itself): when that is all that holds the
+    /// stream, Start shows, to take the tab's own hold. Start is enabled when <paramref name="canStart"/>.</summary>
     public static LogTabButton Button(bool tabHolds, bool streamRunning, bool launchHolds, bool canStart) =>
-        tabHolds || streamRunning ? new(Stop: true, Enabled: tabHolds || launchHolds) : new(Stop: false, Enabled: canStart);
+        tabHolds || (streamRunning && launchHolds) ? new(Stop: true, Enabled: true) : new(Stop: false, Enabled: canStart);
 
     /// <summary>The status line's first part: what streams, and for whom.</summary>
     /// <param name="what">What the stream reads: "MyApp and its extensions", "all processes".</param>

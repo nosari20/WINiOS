@@ -51,7 +51,7 @@ public sealed partial class DeviceLogView : UserControl
     /// <summary>The view is started (it holds the stream).</summary>
     public bool IsRunning => _hold != null;
 
-    // What the button does now (LogTab.Button): Stop while the stream runs, whoever holds it.
+    // What the button does now (LogTab.Button): Stop while the tab or a command-line run/launch holds the stream.
     private LogTabButton Button()
     {
         var ready = State.Status is { DeviceReady: true };
@@ -306,7 +306,7 @@ public sealed partial class DeviceLogView : UserControl
 
     private void StartStop_Click(object sender, RoutedEventArgs e) => Toggle();
 
-    /// <summary>What the button does: Stop while the stream runs (whoever holds it), else Start.</summary>
+    /// <summary>What the button does (<see cref="LogTab.Button"/>): Stop or Start.</summary>
     public void Toggle()
     {
         var button = Button();

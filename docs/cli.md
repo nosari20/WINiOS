@@ -336,8 +336,8 @@ while its log stream runs, and every command-line `run` and `launch` starts the 
 app before it launches, so its first lines are kept. The stream stays on after the launch, whether
 it succeeded or not. A stream held only by a command-line launch stops at the next command-line
 `run` or `launch` (which holds its own, for its app), when the user clicks Stop in the window's
-Device log tab (it shows Stop, "for the command line", while the stream runs), or when the window
-closes; a following `log` keeps it until that `log` ends. `log` prints the entries of the buffer,
+Device log tab (it shows Stop and "for the command line" while a launch holds the stream), or when
+the window closes; a following `log` keeps it until that `log` ends. `log` prints the entries of the buffer,
 oldest first, one per line:
 
 ```

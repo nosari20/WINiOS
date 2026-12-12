@@ -14,7 +14,8 @@ public class LogTabTests
     [InlineData(true, true, true, true, true, true)]
     [InlineData(false, true, true, true, true, true)]       // only a command-line run/launch holds it: Stop drops that
     [InlineData(false, true, true, false, true, true)]      // ... even when the tab couldn't start one itself
-    [InlineData(false, true, false, true, true, false)]     // only a following log command: it ends by itself
+    [InlineData(false, true, false, true, false, true)]     // only a following log command (it ends by itself): Start the tab's own
+    [InlineData(false, true, false, false, false, false)]
     public void Shows_Stop_while_the_stream_runs_whoever_holds_it(bool tabHolds, bool streamRuns, bool launchHolds, bool canStart,
         bool stop, bool enabled)
     {
