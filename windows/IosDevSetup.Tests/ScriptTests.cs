@@ -68,9 +68,9 @@ public class ScriptTests
     [Fact]
     public void The_console_waits_for_late_output_before_reporting_the_exit()
     {
-        // An app that dies in init is gone before pymobiledevice3 has printed all it queued: killing the stream
-        // as soon as the process is gone lost its lines (args, "Fatal error"). A grace first, then @@exited
-        // (after the app's lines) and the kill.
+        // An app that dies in init may be gone before pymobiledevice3 has printed what it got: killing the stream
+        // as soon as the process is gone would cut those lines off. A grace first, to let late output through,
+        // then @@exited (after the app's lines) and the kill.
         var script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App", "Scripts", "launch-app.sh"));
         var exitLine = Regex.Match(script, @"(?m)^.*\[ ""\$alive"" = no \].*$").Value;
         Assert.NotEmpty(exitLine);

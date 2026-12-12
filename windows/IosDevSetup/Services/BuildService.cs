@@ -402,6 +402,7 @@ public sealed partial class BuildService
         }
 
         Begin(id, title, clearIssues: true);
+        _installClosed = false;
         var phase = BuildPhase.Failed;
         var authProblem = false;
         string? errorLine = null;
@@ -529,6 +530,9 @@ public sealed partial class BuildService
         }
         finally
         {
+            // The install failed or was stopped: the old app may still run, and a later quit is its own.
+            if (phase != BuildPhase.Succeeded && _installClosed) AppClosedAt = _closedBeforeInstall;
+            _installClosed = false;
             End(phase);
         }
 
@@ -559,11 +563,20 @@ public sealed partial class BuildService
         Raise();
     }
 
+    // run's install set AppClosedAt, and its value before: put back when the run doesn't succeed.
+    private bool _installClosed;
+    private DateTime? _closedBeforeInstall;
+
     private void SetStage(RunStage stage)
     {
         if (stage == Stage) return;
         // run's install replaces the app: an attached console then sees it end, closed from here.
-        if (stage == RunStage.Install && CommandId == "run") AppClosedAt = DateTime.UtcNow;
+        if (stage == RunStage.Install && CommandId == "run" && !_installClosed)
+        {
+            _installClosed = true;
+            _closedBeforeInstall = AppClosedAt;
+            AppClosedAt = DateTime.UtcNow;
+        }
         var now = DateTime.Now;
         if (Stage != RunStage.None) _timings.Add((Stage, now - _stageStart));
         Stage = stage;

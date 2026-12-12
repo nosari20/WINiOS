@@ -156,11 +156,12 @@ public sealed partial class CrashesView : UserControl
     public async Task<CrashReport?> FindNewCrashAsync(string product, DateTime since)
     {
         // iOS writes the report a few seconds after the crash.
+        // The look-back covers the console's 2 s grace before it reports the exit (launch-app.sh).
         await Task.Delay(TimeSpan.FromSeconds(4));
         ScopeBox.SelectedIndex = 0;
         await PullAsync();
         return _items.Select(i => i.Report)
-            .FirstOrDefault(r => r.Kind == CrashKind.AppCrash && r.Process == product && r.Time?.LocalDateTime >= since.AddSeconds(-5));
+            .FirstOrDefault(r => r.Kind == CrashKind.AppCrash && r.Process == product && r.Time?.LocalDateTime >= since.AddSeconds(-7));
     }
 
     /// <summary>Selects a report (from a notice).</summary>

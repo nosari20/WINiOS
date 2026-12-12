@@ -148,6 +148,8 @@ launch is still reporting. After the result line it keeps printing until the fir
 Ending the follow never stops the app: `stop` does. Busy ends once the app is open, as without
 `--console`: while it follows, other commands (`screenshot`, `stop`, even another `run`) work from
 another shell. If the command is killed, the follow ends quietly and the app keeps running.
+An app that crashes in its first instant may show none of its printed lines (the device sometimes
+doesn't deliver them); the crash is still reported, and `crashes` gives the line.
 Durations are `1500ms`, `30s` or `2m`, at most `60m`. For `run` and `launch`, `--for` and `--until` need `--console`;
 `--console` doesn't go with `--no-wait`; an empty `--until` is refused (exit code 2 for each).
 When the run fails or only installs the app, nothing is followed: its result line is the last.
