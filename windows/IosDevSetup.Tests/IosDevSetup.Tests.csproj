@@ -30,6 +30,7 @@
     <Compile Include="..\IosDevSetup\Services\VsCodeSetup.cs" Link="App\VsCodeSetup.cs" />
     <Compile Include="..\IosDevSetup\Services\ProjectTemplates.cs" Link="App\ProjectTemplates.cs" />
     <Compile Include="..\IosDevSetup\Services\FileOps.cs" Link="App\FileOps.cs" />
+    <Compile Include="..\IosDevSetup\Services\ProjectCopy.cs" Link="App\ProjectCopy.cs" />
     <!-- The menus, checked as data. -->
     <None Include="..\IosDevSetup\MainWindow.xaml" Link="App\MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
     <!-- The scripts the app runs in Ubuntu, checked as text. -->

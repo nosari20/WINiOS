@@ -205,6 +205,8 @@ They don't build: run `build` or `run` next.
   and `docs`. Anything else (an existing Swift package included) is exit code 2, naming the first
   few. The name defaults to the folder's name without the characters Swift refuses. The files
   there stay: README and LICENSE as they are, `.gitignore` with the build folders' lines added.
+  When copying the project in fails half-way (exit code 1), what `init` copied is removed again
+  and `.gitignore` put back as it was, so `init` can run on the folder again.
 - Exit code 5 when WSL or xtool isn't installed (the Environment checklist), 4 while another
   command runs, 1 when `xtool new` fails.
 
