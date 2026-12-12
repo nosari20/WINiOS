@@ -81,8 +81,9 @@ public sealed partial class BuildService
     public DateTime? AppOpenedAt { get; private set; }
     /// <summary>The project whose app was opened.</summary>
     public string? AppOpenedFor { get; private set; }
-    /// <summary>When this window last started closing the app (close-app, stop, or run before installing), UTC:
-    /// an app that quits after that was closed from here (<see cref="ConsoleSession.LooksForCrash"/>).</summary>
+    /// <summary>When this window last started closing the app (close-app, stop, run before installing, or run's
+    /// install, which replaces it), UTC: an app that quits after that was closed from here
+    /// (<see cref="ConsoleSession.LooksForCrash"/>). A close that fails puts the previous value back.</summary>
     public DateTime? AppClosedAt { get; private set; }
 
     public event EventHandler? Changed;
@@ -207,9 +208,15 @@ public sealed partial class BuildService
     public Task CloseAppAsync(string? project = null) => RunSimple("close-app", "Close app", async ct =>
     {
         if (!await Actions.EnsureDeviceAsync(Write)) return false;
+        var closedBefore = AppClosedAt;
         AppClosedAt = DateTime.UtcNow;
         var problem = await Actions.StopAppAsync(AppOpenedFor ?? project ?? Project, Write, ct);
-        if (problem != null) { Write("Couldn't close the app: " + problem + "."); return false; }
+        if (problem != null)
+        {
+            AppClosedAt = closedBefore;   // still open: a quit later is the app's own (a crash is reported)
+            Write("Couldn't close the app: " + problem + ".");
+            return false;
+        }
         AppOpenedAt = null;
         AppOpenedFor = null;
         return true;
@@ -438,8 +445,9 @@ public sealed partial class BuildService
             if (launch)
             {
                 SetStep("Closing the app");
+                var closedBefore = AppClosedAt;
                 AppClosedAt = DateTime.UtcNow;
-                await Actions.StopAppAsync(Project, Write, ct);
+                if (await Actions.StopAppAsync(Project, Write, ct) != null) AppClosedAt = closedBefore;
                 AppOpenedAt = null;
                 AppOpenedFor = null;
             }
@@ -554,6 +562,8 @@ public sealed partial class BuildService
     private void SetStage(RunStage stage)
     {
         if (stage == Stage) return;
+        // run's install replaces the app: an attached console then sees it end, closed from here.
+        if (stage == RunStage.Install && CommandId == "run") AppClosedAt = DateTime.UtcNow;
         var now = DateTime.Now;
         if (Stage != RunStage.None) _timings.Add((Stage, now - _stageStart));
         Stage = stage;
