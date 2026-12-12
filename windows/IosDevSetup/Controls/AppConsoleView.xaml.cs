@@ -138,19 +138,26 @@ public sealed partial class AppConsoleView : UserControl
         }
         finally
         {
-            opened.TrySetResult(session.Last?.TrimEnd('.') ?? "the app couldn't be opened");
-            var quit = session.Quit;
-            Lines.Append(session.TakenOver ? FollowLimit.TakenOverText
-                : quit ? $"===== {product} quit {DateTime.Now:HH:mm:ss} =====" : $"===== Detached {DateTime.Now:HH:mm:ss} =====");
-            session.Dispose();
-            if (_session == session)
+            try
             {
-                _session = null;
-                Update();
-                if (quit) StateText.Text = $"{product} quit at {DateTime.Now:HH:mm:ss}";
-                RunningChanged?.Invoke(this, EventArgs.Empty);
+                opened.TrySetResult(session.Last?.TrimEnd('.') ?? "the app couldn't be opened");
+                var quit = session.Quit;
+                Lines.Append(session.TakenOver ? FollowLimit.TakenOverText
+                    : quit ? $"===== {product} quit {DateTime.Now:HH:mm:ss} =====" : $"===== Detached {DateTime.Now:HH:mm:ss} =====");
+                session.Dispose();
+                if (_session == session)
+                {
+                    _session = null;
+                    Update();
+                    if (quit) StateText.Text = $"{product} quit at {DateTime.Now:HH:mm:ss}";
+                    RunningChanged?.Invoke(this, EventArgs.Empty);
+                }
             }
-            stopped.TrySetResult();
+            finally
+            {
+                // Whatever went wrong above, the next launch mustn't wait PreviousSessionWait for this one.
+                stopped.TrySetResult();
+            }
         }
 
         string? crash = null;
