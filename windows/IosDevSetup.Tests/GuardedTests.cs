@@ -68,4 +68,19 @@ public class GuardedTests
 
         Assert.Single(seen);
     }
+
+    [Fact]
+    public async Task Once_ended_nothing_runs_anymore()
+    {
+        var ran = 0;
+        try
+        {
+            Guarded.Ended = true;
+            Guarded.Run(() => ran++);
+            await Guarded.RunAsync(() => { ran++; return Task.CompletedTask; });
+        }
+        finally { Guarded.Ended = false; }
+
+        Assert.Equal(0, ran);
+    }
 }

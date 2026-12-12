@@ -233,6 +233,8 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            // The controls are going away: no timer tick or queued callback may touch them after this.
+            Guarded.Ended = true;
             SaveTabs();
             SavePlacement();
             Build.Stop();
