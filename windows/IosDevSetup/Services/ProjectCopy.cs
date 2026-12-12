@@ -4,7 +4,9 @@ namespace IosDevSetup.Services;
 /// init's copy of xtool's new project into the user's folder (empty or a fresh clone). Nothing there is ever
 /// overwritten: what is there stays, and a .gitignore gets the lines it lacks. Every file and folder it creates is
 /// recorded, and a .gitignore's bytes before its first merge, so <see cref="Undo"/> can put the folder back as it was
-/// when a step fails half-way (init then works on it again). Not thread-safe.
+/// when a step fails half-way (init then works on it again). It never reads or writes through a link: a cloned
+/// repository chooses its entries, and a link could lead outside the folder, or to a share where Windows signs in
+/// with the user's credentials (<see cref="LocalPath"/>). Not thread-safe.
 /// </summary>
 /// <param name="beforeCopy">Called with each file's target just before it is copied (tests: a file appearing then).</param>
 public sealed class ProjectCopy(Action<string>? beforeCopy = null)
@@ -12,6 +14,36 @@ public sealed class ProjectCopy(Action<string>? beforeCopy = null)
     private readonly List<string> _files = [];     // created, in order
     private readonly List<string> _folders = [];   // created, in order (parents first)
     private readonly Dictionary<string, byte[]> _merged = new(StringComparer.OrdinalIgnoreCase);   // a merged file: its bytes before
+
+    /// <summary>An entry init won't read or write through (<see cref="Refusal"/>).</summary>
+    public sealed class RefusedException(string message) : IOException(message);
+
+    /// <summary>Why init won't use the folder's entry <paramref name="name"/>: it is a link (symbolic link, junction),
+    /// or its path leads off this computer. Null when it may.</summary>
+    public static string? Refusal(string name, bool isLink, bool isSafe) =>
+        isLink ? $"The folder's {name} is a link: init won't follow it."
+        : !isSafe ? $"The folder's {name} isn't on this computer: init won't use it."
+        : null;
+
+    /// <summary>Why init can't work on <paramref name="folder"/> as it is (its .gitignore, which init merges); null
+    /// when it can. Checked before xtool runs; the copy checks every entry again as it writes.</summary>
+    public static string? FolderProblem(string folder) => Problem(Path.Combine(folder, ".gitignore"));
+
+    private static string? Problem(string path) => Refusal(Path.GetFileName(path), IsLink(path), LocalPath.IsSafe(path));
+
+    // The entry itself is a reparse point (a link, or anything else Windows would resolve): its own attributes,
+    // not followed. One that can't be read counts as a link.
+    private static bool IsLink(string path)
+    {
+        try { return File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint); }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return true; }
+    }
+
+    private static void Guard(string path)
+    {
+        if (Problem(path) is { } refusal) throw new RefusedException(refusal);
+    }
 
     /// <summary>Copies <paramref name="from"/>'s entries into <paramref name="to"/>: those missing there (whole
     /// folders), a .gitignore merged. Throws on the first failure; what it made so far stays recorded for Undo.</summary>
@@ -21,6 +53,7 @@ public sealed class ProjectCopy(Action<string>? beforeCopy = null)
         {
             var name = Path.GetFileName(entry);
             var target = Path.Combine(to, name);
+            Guard(target);   // before Path.Exists, which follows a link (a dangling one looks free)
             if (name.Equals(".gitignore", StringComparison.OrdinalIgnoreCase) && File.Exists(target))
             {
                 MergeGitignore(target, File.ReadAllText(entry));
@@ -36,6 +69,7 @@ public sealed class ProjectCopy(Action<string>? beforeCopy = null)
     /// writes it when there is none (<see cref="ProjectInit.MergeGitignore"/>).</summary>
     public void MergeGitignore(string path, string template)
     {
+        Guard(path);
         if (!File.Exists(path))
         {
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
@@ -96,6 +130,12 @@ public sealed class ProjectCopy(Action<string>? beforeCopy = null)
         }
         foreach (var (path, bytes) in _merged)
         {
+            if (Problem(path) is { } refusal)
+            {
+                log($"Couldn't put back {path}: {refusal}");
+                done = false;
+                continue;
+            }
             try { File.WriteAllBytes(path, bytes); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -111,6 +151,7 @@ public sealed class ProjectCopy(Action<string>? beforeCopy = null)
 
     private void CopyFolder(string from, string to)
     {
+        Guard(to);
         if (!Directory.Exists(to))
         {
             Directory.CreateDirectory(to);
@@ -123,6 +164,7 @@ public sealed class ProjectCopy(Action<string>? beforeCopy = null)
     private void CopyFile(string from, string to)
     {
         beforeCopy?.Invoke(to);
+        Guard(to);
         File.Copy(from, to, overwrite: false);   // throws when something is there: never replaced, never recorded
         _files.Add(to);
     }

@@ -128,4 +128,60 @@ public sealed class ProjectCopyTests : IDisposable
         copy.Undo(_log.Add);
         Assert.False(File.Exists(Path.Combine(_to, ".gitignore")));
     }
+
+    // A cloned repository chooses its .gitignore: a link could lead outside the folder, or to a share where
+    // Windows signs in with the user's credentials. init never reads or writes through one.
+    [Theory]
+    [InlineData(false, true, null)]
+    [InlineData(true, true, "The folder's .gitignore is a link: init won't follow it.")]
+    [InlineData(true, false, "The folder's .gitignore is a link: init won't follow it.")]
+    [InlineData(false, false, "The folder's .gitignore isn't on this computer: init won't use it.")]
+    public void Refuses_a_link_or_a_path_off_this_computer(bool isLink, bool isSafe, string? expected)
+    {
+        Assert.Equal(expected, ProjectCopy.Refusal(".gitignore", isLink, isSafe));
+    }
+
+    [Fact]
+    public void A_plain_folder_has_no_problem()
+    {
+        Assert.Null(ProjectCopy.FolderProblem(_to));
+    }
+
+    private static bool TryLink(Action create)
+    {
+        try { create(); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }   // needs Developer Mode or admin
+    }
+
+    [Fact]
+    public void A_gitignore_that_is_a_link_is_refused_and_left_alone()
+    {
+        var outside = Path.Combine(_root, "outside.txt");
+        File.WriteAllText(outside, "secret\n");
+        var gitignore = Path.Combine(_to, ".gitignore");
+        File.Delete(gitignore);
+        if (!TryLink(() => File.CreateSymbolicLink(gitignore, outside))) return;
+
+        Assert.Equal("The folder's .gitignore is a link: init won't follow it.", ProjectCopy.FolderProblem(_to));
+        var copy = new ProjectCopy();
+        var refused = Assert.Throws<ProjectCopy.RefusedException>(() => copy.CopyInto(_from, _to, _log.Add));
+        Assert.Contains("is a link", refused.Message);
+        Assert.Throws<ProjectCopy.RefusedException>(() => copy.MergeGitignore(gitignore, ".build/\n"));
+        copy.Undo(_log.Add);
+        Assert.Equal("secret\n", File.ReadAllText(outside));
+        Assert.True(File.GetAttributes(gitignore).HasFlag(FileAttributes.ReparsePoint));   // the link itself stays too
+    }
+
+    [Fact]
+    public void A_dangling_link_where_a_file_goes_is_not_written_through()
+    {
+        var outside = Path.Combine(_root, "made-outside.swift");
+        var target = Path.Combine(_to, "Package.swift");
+        if (!TryLink(() => File.CreateSymbolicLink(target, outside))) return;
+
+        var copy = new ProjectCopy();
+        Assert.Throws<ProjectCopy.RefusedException>(() => copy.CopyInto(_from, _to, _log.Add));
+        copy.Undo(_log.Add);
+        Assert.False(File.Exists(outside));
+    }
 }

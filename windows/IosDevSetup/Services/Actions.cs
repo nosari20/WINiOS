@@ -354,6 +354,7 @@ public static class Actions
         if (!Directory.Exists(folder)) { log($"{folder} doesn't exist."); return false; }
         var blocking = ProjectInit.BlockingEntries(Directory.EnumerateFileSystemEntries(folder).Select(e => Path.GetFileName(e)));
         if (blocking.Count > 0) { log(ProjectInit.BlockingMessage(blocking)); return false; }
+        if (ProjectCopy.FolderProblem(folder) is { } refused) { log(refused); return false; }
 
         var temp = Directory.CreateDirectory(Path.Combine(AppSettings.DataDir, "new-project", Guid.NewGuid().ToString("N")[..12])).FullName;
         try
