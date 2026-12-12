@@ -150,6 +150,8 @@ Ending the follow never stops the app: `stop` does. Busy ends once the app is op
 another shell. If the command is killed, the follow ends quietly and the app keeps running.
 An app that crashes in its first instant may show none of its printed lines (the device sometimes
 doesn't deliver them); the crash is still reported, and `crashes` gives the line.
+iOS keeps only about 25 crash reports per app per day: past that, a crash reads as "App quit."
+and `crashes` finds nothing new until the next day.
 Durations are `1500ms`, `30s` or `2m`, at most `60m`. For `run` and `launch`, `--for` and `--until` need `--console`;
 `--console` doesn't go with `--no-wait`; an empty `--until` is refused (exit code 2 for each).
 When the run fails or only installs the app, nothing is followed: its result line is the last.
