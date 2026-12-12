@@ -29,10 +29,10 @@ public sealed partial class AppConsoleView : UserControl
 
     /// <summary>
     /// The app ended while attached, without Detach or Stop: the window's report (it closes the app's run and
-    /// looks for a crash report), given the product name. Returns the crash (<see cref="FollowLimit.CrashDetail"/>),
-    /// or null when it just quit. Set by the window.
+    /// looks for a crash report), given the product name and when the app opened (<see cref="ConsoleSession.OpenedAt"/>).
+    /// Returns the crash (<see cref="FollowLimit.CrashDetail"/>), or null when it just quit. Set by the window.
     /// </summary>
-    public Func<string, Task<string?>>? AppQuitReport { get; set; }
+    public Func<string, DateTime?, Task<string?>>? AppQuitReport { get; set; }
 
     public bool IsRunning => _session != null;
 
@@ -163,7 +163,7 @@ public sealed partial class AppConsoleView : UserControl
         string? crash = null;
         if (session.Quit && AppQuitReport is { } report)
         {
-            try { crash = await report(product); }
+            try { crash = await report(product, session.OpenedAt); }
             catch (Exception ex) { App.LogCrash(ex); }   // the follower still hears that it quit
         }
         session.Finish(crash);

@@ -139,7 +139,7 @@ launch is still reporting. After the result line it keeps printing until the fir
 | End | Last line | Exit code |
 |---|---|---|
 | The app quits (closed on the device, `stop`, Stop in the window) | `App quit.` | 0 |
-| The app crashes (iOS wrote a crash report; it takes a few seconds) | `App crashed: <exception> at <File.swift:line>`, or `in <symbol>` when the report has no source line | 1 |
+| The app crashes (iOS wrote a crash report; it takes a few seconds), even while a `build` runs | `App crashed: <exception> at <File.swift:line>`, or `in <symbol>` when the report has no source line | 1 |
 | A line holds the `--until` text (case-sensitive) | `Stopped following: saw "<text>". The app is still running.` | 0 |
 | `--for` passes (default 60 s when neither `--for` nor `--until` is given; with `--until` alone, at most 60 minutes) | `Stopped following after 60 s. The app is still running.` | 0 |
 | Detach in the window's Console tab | `Detached in the window. The app is still running.` | 0 |

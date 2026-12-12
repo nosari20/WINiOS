@@ -81,6 +81,9 @@ public sealed partial class BuildService
     public DateTime? AppOpenedAt { get; private set; }
     /// <summary>The project whose app was opened.</summary>
     public string? AppOpenedFor { get; private set; }
+    /// <summary>When this window last started closing the app (close-app, stop, or run before installing), UTC:
+    /// an app that quits after that was closed from here (<see cref="ConsoleSession.LooksForCrash"/>).</summary>
+    public DateTime? AppClosedAt { get; private set; }
 
     public event EventHandler? Changed;
     /// <summary>Run opened the app; the argument is the product name.</summary>
@@ -204,6 +207,7 @@ public sealed partial class BuildService
     public Task CloseAppAsync(string? project = null) => RunSimple("close-app", "Close app", async ct =>
     {
         if (!await Actions.EnsureDeviceAsync(Write)) return false;
+        AppClosedAt = DateTime.UtcNow;
         var problem = await Actions.StopAppAsync(AppOpenedFor ?? project ?? Project, Write, ct);
         if (problem != null) { Write("Couldn't close the app: " + problem + "."); return false; }
         AppOpenedAt = null;
@@ -434,6 +438,7 @@ public sealed partial class BuildService
             if (launch)
             {
                 SetStep("Closing the app");
+                AppClosedAt = DateTime.UtcNow;
                 await Actions.StopAppAsync(Project, Write, ct);
                 AppOpenedAt = null;
                 AppOpenedFor = null;
