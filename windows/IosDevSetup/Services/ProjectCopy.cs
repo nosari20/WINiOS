@@ -19,7 +19,8 @@ namespace IosDevSetup.Services;
 /// Not thread-safe.
 /// </summary>
 /// <param name="beforeCopy">Called with each file's target just before it is created (tests: something appearing then).</param>
-public sealed partial class ProjectCopy(Action<string>? beforeCopy = null)
+/// <param name="afterCopy">Called with each file's target once it is written (tests: a folder swapped then).</param>
+public sealed partial class ProjectCopy(Action<string>? beforeCopy = null, Action<string>? afterCopy = null)
 {
     private readonly List<string> _files = [];     // created, in order
     private readonly List<string> _folders = [];   // created, in order (parents first)
@@ -84,12 +85,14 @@ public sealed partial class ProjectCopy(Action<string>? beforeCopy = null)
             created.Write(new UTF8Encoding(false).GetBytes(ProjectInit.MergeGitignore(null, template)));
             return;
         }
-        using var stream = OpenEntry(path);
-        var bytes = new byte[stream.Length];
-        stream.ReadExactly(bytes);
-        string existing;
-        using (var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-            existing = reader.ReadToEnd();
+        // Read through a read-only handle first: a read-only .gitignore that has every line is fine as it is.
+        using (var reading = OpenEntry(path, write: false))
+        {
+            var current = ReadText(reading).Text;
+            if (ProjectInit.MergeGitignore(current, template) == current) return;
+        }
+        using var stream = OpenEntry(path, write: true);   // as the entry itself again, link-checked again
+        var (bytes, existing) = ReadText(stream);
         var merged = ProjectInit.MergeGitignore(existing, template);
         if (merged == existing) return;
         // Its bytes before the first change, unless init made it (Undo deletes it then).
@@ -98,7 +101,7 @@ public sealed partial class ProjectCopy(Action<string>? beforeCopy = null)
     }
 
     /// <summary>Puts the folder back: deletes the files it created, then its folders when they are empty (one
-    /// that holds something else, or became a link, stays), and writes back a merged .gitignore's original bytes.
+    /// that holds something else, or became a link or sits under one, stays), and writes back a merged .gitignore's original bytes.
     /// Never touches anything else, nor anything through a link. Problems are logged; true when all of it was undone.</summary>
     public bool Undo(Action<string> log)
     {
@@ -109,7 +112,7 @@ public sealed partial class ProjectCopy(Action<string>? beforeCopy = null)
         {
             try
             {
-                if (IsLink(file)) { Problem($"Kept {file}: it is a link now."); continue; }
+                if (IsLink(file) || LinkedAncestor(file) != null) { Problem($"Kept {file}: it is a link now, or under one."); continue; }
                 if (!File.Exists(file)) continue;
                 File.SetAttributes(file, FileAttributes.Normal);
                 File.Delete(file);
@@ -120,7 +123,7 @@ public sealed partial class ProjectCopy(Action<string>? beforeCopy = null)
         {
             try
             {
-                if (IsLink(folder)) { Problem($"Kept {folder}: it is a link now."); continue; }
+                if (IsLink(folder) || LinkedAncestor(folder) != null) { Problem($"Kept {folder}: it is a link now, or under one."); continue; }
                 if (!Directory.Exists(folder)) continue;
                 if (Directory.EnumerateFileSystemEntries(folder).Any()) { Problem($"Kept {folder}: it holds files init didn't make."); continue; }
                 Directory.Delete(folder);
@@ -131,7 +134,7 @@ public sealed partial class ProjectCopy(Action<string>? beforeCopy = null)
         {
             try
             {
-                using var stream = OpenEntry(path);
+                using var stream = OpenEntry(path, write: true);
                 Rewrite(stream, bytes);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Problem($"Couldn't put back {path}: {ex.Message}"); }
@@ -145,7 +148,8 @@ public sealed partial class ProjectCopy(Action<string>? beforeCopy = null)
     private void CopyFolder(string from, string to)
     {
         // Fails when anything is there (the caller saw nothing): a folder or a link that appeared meanwhile isn't
-        // written into.
+        // written into; nor is one under a folder init made that became a link meanwhile.
+        CheckAncestors(to);
         if (!CreateDirectoryW(to, IntPtr.Zero)) throw Win32Error(to);
         _folders.Add(to);
         foreach (var file in Directory.EnumerateFiles(from)) CopyFile(file, Path.Combine(to, Path.GetFileName(file)));
@@ -155,23 +159,27 @@ public sealed partial class ProjectCopy(Action<string>? beforeCopy = null)
     private void CopyFile(string from, string to)
     {
         beforeCopy?.Invoke(to);
-        CheckParent(to);
+        CheckAncestors(to);
         using (var output = new FileStream(CreateNew(to), FileAccess.Write))   // never replaced: fails when anything is there
         {
             _files.Add(to);
             using var input = File.OpenRead(from);
             input.CopyTo(output);
         }
-        CheckParent(to);   // swapped while it was written: stop (Undo removes the file, made new by init)
+        afterCopy?.Invoke(to);
+        CheckAncestors(to);   // swapped while it was written: stop (Undo removes the file, made new by init)
     }
 
-    // A folder init made must still be a folder, not a link put in its place.
-    private void CheckParent(string file)
+    // Every folder init made that holds the path must still be a folder, not a link put in its place.
+    private void CheckAncestors(string path)
     {
-        var parent = Path.GetDirectoryName(file)!;
-        if (_folders.Contains(parent, StringComparer.OrdinalIgnoreCase) && IsLink(parent))
-            throw new RefusedException($"{parent} became a link while init copied into it: init won't follow it.");
+        if (LinkedAncestor(path) is { } folder)
+            throw new RefusedException($"{folder} became a link while init copied into it: init won't follow it.");
     }
+
+    // The folder init made, holding the path, that is a link now; null when none is.
+    private string? LinkedAncestor(string path) =>
+        _folders.FirstOrDefault(folder => path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && IsLink(folder));
 
     // ------------------------------------------------------------------ the entry itself, never a link's target
     private const uint GenericRead = 0x80000000, GenericWrite = 0x40000000, ShareRead = 1;
@@ -181,17 +189,27 @@ public sealed partial class ProjectCopy(Action<string>? beforeCopy = null)
     private static SafeFileHandle CreateNew(string path) =>
         Handle(path, CreateFileW(path, GenericWrite, 0, IntPtr.Zero, CreateNewDisposition, AttributeNormal | OpenReparsePoint, IntPtr.Zero));
 
-    // The existing file at path, opened as the entry itself; a link (or any reparse point) is refused through the handle.
-    private static FileStream OpenEntry(string path)
+    // The existing file at path, opened as the entry itself (for reading, or reading and writing); a link (or any
+    // reparse point) is refused through the handle.
+    private static FileStream OpenEntry(string path, bool write)
     {
-        var handle = Handle(path, CreateFileW(path, GenericRead | GenericWrite, ShareRead, IntPtr.Zero, OpenExisting, OpenReparsePoint, IntPtr.Zero));
+        var handle = Handle(path, CreateFileW(path, write ? GenericRead | GenericWrite : GenericRead, ShareRead, IntPtr.Zero,
+            OpenExisting, OpenReparsePoint, IntPtr.Zero));
         if (File.GetAttributes(handle).HasFlag(FileAttributes.ReparsePoint))
         {
             handle.Dispose();
             throw new RefusedException(Path.GetFileName(path).Equals(".gitignore", StringComparison.OrdinalIgnoreCase)
                 ? LinkedGitignore : $"{path} is a link: init won't follow it.");
         }
-        return new FileStream(handle, FileAccess.ReadWrite);
+        return new FileStream(handle, write ? FileAccess.ReadWrite : FileAccess.Read);
+    }
+
+    private static (byte[] Bytes, string Text) ReadText(FileStream stream)
+    {
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return (bytes, reader.ReadToEnd());
     }
 
     private static void Rewrite(FileStream stream, byte[] bytes)

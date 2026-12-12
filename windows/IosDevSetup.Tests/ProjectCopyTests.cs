@@ -253,4 +253,41 @@ public sealed class ProjectCopyTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_to, "Package.swift")));
         Assert.True(File.GetAttributes(Path.Combine(_to, "Sources", "MyApp")).HasFlag(FileAttributes.ReparsePoint));   // not init's to remove
     }
+
+    [Fact]
+    public void An_ancestor_init_made_swapped_for_a_link_stops_the_copy()
+    {
+        Write(_from, @"Sources\MyApp\Resources\Data.json", "{}\n");
+        Write(_from, @"Sources\MyApp\Resources\Deep\More.json", "{}\n");
+        var outside = Directory.CreateDirectory(Path.Combine(_root, "outside", "Resources")).Parent!.FullName;
+        var linked = false;
+        var copy = new ProjectCopy(afterCopy: target =>
+        {
+            // Resources\Data.json written: Sources\MyApp (two levels up, made by init) is moved away and a link to a
+            // folder outside, which has a Resources of its own, put in its place; Resources\Deep is still to come.
+            if (linked || Path.GetFileName(target) != "Data.json") return;
+            var myApp = Path.Combine(_to, "Sources", "MyApp");
+            Directory.Move(myApp, myApp + ".moved");
+            linked = LinksAllowed(() => Directory.CreateSymbolicLink(myApp, outside));
+        });
+        var thrown = Record.Exception(() => copy.CopyInto(_from, _to, _log.Add));
+        if (!linked) return;
+        Assert.IsType<ProjectCopy.RefusedException>(thrown);
+        copy.Undo(_log.Add);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(outside, "Resources")));
+        Assert.False(File.Exists(Path.Combine(_to, "Package.swift")));
+    }
+
+    [Fact]
+    public void A_read_only_gitignore_that_has_every_line_is_left_as_it_is()
+    {
+        var gitignore = Path.Combine(_to, ".gitignore");
+        File.WriteAllText(gitignore, "*.log\n.build/\nxtool/\n");
+        File.SetAttributes(gitignore, FileAttributes.ReadOnly);
+        var copy = new ProjectCopy();
+        copy.CopyInto(_from, _to, _log.Add);
+        Assert.True(File.Exists(Path.Combine(_to, "Package.swift")));
+        Assert.Equal("*.log\n.build/\nxtool/\n", File.ReadAllText(gitignore));
+        Assert.True(File.GetAttributes(gitignore).HasFlag(FileAttributes.ReadOnly));
+    }
 }
